@@ -39,7 +39,7 @@ export const orderByShapeIssues = (orderBy: unknown, path: string): ValidationIs
 
 /** Whether a `pick` returns one value: its window takes one row. Any other `take`, or none, picks
  *  a list. */
-export const picksOne = (rule: WindowFields): boolean => rule.take === 1;
+export const picksOne = (window: WindowFields): boolean => window.take === 1;
 
 /** Whether an aggregate gives no value over no items: `avg`, `min` / `max`, and a pick of one
  *  (`sum` and `count` give 0, a list is empty). */

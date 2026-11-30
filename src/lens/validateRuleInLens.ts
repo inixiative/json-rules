@@ -1,9 +1,9 @@
 import { ambiguousCondition, relationNotValue, relationsNotValue } from '../errors';
 import { isExistenceTest } from '../field';
 import { isRelationEntry } from '../fieldMap/entry.ts';
-import { entryKind } from '../fieldMap/shape';
+import { entryKind, valueKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
-import { INTEGER_KINDS, NUMERIC_KINDS } from '../operatorCatalog';
+import { INTEGER_KINDS, isNumericAggregateMode, NUMERIC_KINDS } from '../operatorCatalog';
 import { parseScopeRef, readScopeRef } from '../scope';
 import {
   conditionShape,
@@ -14,6 +14,7 @@ import {
 } from '../traverse';
 import type { Condition, DateRule, Rule, WindowFields } from '../types';
 import { type ValidationIssue, type ValidationResult, validationResult } from '../validate';
+import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
 import { arrayFitViolation, leafFitViolations, ruleLiterals } from './fieldFit.ts';
 import { narrowRule } from './narrowRule.ts';
@@ -196,6 +197,48 @@ const visit = (
             entryKind(compared.entry),
           ),
         );
+
+      // A numeric aggregate rule (`sum` / `avg`, carrying an operator — not a value expression read
+      // via `valueReads`, which `inferValueType` types): validate its column and any `coerceType`.
+      if (kind === 'aggregate' && 'operator' in cond && isNumericAggregateMode(aggregate?.mode)) {
+        const isRelationList = terminalEntry !== null && isRelationEntry(terminalEntry);
+        const itemWalked =
+          isRelationList && !next.open && typeof aggregate.field === 'string'
+            ? lensPathEnd(policy, next, aggregate.field)
+            : null;
+        if (itemWalked && !isRelationEntry(itemWalked.entry) && itemWalked.entry.isList) {
+          issues.push({
+            path: aggregate.field as string,
+            code: 'invalid_aggregate_field',
+            message: `'${aggregate.field as string}' is not one value per row`,
+          });
+        } else {
+          const itemEntry =
+            itemWalked && !isRelationEntry(itemWalked.entry)
+              ? itemWalked.entry
+              : !isRelationList && terminalEntry?.isList
+                ? terminalEntry
+                : null;
+          const inJson = itemWalked
+            ? itemWalked.jsonSubPath.length > 0
+            : (walked?.jsonSubPath.length ?? 0) > 0;
+          const storedKind = itemEntry ? (valueKind(itemEntry, inJson) ?? null) : null;
+          const atField =
+            isRelationList && typeof aggregate.field === 'string'
+              ? aggregate.field
+              : 'field' in cond && typeof cond.field === 'string'
+                ? cond.field
+                : '';
+          const issue = numericAggregateKindIssue(
+            aggregate.mode,
+            storedKind,
+            (cond as Record<string, unknown>).coerceType,
+            atField,
+            atField,
+          );
+          if (issue) issues.push(issue);
+        }
+      }
 
       // The fields a relation node orders or aggregates by read its elements.
       if (!next.open)

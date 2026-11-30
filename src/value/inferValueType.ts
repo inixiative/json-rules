@@ -12,7 +12,7 @@ import type {
   ValueType,
 } from '../types';
 import { hasPath, isValueSource } from '../valueSource';
-import { aggregateType, coerceMismatch, coerces } from './aggregateType';
+import { coerceMismatch, coerces, inferAggregateType } from './aggregateType';
 import { isDistinct } from './distinctValues';
 import { literalType } from './literalType';
 import { pathType } from './pathType';
@@ -191,7 +191,7 @@ const inferAt = (expr: unknown, lens: Lensish, path: string, inList: boolean): V
     case 'source':
       return sourceType(expr as Record<string, unknown>, lens, path);
     case 'aggregate':
-      return aggregateType(lens, expr as AggregateValue, path);
+      return inferAggregateType(lens, expr as AggregateValue, path);
     case 'if':
       return ifType(expr as IfThenElseValue, lens, path, inList);
     case 'list':
@@ -206,8 +206,9 @@ const inferAt = (expr: unknown, lens: Lensish, path: string, inList: boolean): V
  * the type it stores before saving the expression. A literal, bare or `{ value }`, has its value's
  * kind (a whole number `Int`, any other `Float`); a date expression `DateTime`; a path its column's
  * kind through the lens (nullable unless the map declares it required); `count` an `Int`; `sum`
- * its column's numeric kind, never null (0 over no rows); `avg` a `Float` (`Decimal` stays
- * `Decimal`), null over no rows; `min` / `max` their column's kind, nullable (no rows). An `if`'s
+ * its column's numeric kind (`Json` → `Float`), never null (0 over no rows); `avg` a `Float`
+ * (`Decimal` stays `Decimal`), null over no rows; `min` / `max` their column's kind, nullable (no
+ * rows). An `if`'s
  * branches and a list's items must agree (two numeric kinds read as `Decimal` when either is, else
  * `Float`; a missing `else` is null). `lens` is needed wherever a path's kind is read. Throws on
  * an expression that has no type: a path that does not resolve, reads through a to-many relation

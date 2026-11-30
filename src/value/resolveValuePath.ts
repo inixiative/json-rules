@@ -1,10 +1,11 @@
 import { UsageError } from '../errors';
-import { entryKind } from '../fieldMap/shape';
+import { isJsonEntry } from '../fieldMap/entry';
+import { valueKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import { toManyHop } from '../fieldMap/walk';
 import type { Lens, LensNarrowing } from '../lens/types';
 import { walkLensPath } from '../lens/walkLensPath';
-import { FieldKind } from '../operatorCatalog';
+import type { FieldKind } from '../operatorCatalog';
 import { parseScopeRef } from '../scope';
 import { refuse } from './valueTypeIssue';
 
@@ -45,10 +46,10 @@ export const resolveValuePath = (
   return {
     entry: resolution.terminal.entry,
     viaList: listHop ? listHop.field : null,
-    json: resolution.jsonSubPath.length > 0 || resolution.terminal.entry.type === FieldKind.Json,
+    json: resolution.jsonSubPath.length > 0 || isJsonEntry(resolution.terminal.entry),
   };
 };
 
 /** The kind of a column, or of each value of a scalar list column. */
 export const columnKind = (resolved: ResolvedValuePath): FieldKind | null =>
-  resolved.json ? FieldKind.Json : (entryKind({ ...resolved.entry, isList: false }) ?? null);
+  valueKind(resolved.entry, resolved.json) ?? null;

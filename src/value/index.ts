@@ -1,3 +1,4 @@
+export { type AggregateResultTypeOptions, aggregateResultType } from './aggregateType';
 export { categorize } from './categorize';
 export { coerceValue } from './coerceValue';
 export {

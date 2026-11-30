@@ -259,6 +259,8 @@ export {
   validateRule,
 } from './src/validate';
 export {
+  type AggregateResultTypeOptions,
+  aggregateResultType,
   assertValidCategorization,
   assertValidValue,
   type CategorizationDescription,
@@ -273,4 +275,4 @@ export {
   validateValue,
   valueClockUnit,
 } from './src/value';
-export { orderRecords } from './src/window';
+export { orderRecords, picksOne } from './src/window';

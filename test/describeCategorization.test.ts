@@ -172,7 +172,11 @@ describe('the catalog lookups a builder reads', () => {
     ]);
     expect(aggregateModesForKind('String')).toEqual(['count', 'distinct', 'pick']);
     expect(aggregateModesForKind('DateTime')).toEqual(['count', 'min', 'max', 'distinct', 'pick']);
-    expect(aggregateModesForKind('Json')).toEqual(['count', 'pick']);
+    // Json is non-Prisma for sum and avg: excluded when compiled: true.
+    expect(aggregateModesForKind('Json')).toEqual(['sum', 'avg', 'count', 'pick']);
+    expect(aggregateModesForKind('Json', { comparable: true })).toEqual(['sum', 'avg', 'pick']);
+    expect(aggregateModesForKind('Json', { compiled: true })).toEqual([]);
+    expect(aggregateModesForKind('Json', { comparable: true, compiled: true })).toEqual([]);
     expect(aggregateModesForKind('Int', { comparable: true })).toEqual([...AGGREGATE_MODES]);
     // A pick compares in check() only: the compiled rails take sum and avg.
     expect(aggregateModesForKind('Int', { comparable: true, compiled: true })).toEqual([

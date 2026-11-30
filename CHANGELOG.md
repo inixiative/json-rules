@@ -1,3 +1,12 @@
+## 4.9.0 — aggregateResultType, picksOne, and consistent sum/avg over Json
+
+- **`aggregateResultType(mode, itemKind?, options?)`**: exports the exact `{ kind, isList, nullable }` an aggregate produces for a mode, item kind, optional `coerceType`, and window `take` (matching `inferValueType` without building an expression or lens, and returning `null` for unsupported combinations).
+- **`picksOne(window)`**: exports whether a `pick` window returns a single value (`take === 1`) rather than a list.
+- **Consistent `sum`/`avg` over `Json` and non-numeric columns**:
+  - `aggregateModesForKind('Json')` now includes `sum` and `avg` (and excludes them under `{ compiled: true }`, matching `toPrisma`'s refusal of `Json` while `check()` and `toSql` accept it).
+  - `inferValueType` and `aggregateResultType` return `Float` for uncoerced `sum` and `avg` over `Json`.
+  - `validateRule` and `validateRuleInLens` now reject `sum` and `avg` over non-numeric, non-`Json` columns (such as `String`, `Boolean`, `Enum`, `DateTime`) unless a numeric `coerceType` is provided, and reject related-model list columns with `invalid_aggregate_field`.
+
 ## 4.8.0 — date-fns + @date-fns/tz, date math in value expressions, formatDate, and modelVisits
 
 - **Internal date runtime:** replaced `dayjs` with `date-fns`, `@date-fns/tz`, and host-TZ-independent `Intl` wall-clock arithmetic across all date parsing, wall-clock DST shifting (matching Postgres `AT TIME ZONE`), and period boundary evaluation.

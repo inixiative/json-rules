@@ -29,13 +29,12 @@ import {
 } from './errors';
 import { isJsonEntry, isRelationEntry } from './fieldMap/entry';
 import { resolveFieldMap } from './fieldMap/resolveFieldMap';
-import { comparesText } from './fieldMap/shape';
+import { comparesText, valueKind } from './fieldMap/shape';
 import type { FieldMapSet, LensFieldMap } from './fieldMap/types';
 import { fieldEntry, relationTarget } from './fieldMap/walk';
 import { isOrderedValue, readOrderedPair } from './number';
 import type { ArrayOperator, DateOperator, Operator } from './operator';
 import {
-  AGGREGATE_MODE_CATALOG,
   AGGREGATE_MODES,
   CONTAINS_OPERATORS,
   catalogEntry,
@@ -49,11 +48,11 @@ import {
   isCompiledAggregateMode,
   isDayName,
   isFieldKind,
+  isNumericAggregateMode,
   isOperatorSupportedForTarget,
   isRelativeUnit,
   isValueAggregateMode,
   NO_VALUE_OPERATORS,
-  NUMERIC_KINDS,
   OFFSET_OPERATORS,
   PERIOD_UNITS,
   RANGE_OPERATORS,
@@ -78,7 +77,7 @@ import type {
   ValueAggregateMode,
   WindowFields,
 } from './types';
-import { coerceMismatch, coerces } from './value/aggregateType';
+import { numericAggregateKindIssue } from './value/aggregateType';
 import { rowRef, SOURCE_FORMS } from './valueSource';
 import { hasWindow, orderByShapeIssues, picksOne, windowRewrite } from './window';
 
@@ -169,8 +168,7 @@ export const validateAggregateValue = (node: unknown): ValidationResult => {
   const value = (isPlainObject(node) ? node : {}) as Record<string, unknown>;
   const mode = agg?.mode;
   // sum / avg parse each item as their aggregate rule does.
-  if (isValueAggregateMode(mode) && AGGREGATE_MODE_CATALOG[mode].result === 'number')
-    validateAggregateCoercion(value, '$', context, 1);
+  if (isNumericAggregateMode(mode)) validateAggregateKind(value, '$', context, 1, mode);
   else if (value.coerceType !== undefined) {
     if (
       validateCoerceTypeName(value, '$', context) &&
@@ -915,36 +913,59 @@ const validateAggregateReads = (
   return agg;
 };
 
-// An aggregate rule's coerceType parses each item as a number before it is added: a numeric kind,
-// and — where the map says what the items hold — one that can read them, as a value expression's
-// coerceType must (`coerces`). A Json array's items have no declared kind.
-const validateAggregateCoercion = (
+// A numeric aggregate's column and coerceType (shared by aggregate rules and value expressions):
+// sum / avg read numeric columns (and Json on check() / toSql()), or parse items through a numeric
+// coerceType that can read what the map says they hold (`coerces`).
+const validateAggregateKind = (
   rule: Record<string, unknown>,
   path: string,
   context: ValidationContext,
   depth: number,
+  mode: unknown,
 ): void => {
+  if (!isNumericAggregateMode(mode)) return;
+
   const { coerceType } = rule;
-  if (coerceType === undefined) return;
-  const at = `${path}.coerceType`;
-  if (!validateCoerceTypeName(rule, path, context)) return;
-  if (!NUMERIC_KINDS.includes(coerceType as FieldKind)) {
-    pushIssue(context, at, 'aggregate_kind_mismatch', `sum and avg add numbers, not ${coerceType}`);
+  const map = context.map;
+  const rawField = typeof rule.field === 'string' ? rule.field : undefined;
+  const scoped = rawField ? parseScopeRef(rawField) : null;
+  const scopeModel =
+    scoped !== null ? context.scopeModels[depth - scoped.depth] : context.scopeModels[depth - 1];
+  const field = scoped !== null ? scoped.path : rawField;
+  const target = map && scopeModel && field ? relationTarget(field, map, scopeModel) : undefined;
+
+  // validateGroupStep already reported any non-numeric relation column on toPrisma.
+  if (coerceType === undefined && context.target === 'toPrisma' && target) return;
+
+  const itemField = (rule.aggregate as { field?: unknown } | undefined)?.field;
+  const item =
+    !map || !scopeModel || !field
+      ? undefined
+      : target
+        ? typeof itemField === 'string'
+          ? fieldEntry(itemField, map, target)
+          : undefined
+        : fieldEntry(field, map, scopeModel);
+
+  if (target && item && !isRelationEntry(item) && item.isList) {
+    pushIssue(
+      context,
+      `${path}.aggregate.field`,
+      'invalid_aggregate_field',
+      `'${String(itemField)}' is not one value per row`,
+    );
     return;
   }
-  const model = context.scopeModels[depth - 1];
-  if (!context.map || !model || typeof rule.field !== 'string') return;
-  const itemField = (rule.aggregate as { field?: unknown } | undefined)?.field;
-  const target = relationTarget(rule.field, context.map, model);
-  const item = target
-    ? typeof itemField === 'string'
-      ? fieldEntry(itemField, context.map, target)
-      : undefined
-    : fieldEntry(rule.field, context.map, model);
-  const stored =
-    item && item.kind === 'scalar' && !isJsonEntry(item) ? (item.type as FieldKind) : null;
-  if (!coerces(stored, coerceType as FieldKind))
-    pushIssue(context, at, 'coerce_kind_mismatch', coerceMismatch(stored, coerceType as FieldKind));
+
+  const storedKind = item && !isRelationEntry(item) ? (valueKind(item) ?? null) : null;
+  const issue = numericAggregateKindIssue(
+    mode,
+    storedKind,
+    coerceType,
+    target ? `${path}.aggregate.field` : `${path}.field`,
+    `${path}.coerceType`,
+  );
+  if (issue) context.errors.push(issue);
 };
 
 /** The issue with a `coerceType` that is not a field kind's name; null when it is one. */
@@ -1031,7 +1052,7 @@ const validateAggregateRule = (
   const pick = agg.mode === 'pick';
   // A pick reads each picked value as its coerceType: any kind.
   if (pick) validateCoerceTypeName(rule, path, context);
-  else validateAggregateCoercion(rule, path, context, depth);
+  else validateAggregateKind(rule, path, context, depth, agg.mode);
 
   const list = pick && !picksOne(rule as WindowFields);
   const operators = getAggregateOperators(pick ? 'pick' : undefined, { list });

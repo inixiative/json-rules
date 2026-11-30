@@ -424,8 +424,10 @@ export const DISTINCT_VALUE_KINDS: readonly FieldKind[] = [
  *  `compiled` comparable modes compile on `toSql` / `toPrisma` too; an aggregate rule in any other
  *  is check() only, and `validateRule` refuses it for a compiler. `nullOverNoValues` modes give
  *  no value over no items (`avg`, `min` / `max`, and `pick` when it picks one: `isNullOverNoValues`
- *  reads it off a node), where `sum` and `count` give 0 and a list is empty. `kinds` are the kinds of value each mode reads, as read (after any
- *  `coerceType`). */
+ *  reads it off a node), where `sum` and `count` give 0 and a list is empty. `kinds` are the kinds
+ *  of value each mode reads, as read (after any `coerceType`); `nonPrismaKinds` are stored-only
+ *  kinds (`Json` for `sum` / `avg`) that `check()`, `evaluateValue` and `toSql` read without
+ *  coercion, but Prisma cannot group-aggregate (excluded when `{ compiled: true }`). */
 export const AGGREGATE_MODE_CATALOG: Record<
   ValueAggregateMode,
   {
@@ -434,6 +436,8 @@ export const AGGREGATE_MODE_CATALOG: Record<
     compiled: boolean;
     nullOverNoValues: boolean;
     kinds: readonly FieldKind[];
+    /** Stored-only kinds read by `check()`, `evaluateValue` and `toSql`, refused by `toPrisma`. */
+    nonPrismaKinds?: readonly FieldKind[];
   }
 > = {
   sum: {
@@ -442,6 +446,7 @@ export const AGGREGATE_MODE_CATALOG: Record<
     compiled: true,
     nullOverNoValues: false,
     kinds: NUMERIC_KINDS,
+    nonPrismaKinds: ['Json'],
   },
   avg: {
     result: 'number',
@@ -449,6 +454,7 @@ export const AGGREGATE_MODE_CATALOG: Record<
     compiled: true,
     nullOverNoValues: true,
     kinds: NUMERIC_KINDS,
+    nonPrismaKinds: ['Json'],
   },
   count: {
     result: 'count',
@@ -488,26 +494,27 @@ export const AGGREGATE_MODE_CATALOG: Record<
 };
 
 /** The aggregate modes that read values of `kind`; `{ comparable: true }` keeps the ones an
- *  aggregate rule compares, `{ compiled: true }` the ones an aggregate rule compiles to SQL and
- *  Prisma. */
+ *  aggregate rule compares, `{ compiled: true }` the ones that compile on both SQL and Prisma
+ *  (excluding `nonPrismaKinds` such as `Json` for `sum` / `avg`). */
 export const aggregateModesForKind = (
   kind: FieldKind,
   options: { comparable?: boolean; compiled?: boolean } = {},
 ): ValueAggregateMode[] =>
   (Object.keys(AGGREGATE_MODE_CATALOG) as ValueAggregateMode[]).filter((mode) => {
     const entry = AGGREGATE_MODE_CATALOG[mode];
-    return (
-      entry.kinds.includes(kind) &&
-      (!options.comparable || entry.comparable) &&
-      (!options.compiled || entry.compiled)
-    );
+    const readsKind = options.compiled
+      ? entry.compiled && entry.kinds.includes(kind)
+      : entry.kinds.includes(kind) || entry.nonPrismaKinds?.includes(kind) === true;
+    return readsKind && (!options.comparable || entry.comparable);
   });
 
 /** Whether an aggregate rule in `mode` compiles on `toSql` / `toPrisma` (`sum`, `avg`). */
 export const isCompiledAggregateMode = (mode: unknown): boolean =>
-  typeof mode === 'string' &&
-  Object.hasOwn(AGGREGATE_MODE_CATALOG, mode) &&
-  AGGREGATE_MODE_CATALOG[mode as ValueAggregateMode].compiled;
+  isValueAggregateMode(mode) && AGGREGATE_MODE_CATALOG[mode].compiled;
+
+/** Whether `mode` adds numeric values (`sum`, `avg`). */
+export const isNumericAggregateMode = (mode: unknown): mode is 'sum' | 'avg' =>
+  isValueAggregateMode(mode) && AGGREGATE_MODE_CATALOG[mode].result === 'number';
 
 /** The modes an aggregate rule compares (`sum`, `avg`, `pick`). */
 export const AGGREGATE_MODES = Object.keys(AGGREGATE_MODE_CATALOG).filter(

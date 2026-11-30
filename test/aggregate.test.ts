@@ -1191,7 +1191,10 @@ describe('validateRule() aggregate rules', () => {
       expect(issues.map((e) => [e.code, e.message])).toEqual([
         ['unsupported_prisma_aggregate_field', thrown],
       ]);
-      expect(validateRule(rule, { target: 'check', ...options } as never).ok).toBe(true);
+      // On check(), String requires a numeric coerceType; without one it is a kind mismatch.
+      expect(validateRule(rule, { target: 'check', ...options } as never).ok).toBe(
+        coerceType !== undefined,
+      );
     }
   });
 

@@ -1,6 +1,7 @@
 import { relationsNotValue } from '../errors';
 import { FieldKind, isFieldKind } from '../operatorCatalog';
 import type { Rule } from '../types';
+import { isJsonEntry } from './entry';
 import type { FieldMapEntry, LensFieldMap } from './types';
 import { fieldEntry, type MapWalkResult, walkWith } from './walk';
 
@@ -94,11 +95,16 @@ export const ruleShape = (
   return shape === 'unknown' && rule.coerceType !== undefined ? kindShape(rule.coerceType) : shape;
 };
 
-/** The kind a declared field compares as — undefined where the map does not pin one down:
- *  relations, Json (open-ended), scalar lists, and scalar types outside FieldKind. */
-export const entryKind = (entry: FieldMapEntry): FieldKind | undefined => {
-  if (entry.isList) return undefined;
+/** The kind of a column's values (or of each item of a scalar list), preserving `Json`;
+ *  undefined for relations and scalar types outside `FieldKind`. */
+export const valueKind = (entry: FieldMapEntry, inJson = false): FieldKind | undefined => {
+  if (inJson || isJsonEntry(entry)) return FieldKind.Json;
   if (entry.kind === 'enum') return FieldKind.Enum;
-  if (entry.kind !== 'scalar' || entry.type === FieldKind.Json) return undefined;
+  if (entry.kind !== 'scalar') return undefined;
   return isFieldKind(entry.type) ? entry.type : undefined;
 };
+
+/** The kind a declared field compares as — undefined where the map does not pin one down:
+ *  relations, Json (open-ended), scalar lists, and scalar types outside FieldKind. */
+export const entryKind = (entry: FieldMapEntry): FieldKind | undefined =>
+  entry.isList || isJsonEntry(entry) ? undefined : valueKind(entry);

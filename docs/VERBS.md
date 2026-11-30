@@ -41,6 +41,7 @@ modules allowed to implement it, and every exported function must appear in this
 | describe | `describeRule` | A rule's sources, bridge crossings, compile targets and `modelVisits` (`{ mapName, model, path }`) under a lens. |
 | describe | `clockUnit` | The finest clock unit (`CLOCK_UNITS`) any relative date in a rule names, at any depth; null when it reads no clock. |
 | describe | `inferValueType` | The type a value expression returns (`{ kind, isList, nullable }`), from the lens where it reads a column; throws when it has none. |
+| describe | `aggregateResultType` | The type an aggregate produces from items of a given kind (`{ kind, isList, nullable }`), given optional `coerceType` and `take`; null when the mode cannot read those values. |
 | describe | `valueClockUnit` | The finest clock unit over every date expression and condition a value expression holds. |
 | describe | `describeValue` | A value expression under a lens: its type, the dotted paths and `modelVisits` (`{ mapName, model, path }`) it reads, its clock unit, and every issue (shape, lens gate, type), without throwing. |
 | describe | `describeCategorization` | A categorization under a lens, as `describeValue` describes a value: the type `categorize` returns (every case's value and the default unified, a list under `match: 'all'`, nullable with no default), the paths and `modelVisits` it reads, its clock unit, and every issue at the case it is in. |
@@ -60,8 +61,9 @@ modules allowed to implement it, and every exported function must appear in this
 | embed | `recordWithBridgeData` | A record with its bridges filled: every key it carries naming a model of the set's maps dropped, each bridge's far row put under its endpoint key from the one `data` `indexBridges` takes (joined by `on`, supplied as the one row given), far rows without bridge keys of their own; a caller filling many records passes the dictionary it built once. |
 | read | `parseScopeRef`, `readScopeRef`, `pathSegments`, `readOwnPath` | Parse a `$`-prefixed ref; read which scope it names; split a path into the keys `check()` reads; read a path of own properties only, as `check()` reads it. |
 | order | `orderRecords` | Records sorted by an `OrderBy` as every rail orders a window: own-property paths (or the caller's key reader), NULLs last, stable. |
+| classify | `picksOne` | Whether a `pick` window returns one value (`take === 1`) rather than a list. |
 | look up | `getOperatorsForKind`, `getArrayOperators`, `getAggregateOperators`, `getValueShape`, `getConditionShapeKeys` | Read the operator and condition-shape catalogs. `getOperatorsForKind(kind, target, { positive: true })` leaves out the operators that hold on a missing value, the ones `validateRule({ positive })` refuses. |
-| look up | `aggregateModesForKind` | The aggregate modes that read values of a kind; `{ comparable: true }` keeps the ones an aggregate rule compares, `{ compiled: true }` the ones it compiles to SQL and Prisma. |
+| look up | `aggregateModesForKind` | The aggregate modes that read values of a kind (`sum` and `avg` read `Json` in memory and SQL, not Prisma); `{ comparable: true }` keeps the ones an aggregate rule compares, `{ compiled: true }` the ones it compiles to SQL and Prisma. |
 | look up | `isCompiledAggregateMode` | Whether an aggregate rule in a mode compiles on `toSql` / `toPrisma` (`sum`, `avg`; `pick` is check() only). |
 
 `engineGlobals` (configure) holds process-wide defaults, one store per process however many

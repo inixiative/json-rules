@@ -162,17 +162,17 @@ const buildArrayLeafFilter = (
     // Prisma's `every` passes a child whose condition is NULL (a NULL field), which check()
     // fails: no child in the exact complement instead.
     case ArrayOperator.all:
-      if (!rule.condition) throw conditionRequired(rule.arrayOperator);
+      if (rule.condition === undefined) throw conditionRequired(rule.arrayOperator);
       return {
         none: buildCondition(negate(rule.condition, settleLeaf(childOptions)), childOptions, state),
       };
 
     case ArrayOperator.any:
-      if (!rule.condition) throw conditionRequired(rule.arrayOperator);
+      if (rule.condition === undefined) throw conditionRequired(rule.arrayOperator);
       return { some: buildCondition(rule.condition, childOptions, state) };
 
     case ArrayOperator.none:
-      if (!rule.condition) throw conditionRequired(rule.arrayOperator);
+      if (rule.condition === undefined) throw conditionRequired(rule.arrayOperator);
       return { none: buildCondition(rule.condition, childOptions, state) };
 
     case ArrayOperator.empty:

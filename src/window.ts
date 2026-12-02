@@ -188,7 +188,10 @@ export const windowRewrite = (rule: ArrayRule | AggregateRule): Condition | null
       } as Condition;
     switch (rule.arrayOperator) {
       case 'all':
-        return { ...rest, condition: { if: filter, then: rule.condition ?? true } } as Condition;
+        return {
+          ...rest,
+          condition: { if: filter, then: rule.condition === undefined ? true : rule.condition },
+        } as Condition;
       case 'empty':
         return { ...rest, arrayOperator: 'none', condition: filter } as Condition;
       case 'notEmpty':

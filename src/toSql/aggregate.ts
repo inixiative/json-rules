@@ -15,7 +15,7 @@ export const buildAggregateRule = (rule: AggregateRule, state: BuilderState): st
   // validateRule refuses it first (`unsupported_sql_aggregate_mode`).
   if (!isCompiledAggregateMode(mode)) throw aggregateModeNotCompiled(mode, 'toSql');
   if (hasWindow(rule)) throw windowUnsupported('toSql');
-  if (rule.condition) {
+  if (rule.condition !== undefined) {
     throw new Error(
       `Aggregate condition filtering is not yet supported by toSql(). ` +
         `Use check() for in-memory evaluation or toPrisma() for database queries.`,

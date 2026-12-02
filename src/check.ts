@@ -184,11 +184,11 @@ export const aggregateItems = (node: AggregateNode, opts: EvalOptions): unknown[
       : undefined,
   );
   const nestedCondition = node.condition;
-  return nestedCondition
-    ? arrayValue.filter(
+  return nestedCondition === undefined
+    ? arrayValue
+    : arrayValue.filter(
         (item) => evaluate(nestedCondition, item as Row, enter(opts, item)) === true,
-      )
-    : arrayValue;
+      );
 };
 
 /** Each item's value an aggregate reads: `aggregate.field` on it, or the item itself. NULL

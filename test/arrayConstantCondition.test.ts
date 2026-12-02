@@ -93,7 +93,53 @@ describe('toPrisma folds a constant that holds on every row or none', () => {
         expect(() => toPrisma(rule('meta.list', operator, condition), opts)).toThrow(
           /has no Prisma form/,
         );
+        expect(() => toPrisma(rule('posts.author.posts', operator, condition), opts)).toThrow(
+          /reads through the to-many relation 'posts'/,
+        );
       }
+  });
+});
+
+describe('an array rule over a declared field that is not a list: every rail refuses it', () => {
+  for (const operator of ELEMENTWISE)
+    for (const condition of [true, false, { field: 'title', operator: 'exists' }]) {
+      test(`${operator} over a String column, condition ${JSON.stringify(condition)}`, async () => {
+        const result = await rails.run(rule('name', operator, condition));
+        expect(result.check).toContain('name must be an array');
+        expect(result.prisma).toContain("needs a list, but 'name' is a single String value");
+      });
+      test(`${operator} over a to-one relation, condition ${JSON.stringify(condition)}`, async () => {
+        const result = await rails.run(rule('org', operator, condition));
+        expect(result.check).toContain('org must be an array');
+        expect(result.prisma).toContain("needs a list, but 'org' is a to-one relation");
+      });
+    }
+});
+
+// The fold is canonicalisation: an unfolded `some: { OR: [] }` already executes as check() reads
+// it. The aggregate's condition is where `false` was read as "no condition" before 4.9.1.
+describe("an aggregate's condition: false reads no item, null is invalid", () => {
+  const sum = (condition: unknown) =>
+    ({
+      field: 'posts',
+      aggregate: { mode: 'sum', field: 'views' },
+      condition,
+      operator: 'greaterThan',
+      value: 0,
+    }) as Condition;
+
+  test('no condition, and true, sum every post', async () => {
+    expect(await rails.run(sum(undefined))).toMatchObject({ check: [1], prisma: [1] });
+    expect(await rails.run(sum(true))).toMatchObject({ check: [1], prisma: [1] });
+  });
+  test('false sums no post', async () => {
+    expect(await rails.run(sum(false))).toMatchObject({ check: [], prisma: [] });
+  });
+  test('null is invalid on every rail that reads it', async () => {
+    expect(validateRule(sum(null)).errors.map((e) => e.code)).toEqual(['invalid_condition']);
+    const result = await rails.run(sum(null));
+    expect(result.check).toContain('Condition must be a boolean or object');
+    expect(result.prisma).toContain('Condition must be a boolean or object');
   });
 });
 
@@ -146,7 +192,22 @@ describe('a missing or invalid condition throws by name on every rail', () => {
   it('a number, string or array is invalid too', () => {
     for (const condition of [0, 'x', []] as unknown as Condition[]) {
       expect(() => compile.toPrisma(condition)).toThrow(INVALID);
+      expect(() => compile.toSql(condition)).toThrow(INVALID);
+      expect(() => toWhereSql(condition, whereSqlOptions as never)).toThrow(INVALID);
+      expect(() => negate(condition)).toThrow(INVALID);
       expect(() => check({ all: [condition] } as Condition, {})).toThrow(INVALID);
+    }
+  });
+
+  it('a null branch of if / then / else is invalid', () => {
+    for (const condition of [
+      { if: null, then: true },
+      { if: true, then: null },
+      { if: false, then: true, else: null },
+    ] as unknown as Condition[]) {
+      expect(() => check(condition, {})).toThrow(INVALID);
+      expect(() => compile.toPrisma(condition)).toThrow(INVALID);
+      expect(() => compile.toSql(condition)).toThrow(INVALID);
     }
   });
 

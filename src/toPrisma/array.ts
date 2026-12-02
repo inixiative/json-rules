@@ -8,7 +8,8 @@ import {
 } from '../errors';
 import { type FieldShape, ruleShape } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
-import { conditionTouchesBridge, relationTarget } from '../fieldMap/walk';
+import { conditionTouchesBridge, relationTarget, walkFieldPath } from '../fieldMap/walk';
+import { arrayFitViolation } from '../lens/fieldFit';
 import { negate } from '../negate';
 import { ArrayOperator } from '../operator';
 import {
@@ -104,16 +105,30 @@ const compileArrayRule = (
       ruleShape({ field }, options?.map as LensFieldMap | undefined, options?.model),
       options,
     );
+  refuseArrayOverSingleValue(rule, field, options);
+  const where = buildMapAwareFilter(field, buildArrayLeafFilter(rule, options, state), options);
   const constant = constantArrayRule(rule);
-  if (constant !== null) return constant ? matchAll() : matchNothing();
-  const filter = buildArrayLeafFilter(rule, options, state);
-  return buildMapAwareFilter(rule.field, filter, options);
+  return constant === null ? where : constant ? matchAll() : matchNothing();
+};
+
+/** A declared field that is not a list: a scalar column or a to-one relation, which check()
+ *  refuses to iterate. */
+const refuseArrayOverSingleValue = (
+  rule: ArrayRule,
+  field: string,
+  options?: ToPrismaOptions,
+): void => {
+  if (!options?.map || !options?.model) return;
+  const walk = walkFieldPath(field, options.map as LensFieldMap, options.model);
+  if (walk.kind !== 'direct') return;
+  const misfit = arrayFitViolation(field, rule.arrayOperator, walk.entry);
+  if (misfit) throw new Error(`toPrisma: ${misfit.message}`);
 };
 
 /** What a relation rule with a constant condition holds on every row, or null when it still
  *  depends on the relation's rows: `any: false` holds nowhere, `none: false` and `all: true`
- *  everywhere. Folded here so a constant never lands under the relation's OR or NOT (see
- *  buildCondition); `all: false`, `any: true` and `none: true` read whether there are rows. */
+ *  everywhere. Folded after the relation filter is built, so every refusal on the path still
+ *  runs; `all: false`, `any: true` and `none: true` read whether there are rows. */
 const constantArrayRule = (rule: ArrayRule): boolean | null => {
   if (rule.arrayOperator === ArrayOperator.any && rule.condition === false) return false;
   if (rule.arrayOperator === ArrayOperator.none && rule.condition === false) return true;

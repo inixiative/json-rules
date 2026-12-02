@@ -100,7 +100,10 @@ const buildAggregateStep = (
   const path = groupPath(rule.field, options.map, options.model, 'Aggregate rules');
   // A condition that crosses a bridge is unknown here: the step would aggregate every child.
   // Over-fetch and let check() decide.
-  if (rule.condition && conditionTouchesBridge(rule.condition, options.map, path.target))
+  if (
+    rule.condition !== undefined &&
+    conditionTouchesBridge(rule.condition, options.map, path.target)
+  )
     return overFetch();
   const itemField = rule.aggregate.field ?? '';
   const itemError = aggregateItemError(options.map, path.target, itemField);
@@ -110,13 +113,13 @@ const buildAggregateStep = (
   // matches nothing.
   // Built only where a group step reads it: a step the condition pushes runs whether read or not.
   const where = () =>
-    rule.condition
-      ? buildCondition(
+    rule.condition === undefined
+      ? matchAll()
+      : buildCondition(
           rule.condition,
           nestedScope({ ...options, model: path.target }, options, true),
           state,
-        )
-      : matchAll();
+        );
   if (NO_VALUE_OPERATORS.includes(rule.operator))
     return presence(rule, rule.operator === Operator.exists, where, path, options, state);
 

@@ -306,9 +306,11 @@ export const getConditionShapeKeys = (shape: ConditionShape): ConditionShapeKeys
   optional: [...CONDITION_SHAPE_KEYS[shape].optional],
 });
 
-/** What a condition node is — exactly one of the grammar's node kinds — or null when its keys
- *  name more than one (a node every rail would read differently). */
-export const conditionShape = (node: Record<string, unknown>): ConditionShape | null => {
+/** What a condition node is — exactly one of the grammar's node kinds — or null when it is not
+ *  an object or its keys name more than one (a node every rail would read differently). */
+export const conditionShape = (value: unknown): ConditionShape | null => {
+  if (!isPlainObject(value)) return null;
+  const node = value as Record<string, unknown>;
   const shapes = new Set<ConditionShape>();
   if ('all' in node) shapes.add('all');
   if ('any' in node) shapes.add('any');

@@ -8,6 +8,7 @@ import {
   relationNotValue,
   toManyHopError,
   UsageError,
+  unrecognizedCondition,
 } from '../errors';
 import { hasNoOperand, isExistenceTest } from '../field';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
@@ -164,7 +165,7 @@ const buildWhere = (condition: Condition, ctx: Context): string => {
     case 'date':
       throw refuse(`dateOperator '${String(node.dateOperator)}'`);
     default:
-      throw refuse('a condition that is not exactly one node kind');
+      throw unrecognizedCondition(condition);
   }
 };
 

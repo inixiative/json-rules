@@ -1,6 +1,8 @@
 import { own } from '@inixiative/field-map';
+import { isPlainObject } from 'lodash-es';
 import { resolveExpr } from './amount';
 import { isDateExpr } from './dateExpr';
+import { invalidCondition } from './errors';
 import { hasNoOperand } from './field';
 import { ArrayOperator } from './operator';
 import {
@@ -133,6 +135,7 @@ export const negate = (
   depth = 0,
 ): Condition => {
   if (typeof condition === 'boolean') return !condition;
+  if (!isPlainObject(condition)) throw invalidCondition();
   const node = condition as Node;
   const recurse = (c: Condition) => negate(c, settle, depth);
   if (Array.isArray(node.all)) return anyOf((node.all as Condition[]).map(recurse));

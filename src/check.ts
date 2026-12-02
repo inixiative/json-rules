@@ -2,11 +2,11 @@ import { isObject, some } from 'lodash-es';
 import { checkDate, coercionZone } from './date';
 import { DEFAULT_ZONE } from './dateExpr';
 import {
-  ambiguousCondition,
   conditionRequired,
   countRequired,
   unknownAggregateMode,
   unknownOperator,
+  unrecognizedCondition,
 } from './errors';
 import { checkField } from './field';
 import { bigIntToNumber } from './number';
@@ -76,7 +76,7 @@ const evaluate = <TData extends CheckData>(
   if (typeof conditions === 'boolean') return conditions;
 
   const node = conditions as never;
-  switch (conditionShape(conditions as Record<string, unknown>)) {
+  switch (conditionShape(conditions)) {
     case 'all':
       return all((node as All).all, data, opts, (node as All).error);
     case 'any':
@@ -92,7 +92,7 @@ const evaluate = <TData extends CheckData>(
     case 'field':
       return checkField(node, opts.scopes, opts.bindings, opts);
     default:
-      throw ambiguousCondition();
+      throw unrecognizedCondition(conditions);
   }
 };
 

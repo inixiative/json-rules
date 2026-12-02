@@ -1,4 +1,4 @@
-import { ambiguousCondition } from '../errors';
+import { unrecognizedCondition } from '../errors';
 import { refuseRelationsValue } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
 import { rejectScopedField } from '../scope';
@@ -23,9 +23,9 @@ export const buildCondition = (
   if (typeof condition === 'boolean') {
     return condition ? {} : matchNothing();
   }
+  const shape = conditionShape(condition);
+  if (!shape) throw unrecognizedCondition(condition);
   rejectScopedField(condition, 'toPrisma');
-
-  const shape = conditionShape(condition as Record<string, unknown>);
   if (shape === 'field' || shape === 'date')
     refuseRelationsValue(
       (condition as { field: string }).field,
@@ -49,7 +49,7 @@ export const buildCondition = (
     case 'field':
       return buildFieldRule(node, options);
     default:
-      throw ambiguousCondition();
+      throw unrecognizedCondition(condition);
   }
 };
 

@@ -1,3 +1,9 @@
+## 4.9.1 — an element-wise array rule reads `true`, `false`, `null` and `undefined` the same on every rail
+
+- **`toPrisma` compiles a constant condition on `any` / `all` / `none`** instead of throwing "requires a condition" on `false` (it tested `!rule.condition`; `check()`, `toSql`, count steps and `validateRule` already tested `=== undefined`). Contributed by Lucas Feijó (#72).
+- **Constants that hold on every row or none fold before the relation filter:** `any: false` compiles to match-nothing, `none: false` and `all: true` to match-all, with no `some` / `none` subquery, so a constant never lands under the relation's OR or NOT. `all: false`, `any: true` and `none: true` still read whether the relation has rows. The fold runs after every refusal (fieldless rules, scalar lists, Json arrays, windows), so a constant never lifts one.
+- **A condition node that is not a boolean or an object throws `Condition must be a boolean or object` on every rail**, at any depth (`null`, `{ all: [null] }`, a number, a string, an array): `check()`, `toPrisma`, `toSql`, `toWhereSql` and `negate()`. It was a raw TypeError, or for an array the ambiguous-node message. `conditionShape` returns null for a non-object, and each compiler reads the shape before its scoped-field and bridge checks. An `undefined` condition still throws `requires a condition`, and `validateRule` keeps its two codes, `missing_condition` and `invalid_condition`.
+
 ## 4.9.0 — aggregateResultType, picksOne, and consistent sum/avg over Json
 
 - **`aggregateResultType(mode, itemKind?, options?)`**: exports the exact `{ kind, isList, nullable }` an aggregate produces for a mode, item kind, optional `coerceType`, and window `take` (matching `inferValueType` without building an expression or lens, and returning `null` for unsupported combinations).

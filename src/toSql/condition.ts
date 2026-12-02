@@ -1,4 +1,4 @@
-import { ambiguousCondition } from '../errors';
+import { unrecognizedCondition } from '../errors';
 import { refuseRelationsValue } from '../fieldMap/shape';
 import { hitsBridge } from '../fieldMap/walk';
 import { rejectScopedField } from '../scope';
@@ -16,6 +16,8 @@ export const buildCondition = (condition: Condition, state: BuilderState): strin
   if (typeof condition === 'boolean') {
     return condition ? 'TRUE' : 'FALSE';
   }
+  const shape = conditionShape(condition);
+  if (!shape) throw unrecognizedCondition(condition);
   rejectScopedField(condition, 'toSql');
 
   if (
@@ -28,7 +30,6 @@ export const buildCondition = (condition: Condition, state: BuilderState): strin
     return 'TRUE';
   }
 
-  const shape = conditionShape(condition as Record<string, unknown>);
   if (shape === 'field' || shape === 'date')
     refuseRelationsValue((condition as { field: string }).field, state.map, state.currentModel);
   const node = condition as never;
@@ -48,7 +49,7 @@ export const buildCondition = (condition: Condition, state: BuilderState): strin
     case 'field':
       return buildFieldRule(node, state);
     default:
-      throw ambiguousCondition();
+      throw unrecognizedCondition(condition);
   }
 };
 

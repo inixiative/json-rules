@@ -1,3 +1,4 @@
+import { isPlainObject } from 'lodash-es';
 import { resolveFuzzy } from './engineGlobals';
 import type { MapHop } from './fieldMap/walk';
 import type { FuzzyConfig } from './fuzzy';
@@ -105,6 +106,14 @@ export const ambiguousCondition = (): Error =>
   new Error(
     'A condition is exactly one of: a field, date, array or aggregate rule, all, any, or if/then[/else]',
   );
+
+/** A node that is neither a boolean nor an object: `null`, a number, a string, an array. */
+export const invalidCondition = (): Error => new Error('Condition must be a boolean or object');
+
+/** The error for a node conditionShape names no kind for: invalid when it is not an object at
+ *  all, ambiguous when its keys name more than one kind. */
+export const unrecognizedCondition = (node: unknown): Error =>
+  isPlainObject(node) ? ambiguousCondition() : invalidCondition();
 
 /** A rule a compiler can't express as check() reads it: refused, never compiled to something
  *  else. `why` says what the target would do instead. */

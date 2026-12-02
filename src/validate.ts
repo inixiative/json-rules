@@ -20,6 +20,7 @@ import {
   ambiguousCondition,
   conditionRequired,
   countRequired,
+  invalidCondition,
   noCompiledForm,
   rangeExprRequired,
   unknownAggregateMode,
@@ -367,7 +368,7 @@ const validateCondition = (
   if (typeof condition === 'boolean') return;
 
   if (!isPlainObject(condition)) {
-    pushIssue(context, path, 'invalid_condition', 'Condition must be a boolean or object');
+    pushIssue(context, path, 'invalid_condition', invalidCondition().message);
     return;
   }
 

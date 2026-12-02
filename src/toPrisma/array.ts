@@ -21,7 +21,7 @@ import { hasWindow, windowRewrite } from '../window';
 import { nestedScope } from './columnRef';
 import { buildCountStep } from './countStep';
 import { buildMapAwareFilter, emptinessWhere, hopArms } from './field';
-import { andWhere, orWhere, overFetch } from './logical';
+import { andWhere, matchAll, matchNothing, orWhere, overFetch } from './logical';
 import { buildCondition } from './recurse';
 import type { PrismaBuildState, PrismaWhere, ToPrismaOptions } from './types';
 import { settleLeaf } from './valueSource';
@@ -104,8 +104,21 @@ const compileArrayRule = (
       ruleShape({ field }, options?.map as LensFieldMap | undefined, options?.model),
       options,
     );
+  const constant = constantArrayRule(rule);
+  if (constant !== null) return constant ? matchAll() : matchNothing();
   const filter = buildArrayLeafFilter(rule, options, state);
   return buildMapAwareFilter(rule.field, filter, options);
+};
+
+/** What a relation rule with a constant condition holds on every row, or null when it still
+ *  depends on the relation's rows: `any: false` holds nowhere, `none: false` and `all: true`
+ *  everywhere. Folded here so a constant never lands under the relation's OR or NOT (see
+ *  buildCondition); `all: false`, `any: true` and `none: true` read whether there are rows. */
+const constantArrayRule = (rule: ArrayRule): boolean | null => {
+  if (rule.arrayOperator === ArrayOperator.any && rule.condition === false) return false;
+  if (rule.arrayOperator === ArrayOperator.none && rule.condition === false) return true;
+  if (rule.arrayOperator === ArrayOperator.all && rule.condition === true) return true;
+  return null;
 };
 
 const isValueArray = (field: string, options?: ToPrismaOptions): boolean => {

@@ -152,6 +152,8 @@ export type {
 export {
   andWhere,
   executePrismaPlan,
+  isMatchAll,
+  isMatchNothing,
   matchAll,
   matchNothing,
   orWhere,

@@ -1,6 +1,15 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import type { Condition } from '../index';
-import { andWhere, executePrismaPlan, matchAll, matchNothing, orWhere, toPrisma } from '../index';
+import {
+  andWhere,
+  executePrismaPlan,
+  isMatchAll,
+  isMatchNothing,
+  matchAll,
+  matchNothing,
+  orWhere,
+  toPrisma,
+} from '../index';
 import { map, openRails } from './rails/harness';
 
 // A consumer composes a compiled where with its own filters: a scope, a floor, a clamp.
@@ -61,5 +70,17 @@ describe('composing a compiled where with a consumer filter', () => {
     const named = { name: { equals: 'Ann' } };
     expect(await ids(orWhere([named, nothing]))).toEqual([1]);
     expect(orWhere([named, matchAll()])).toEqual(matchAll());
+  });
+
+  test('isMatchNothing / isMatchAll read the compiled constants and nothing else', async () => {
+    const nothing = await compile(false as unknown as Condition);
+    const all = await compile(true as unknown as Condition);
+    expect(isMatchNothing(nothing)).toBe(true);
+    expect(isMatchAll(all)).toBe(true);
+    expect(isMatchNothing(all)).toBe(false);
+    expect(isMatchAll(nothing)).toBe(false);
+    expect(isMatchNothing(floor)).toBe(false);
+    expect(isMatchAll(floor)).toBe(false);
+    expect(isMatchNothing(andWhere([floor, nothing]))).toBe(true);
   });
 });

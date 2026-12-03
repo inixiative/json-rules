@@ -36,8 +36,8 @@ export const matchAll = (): PrismaWhere => ({});
  *  it as match-all, and so does every fold. */
 export const overFetch = matchAll;
 export const matchNothing = (): PrismaWhere => ({ OR: [] });
-const isMatchAll = (where: PrismaWhere): boolean => Object.keys(where).length === 0;
-const isMatchNothing = (where: PrismaWhere): boolean => {
+export const isMatchAll = (where: PrismaWhere): boolean => Object.keys(where).length === 0;
+export const isMatchNothing = (where: PrismaWhere): boolean => {
   const keys = Object.keys(where);
   return keys.length === 1 && keys[0] === 'OR' && Array.isArray(where.OR) && where.OR.length === 0;
 };

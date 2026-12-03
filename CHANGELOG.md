@@ -1,3 +1,7 @@
+## 4.9.2 — isMatchAll and isMatchNothing are exported
+
+- **`isMatchAll(where)` / `isMatchNothing(where)`**: whether a compiled Prisma WHERE is the constant that holds on every row, or on none. They are the predicates `andWhere` / `orWhere` already fold by, now public, so a consumer asks the library instead of comparing against `{}` or `{ OR: [] }` itself (Zealot's seller lens reads a source a `false` turned off this way).
+
 ## 4.9.1 — a condition slot reads `true`, `false`, `null` and `undefined` the same on every rail
 
 - **`false` is a condition, not a missing one.** Five places tested a condition by truthiness and read `false` as "no condition": toPrisma's `any` / `all` / `none` (threw "requires a condition"; contributed by Lucas Feijó, #72), and an aggregate's `condition` in `check()`, toPrisma and toSql, plus a window rewrite. **The aggregate case returned wrong rows on both check() and toPrisma**: `sum(posts.views) > 0` with `condition: false` summed every post instead of none. Every slot now tests `=== undefined`. toSql, which has no aggregate condition filtering, now refuses an aggregate `condition: false` where it silently dropped it.

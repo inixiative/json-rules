@@ -8,7 +8,7 @@ import {
 } from '../errors';
 import { type FieldShape, ruleShape } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
-import { conditionTouchesBridge, relationTarget, walkFieldPath } from '../fieldMap/walk';
+import { conditionTouchesBridge, relationTarget, toManyHop, walkFieldPath } from '../fieldMap/walk';
 import { arrayFitViolation } from '../lens/fieldFit';
 import { negate } from '../negate';
 import { ArrayOperator } from '../operator';
@@ -76,6 +76,8 @@ const compileArrayRule = (
   )
     return overFetch();
 
+  refuseArrayOverSingleValue(rule, options);
+
   const presence = countPresence(rule);
   if (presence) return compileArrayRule(presence, options, state);
 
@@ -105,23 +107,19 @@ const compileArrayRule = (
       ruleShape({ field }, options?.map as LensFieldMap | undefined, options?.model),
       options,
     );
-  refuseArrayOverSingleValue(rule, field, options);
   const where = buildMapAwareFilter(field, buildArrayLeafFilter(rule, options, state), options);
   const constant = constantArrayRule(rule);
   return constant === null ? where : constant ? matchAll() : matchNothing();
 };
 
 /** A declared field that is not a list: a scalar column or a to-one relation, which check()
- *  refuses to iterate. */
-const refuseArrayOverSingleValue = (
-  rule: ArrayRule,
-  field: string,
-  options?: ToPrismaOptions,
-): void => {
-  if (!options?.map || !options?.model) return;
-  const walk = walkFieldPath(field, options.map as LensFieldMap, options.model);
-  if (walk.kind !== 'direct') return;
-  const misfit = arrayFitViolation(field, rule.arrayOperator, walk.entry);
+ *  refuses to iterate. A path through a to-many relation is left to buildMapAwareFilter's own
+ *  refusal, which names the relation. */
+const refuseArrayOverSingleValue = (rule: ArrayRule, options?: ToPrismaOptions): void => {
+  if (!rule.field || !options?.map || !options?.model) return;
+  const walk = walkFieldPath(rule.field, options.map as LensFieldMap, options.model);
+  if (walk.kind !== 'direct' || toManyHop(walk.hops)) return;
+  const misfit = arrayFitViolation(rule.field, rule.arrayOperator, walk.entry);
   if (misfit) throw new Error(`toPrisma: ${misfit.message}`);
 };
 

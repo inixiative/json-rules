@@ -118,6 +118,30 @@ describe('an array rule over a declared field that is not a list: every rail ref
 
 // The fold is canonicalisation: an unfolded `some: { OR: [] }` already executes as check() reads
 // it. The aggregate's condition is where `false` was read as "no condition" before 4.9.1.
+describe('the single-value refusal names what the rule wrote', () => {
+  const opts = { map, model: 'User' };
+  it('a count operator is named as written, not as its presence rewrite', () => {
+    expect(() =>
+      toPrisma(
+        { field: 'name', arrayOperator: 'atLeast', count: 1, condition: true } as Condition,
+        opts,
+      ),
+    ).toThrow("arrayOperator 'atLeast' needs a list, but 'name' is a single String value");
+    expect(() =>
+      toPrisma(
+        { field: 'org', arrayOperator: 'atLeast', count: 2, condition: true } as Condition,
+        opts,
+      ),
+    ).toThrow("arrayOperator 'atLeast' needs a list, but 'org' is a to-one relation");
+  });
+  it('a path through a to-many relation keeps the message that names the relation', () => {
+    for (const field of ['posts.title', 'posts.author'])
+      expect(() => toPrisma(rule(field, ArrayOperator.any, true), opts)).toThrow(
+        /reads through the to-many relation 'posts'/,
+      );
+  });
+});
+
 describe("an aggregate's condition: false reads no item, null is invalid", () => {
   const sum = (condition: unknown) =>
     ({

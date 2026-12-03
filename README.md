@@ -1631,7 +1631,9 @@ A layer may not re-declare a bind name an ancestor declares; it reads the inheri
 A narrowing node's `sources` declares where a field's selectable values come from: a bare
 eligibility `Condition`, or a `SourceSpec` `{ where?, label?, groupBy? }`. Two functions turn
 the declarations into option sets, and `projectLens(lens, { sourceValues })` attaches the result
-to each field as `options`.
+to each field as `options`. A source decorates a field the lens shows: one declared on a hidden
+field does nothing, and a shown key with no source offers nothing. See
+[docs/LENS.md](./docs/LENS.md), "Sources — how a shown field is filled".
 
 ```ts
 import {

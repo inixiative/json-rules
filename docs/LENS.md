@@ -129,6 +129,53 @@ will be rejected by `validateRuleInLens` (the field isn't in the projected
 surface). The scope narrowing leaves the field visible but guarantees that every
 rule executed against the lens runs over non-deleted rows.
 
+### Sources — how a *shown* field is filled
+
+`sources` is the third thing a node says, and it is neither of the two above: it hides nothing
+and scopes no row a rule reads. It decorates a field the lens already shows with where its values
+come from — the option set a picker offers, each with a display `label` — and, on a key, it is how
+a rule names a row. Schema narrowing puts a field on the surface; the source says how to hydrate
+it. They are two answers, never two ways of doing the same thing:
+
+```ts
+const narrowing: LensNarrowing = {
+  parent: lens,
+  root: {
+    relations: {
+      tag: {
+        picks: ['id', 'name'],               // on the surface: a rule may read both
+        sources: { id: { label: 'name' } },  // how `id` is offered: shown by name, stored by id
+      },
+    },
+  },
+};
+```
+
+- **A source is offered only on a field the lens shows.** A source declared on a hidden field
+  validates and does nothing: `toSourceQueries` returns no query for it, `projectLens` lists
+  neither the field nor the source, and `validateRuleInLens` refuses a rule on the field
+  (`not_in_lens`). To let a rule name a row, show the key *and* declare its source.
+- **A shown key with no source can be read, and nothing more.** A rule may compare it, but the
+  lens offers no values for it and no label, and `describeRuleSources` reports nothing the rule
+  names there.
+- **Show the label column in the declaration too.** The layer that declares a source may label by
+  a column it hides itself. A later layer that hides that column drops the label without an
+  error, and a later layer may label only by what its parent shows (`invalid_source`).
+- **A later layer narrows a source away; the caller never does.** It may AND a `where` onto the
+  source, shut it (`sources: { id: false }`, an eligibility no row meets), hide its field, or add
+  a source to a field its parent shows and did not source. "Selectable above, not selectable
+  here" is a layer, never a flag or a filter beside the lens.
+- **A stored key is shown back through the same source.** `projectLens(lens, { sourceValues })`
+  attaches each sourced field's `{ value, label }` options, so a screen that shows the keys a rule
+  or a draft holds reads their labels from the source that offered them, not from a second query.
+- **A consumer that needs a column the lens hides widens the lens, from the top layer down.** A
+  later layer cannot pick what its parent hides (`not_visible`). A rule validated under a second,
+  wider lens built beside the one a surface serves is not valid under the lens everything else
+  reads through.
+
+The option-set functions (`toSourceQueries`, `materializeSources`, the two kinds of source) are in
+the README, "Option Sources".
+
 ### Relations — fields, off by default
 
 A relation is a field, and it is off until the first narrowing over the base lens turns it on.

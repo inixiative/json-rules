@@ -62,6 +62,10 @@ modules allowed to implement it, and every exported function must appear in this
 | embed | `recordWithBridgeData` | A record with its bridges filled: every key it carries naming a model of the set's maps dropped, each bridge's far row put under its endpoint key from the one `data` `indexBridges` takes (joined by `on`, supplied as the one row given), far rows without bridge keys of their own; a caller filling many records passes the dictionary it built once. |
 | read | `parseScopeRef`, `readScopeRef`, `pathSegments`, `readOwnPath` | Parse a `$`-prefixed ref; read which scope it names; split a path into the keys `check()` reads; read a path of own properties only, as `check()` reads it. |
 | order | `orderRecords` | Records sorted by an `OrderBy` as every rail orders a window: own-property paths (or the caller's key reader), NULLs last, stable. |
+| classify | `isDateExpr`, `isPeriodExpr`, `isEdgeExpr` | Whether a date value is a relative expression rather than an absolute date, and whether it names a period (`{ this/last/next }`) or an edge of one (`{ start/end }`). |
+| classify | `isRelativeUnit`, `isPeriodUnit` | Whether a string is a rolling unit (`days`, `hours`, … — a key of `RELATIVE_UNITS`) or a period unit (`day`, `isoWeek`, … — one of `PERIOD_UNITS`). |
+| read | `rollingShift`, `namedPeriod`, `edgePeriod` | A rolling expression's units and direction (`ago` is -1, `ahead` 1; null for any other form); the unit a period expression names; the period an edge expression wraps. |
+| build | `rollingExpr` | A rolling expression from units and a direction: -1 is `{ ago }`, 1 `{ ahead }`. |
 | classify | `picksOne` | Whether a `pick` window returns one value (`take === 1`) rather than a list. |
 | look up | `getOperatorsForKind`, `getArrayOperators`, `getAggregateOperators`, `getValueShape`, `getConditionShapeKeys` | Read the operator and condition-shape catalogs. `getOperatorsForKind(kind, target, { positive: true })` leaves out the operators that hold on a missing value, the ones `validateRule({ positive })` refuses. |
 | look up | `aggregateModesForKind` | The aggregate modes that read values of a kind (`sum` and `avg` read `Json` in memory and SQL, not Prisma); `{ comparable: true }` keeps the ones an aggregate rule compares, `{ compiled: true }` the ones it compiles to SQL and Prisma. |
@@ -70,7 +74,7 @@ modules allowed to implement it, and every exported function must appear in this
 `engineGlobals` (configure) holds process-wide defaults, one store per process however many
 copies are loaded; `registerEngineGlobals` adds a library's own namespace to it; `Operator`, `DateOperator`,
 `ArrayOperator`, `FieldKind`, `RuleTarget`, `ValueShape`, `ConditionShape`, `NUMERIC_KINDS`, `ALL_KINDS`,
-`CLOCK_UNITS`, `AGGREGATE_MODES`, `VALUE_AGGREGATE_MODES`, `ORDERED_VALUE_KINDS` and `DISTINCT_VALUE_KINDS` are
+`CLOCK_UNITS`, `RELATIVE_UNITS`, `PERIOD_UNITS`, `AGGREGATE_MODES`, `VALUE_AGGREGATE_MODES`, `ORDERED_VALUE_KINDS` and `DISTINCT_VALUE_KINDS` are
 the catalog's constants; `SqlDialect` names the inline predicates' dialects and
 `SourceOptionOrder` the order a source's options come back in.
 

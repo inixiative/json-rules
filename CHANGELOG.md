@@ -1,3 +1,7 @@
+## 4.9.3 — the date-expression readers are exported
+
+- **`isDateExpr`, `isPeriodExpr`, `isEdgeExpr`, `rollingShift`, `rollingExpr`, `namedPeriod`, `edgePeriod`, `isRelativeUnit`, `isPeriodUnit`, `RELATIVE_UNITS` and `PERIOD_UNITS`** are public, so a rule editor reads and writes `{ ago: { days: 30 } }` / `{ last: 'month' }` with the library's own readers and unit lists instead of copying them (template's rule builder date window).
+
 ## 4.9.2 — isMatchAll and isMatchNothing are exported
 
 - **`isMatchAll(where)` / `isMatchNothing(where)`**: whether a compiled Prisma WHERE is the constant that holds on every row, or on none. They are the predicates `andWhere` / `orWhere` already fold by, now public, so a consumer asks the library instead of comparing against `{}` or `{ OR: [] }` itself (Zealot's seller lens reads a source a `false` turned off this way).

@@ -5,6 +5,15 @@ export { type CheckOptions, check } from './src/check';
 export { clockUnit } from './src/clock';
 export { type FormatDateOptions, formatDate, validateDateFormat } from './src/date';
 export {
+  edgePeriod,
+  isDateExpr,
+  isEdgeExpr,
+  isPeriodExpr,
+  namedPeriod,
+  rollingExpr,
+  rollingShift,
+} from './src/dateExpr';
+export {
   type EngineGlobalDefaults,
   type EngineGlobalPath,
   type EngineGlobalsState,
@@ -123,9 +132,13 @@ export {
   getOperatorsForKind,
   getValueShape,
   isCompiledAggregateMode,
+  isPeriodUnit,
+  isRelativeUnit,
   NUMERIC_KINDS,
   type OperatorFamily,
   ORDERED_VALUE_KINDS,
+  PERIOD_UNITS,
+  RELATIVE_UNITS,
   type RelativeUnit,
   RuleTarget,
   VALUE_AGGREGATE_MODES,

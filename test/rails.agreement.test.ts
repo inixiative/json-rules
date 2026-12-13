@@ -134,6 +134,10 @@ const MATRIX: Record<string, Case> = {
     rule: { field: 'createdAt', dateOperator: 'before', value: '2026-10-05T00:00:00Z' },
     ids: [3, 4],
   },
+  'date before an instant at the numeric offset limit': {
+    rule: { field: 'createdAt', dateOperator: 'before', value: '2026-10-05T12:00:00+23:59' },
+    ids: [4],
+  },
   'date onOrAfter a zoneless day in New York': {
     rule: { field: 'createdAt', dateOperator: 'onOrAfter', value: '2026-10-05' },
     ids: [1],

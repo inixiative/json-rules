@@ -1,3 +1,7 @@
+## 4.9.4 — reject invalid numeric UTC offsets
+
+- `formatDate`, `check`, `toPrisma` and `toSql` now reject ISO dates with offset hours above 23 or minutes above 59. Previously, `+02:60` silently shifted the instant by three hours.
+
 ## 4.9.3 — the date-expression readers are exported
 
 - **`isDateExpr`, `isPeriodExpr`, `isEdgeExpr`, `rollingShift`, `rollingExpr`, `namedPeriod`, `edgePeriod`, `isRelativeUnit`, `isPeriodUnit`, `RELATIVE_UNITS` and `PERIOD_UNITS`** are public, so a rule editor reads and writes `{ ago: { days: 30 } }` / `{ last: 'month' }` with the library's own readers and unit lists instead of copying them (template's rule builder date window).

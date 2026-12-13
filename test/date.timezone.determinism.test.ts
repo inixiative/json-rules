@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { check, DateOperator, toPrisma, toSql } from '../index';
+import { check, DateOperator, formatDate, toPrisma, toSql, UsageError } from '../index';
 import { getWhere } from './fixtures/helpers';
 
 // FIX 2: checkDate must be consistent with the engine's config.timeZone policy
@@ -168,6 +168,29 @@ describe('checkDate — bindable anchoring zone', () => {
       { timeZone: { bind: 'tz' }, bindings: { tz: 'Asia/Kolkata' } },
     );
     expect(out).toBe(true);
+  });
+});
+
+describe('numeric UTC offsets', () => {
+  for (const offset of ['+24', '-24:00', '+02:60', '-0060', '+99:99']) {
+    test(`rejects ${offset} instead of shifting the instant`, () => {
+      const value = `2026-09-01T00:00:00${offset}`;
+      const rule = { field: 'ts', dateOperator: DateOperator.before, value } as const;
+      const valid = '2026-09-02T00:00:00Z';
+      expect(() => formatDate(value)).toThrow(UsageError);
+      expect(() => check(rule, { ts: valid })).toThrow('Invalid comparison date');
+      expect(() => check({ ...rule, value: valid }, { ts: value })).toThrow(
+        'ts is not a valid date',
+      );
+      expect(() => toPrisma(rule)).toThrow('Invalid date value');
+      expect(() => toSql(rule)).toThrow('Invalid date value');
+    });
+  }
+
+  test('accepts the last valid hour and minute in each offset form', () => {
+    expect(formatDate('2026-09-01T00:00:00+23')).toBe('2026-08-31T01:00:00Z');
+    expect(formatDate('2026-09-01T00:00:00+23:59')).toBe('2026-08-31T00:01:00Z');
+    expect(formatDate('2026-09-01T00:00:00-2359')).toBe('2026-09-01T23:59:00Z');
   });
 });
 

@@ -160,6 +160,7 @@ const parseOffsetMs = (suffix: string): number => {
   const digits = suffix.slice(1).replace(':', '');
   const hours = Number(digits.slice(0, 2));
   const minutes = digits.length >= 4 ? Number(digits.slice(2, 4)) : 0;
+  if (hours > 23 || minutes > 59) return Number.NaN;
   return sign * (hours * 60 + minutes) * MINUTE_MS;
 };
 

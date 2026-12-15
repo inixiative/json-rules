@@ -21,7 +21,7 @@ The CORE evaluates ONE rule against data; rules are blind to each other at evalu
 
 ## One structural walk
 
-`src/traverse.ts` (`visitCondition` / `mapCondition`, internal) lists the grammar's child
+`src/traverse.ts` (`visitCondition` internal; `mapCondition`, `conditionShape`, `andCondition`, `orCondition` exported) lists the grammar's child
 slots — `all`/`any`, `if`/`then`/`else`, `condition` + windowing `filter` — exactly once.
 Never hand-roll a condition-tree descent; a walk written elsewhere goes blind the day the
 grammar grows a node type (that exact bug shipped: bindings were blind to `filter` until

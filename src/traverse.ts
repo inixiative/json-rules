@@ -97,7 +97,7 @@ export const someCondition = <S = undefined>(
 export const mapCondition = <S = undefined>(
   condition: Condition,
   opts: {
-    rewrite?: (node: ConditionNode, scope: S) => ConditionNode;
+    rewrite?: (node: ConditionNode, scope: S, original: ConditionNode) => ConditionNode;
     after?: (node: ConditionNode, scope: S) => Condition;
     below?: Below<S>;
   },
@@ -105,8 +105,9 @@ export const mapCondition = <S = undefined>(
 ): Condition => {
   if (!isObjCondition(condition)) return condition;
   const at = scope as S;
-  const clone = { ...(condition as ConditionNode) };
-  const node = opts.rewrite ? opts.rewrite(clone, at) : clone;
+  const original = condition as ConditionNode;
+  const clone = { ...original };
+  const node = opts.rewrite ? opts.rewrite(clone, at, original) : clone;
   const slots = childSlots(node);
   const inner = slots.some((slot) => slot.nested) && opts.below ? opts.below(node, at) : at;
   for (const key of ['all', 'any'])
@@ -118,16 +119,23 @@ export const mapCondition = <S = undefined>(
     else (node[key] as Condition[])[index] = mapped;
   }
   const result = opts.after ? opts.after(node, at) : (node as Condition);
-  return result === node && sameNode(node, condition as ConditionNode) ? condition : result;
+  return result === node && sameNode(node, original) ? condition : result;
 };
 
 // Whether a rebuilt node holds exactly what the original did, so an untouched tree comes back
-// as the same object.
+// as the same object. Rejects originals with non-enumerable, symbol, or accessor own properties
+// so a sanitized rewrite is never discarded in favor of an original carrying hidden state.
 const sameNode = (node: ConditionNode, original: ConditionNode): boolean => {
   const keys = Object.keys(node);
-  if (keys.length !== Object.keys(original).length) return false;
+  if (
+    Object.getOwnPropertyNames(original).length !== keys.length ||
+    Object.getOwnPropertySymbols(original).length > 0
+  )
+    return false;
   return keys.every((key) => {
-    const [a, b] = [node[key], original[key]];
+    const descriptor = Object.getOwnPropertyDescriptor(original, key);
+    if (!descriptor || !('value' in descriptor)) return false;
+    const [a, b] = [node[key], descriptor.value];
     if (a === b) return true;
     return (
       Array.isArray(a) &&
@@ -322,7 +330,9 @@ export const conditionShape = (value: unknown): ConditionShape | null => {
   return shapes.size === 1 ? [...shapes][0] : null;
 };
 
-/** Conditions AND-ed together: `true` for none, the condition itself for one. */
+/** Internal raw builders (non-folding, non-deduplicating): callers like `valueReads` and
+ *  `describeCategorization` depend on `false` not dropping sibling read paths.
+ *  Public callers use `andCondition` / `orCondition`. */
 export const allOf = (conditions: readonly Condition[]): Condition =>
   conditions.length === 0
     ? true
@@ -336,13 +346,109 @@ export const conjuncts = (condition: Condition): Condition[] =>
     ? condition.all.flatMap(conjuncts)
     : [condition];
 
-/** Conditions OR-ed together: `false` for none, the condition itself for one. */
+/** Internal raw OR builder (non-folding, non-deduplicating); public callers use `orCondition`. */
 export const anyOf = (conditions: readonly Condition[]): Condition =>
   conditions.length === 0
     ? false
     : conditions.length === 1
       ? conditions[0]
       : { any: [...conditions] };
+
+/** Deterministic structural key for deduplicating JSON-data condition arms, or null when a value
+ *  cannot be keyed without loss (sparse arrays, symbols, non-plain objects other than Date/RegExp,
+ *  or plain objects with non-enumerable, symbol, or accessor own properties). */
+const canonicalKey = (value: unknown): string | null => {
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime()) ? 'date:NaN' : `date:${value.toISOString()}`;
+  if (value instanceof RegExp) return `regex:${JSON.stringify(value.source)}:${value.flags}`;
+  const kind = typeof value;
+  if (kind === 'string' || kind === 'boolean') return `${kind}:${JSON.stringify(value)}`;
+  if (kind === 'number') return `number:${Object.is(value, -0) ? '-0' : String(value)}`;
+  if (kind === 'bigint') return `bigint:${value.toString()}`;
+  if (Array.isArray(value)) {
+    const items: string[] = [];
+    for (let i = 0; i < value.length; i++) {
+      if (!(i in value)) return null;
+      const descriptor = Object.getOwnPropertyDescriptor(value, i);
+      if (!descriptor || !('value' in descriptor)) return null;
+      const itemKey = canonicalKey(descriptor.value);
+      if (itemKey === null) return null;
+      items.push(itemKey);
+    }
+    return `[${items.join(',')}]`;
+  }
+  if (isPlainObject(value)) {
+    const obj = value as Record<string, unknown>;
+    const ownNames = Object.getOwnPropertyNames(obj);
+    if (ownNames.length !== Object.keys(obj).length || Object.getOwnPropertySymbols(obj).length > 0)
+      return null;
+    const entries: string[] = [];
+    for (const key of ownNames.sort()) {
+      const descriptor = Object.getOwnPropertyDescriptor(obj, key);
+      if (!descriptor || !('value' in descriptor)) return null;
+      const entryKey = canonicalKey(descriptor.value);
+      if (entryKey === null) return null;
+      entries.push(`${JSON.stringify(key)}:${entryKey}`);
+    }
+    return `{${entries.join(',')}}`;
+  }
+  return null;
+};
+
+const isPlainGroup = (
+  arm: Condition,
+  kind: 'all' | 'any',
+): arm is Record<'all' | 'any', Condition[]> => {
+  if (conditionShape(arm) !== kind) return false;
+  const obj = arm as Record<string, unknown>;
+  if (Object.getOwnPropertyNames(obj).length !== 1 || Object.getOwnPropertySymbols(obj).length > 0)
+    return false;
+  const descriptor = Object.getOwnPropertyDescriptor(obj, kind);
+  return Boolean(descriptor && 'value' in descriptor && Array.isArray(descriptor.value));
+};
+
+const foldLogical = (kind: 'all' | 'any', arms: readonly Condition[]): Condition => {
+  const identity = kind === 'all';
+  const absorber = !identity;
+  const opposite = identity ? 'any' : 'all';
+  const flat: Condition[] = [];
+  const seen = new Set<string>();
+
+  const push = (arm: Condition): boolean => {
+    if (arm === absorber) return true;
+    if (arm === identity) return false;
+    if (isPlainGroup(arm, kind)) {
+      for (const child of arm[kind]) if (push(child)) return true;
+      return false;
+    }
+    if (isPlainGroup(arm, opposite) && arm[opposite].length === 0) return true;
+    const key = canonicalKey(arm);
+    if (key === null) {
+      flat.push(arm);
+      return false;
+    }
+    if (!seen.has(key)) {
+      seen.add(key);
+      flat.push(arm);
+    }
+    return false;
+  };
+
+  for (const arm of arms) if (push(arm)) return absorber;
+  return identity ? allOf(flat) : anyOf(flat);
+};
+
+/** Conditions AND-ed together, folding true/false (and empty plain groups), flattening plain
+ *  nested `all` groups, and dropping structurally duplicate arms in first-seen order. */
+export const andCondition = (conditions: readonly Condition[]): Condition =>
+  foldLogical('all', conditions);
+
+/** Conditions OR-ed together, folding true/false (and empty plain groups), flattening plain
+ *  nested `any` groups, and dropping structurally duplicate arms in first-seen order. */
+export const orCondition = (conditions: readonly Condition[]): Condition =>
+  foldLogical('any', conditions);
 
 export const ValueExpressionShape = {
   literal: 'literal',

@@ -1,7 +1,7 @@
-## 4.10.0 — compose and traverse condition trees (`andCondition`, `orCondition`, `conditionShape`, `mapCondition`)
+## 4.10.0 — compose and traverse condition trees (`andCondition`, `orCondition`, `conditionShape`, `mapCondition`, `mapLeafSources`, `hasNoOperand`)
 
 - **`andCondition(conditions)` / `orCondition(conditions)`**: compose `Condition` arrays while folding `true` / `false` (and plain empty `all` / `any` groups), flattening plain nested groups of the same kind (preserving groups that carry `error`), and dropping structurally duplicate arms in first-seen order — the condition-level twin of `andWhere` / `orWhere`.
-- **`conditionShape(value)` / `mapCondition(condition, opts, scope)`**: exported from `src/traverse.ts` so consumers like `@inixiative/permissions` classify and rewrite condition trees through the engine's own grammar walk instead of hand-rolling `'all' in` / `'any' in` descents.
+- **`conditionShape(value)` / `mapCondition(condition, opts, scope)` / `mapLeafSources(node, fn)` / `hasNoOperand(rule, value)`**: exported from `src/traverse.ts` and `src/field.ts` so consumers like `@inixiative/permissions` classify, rewrite, substitute leaf value sources, and fold missing operands through the engine's own grammar helpers instead of re-implementing them.
 
 ## 4.9.4 — reject invalid numeric UTC offsets
 

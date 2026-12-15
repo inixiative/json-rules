@@ -24,6 +24,7 @@ export {
   SqlDialect,
 } from './src/engineGlobals';
 export { UsageError } from './src/errors';
+export { hasNoOperand } from './src/field';
 export {
   assertValidFieldMaps,
   type Bridge,
@@ -188,6 +189,7 @@ export {
   getConditionShapeKeys,
   listItems,
   mapCondition,
+  mapLeafSources,
   orCondition,
   type ValueExpressionShape,
   valueExpressionShape,

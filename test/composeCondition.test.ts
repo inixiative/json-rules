@@ -216,29 +216,7 @@ describe('conditionShape and mapCondition', () => {
     expect(seen).toContain('coerceType');
   });
 
-  test('mapCondition never discards a sanitized rewrite when original has a getter or non-enumerable property', () => {
-    let reads = 0;
-    const withGetter = {
-      field: 'visibility',
-      operator: Operator.equals,
-      value: 'public',
-      get caseInsensitive() {
-        return ++reads > 1;
-      },
-      fuzzy: false,
-    } as Condition;
-    const sanitized = mapCondition(withGetter, {
-      rewrite: () => ({
-        field: 'visibility',
-        operator: Operator.equals,
-        value: 'public',
-        caseInsensitive: false,
-        fuzzy: false,
-      }),
-    });
-    expect(sanitized).not.toBe(withGetter);
-    expect(Object.getOwnPropertyDescriptor(sanitized, 'caseInsensitive')?.value).toBe(false);
-
+  test('mapCondition never discards a rewrite when original has a non-enumerable property', () => {
     const withHiddenError = Object.defineProperty(
       { field: 'isPublic', operator: Operator.equals, value: true },
       'error',

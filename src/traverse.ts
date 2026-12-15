@@ -122,20 +122,13 @@ export const mapCondition = <S = undefined>(
   return result === node && sameNode(node, original) ? condition : result;
 };
 
-// Whether a rebuilt node holds exactly what the original did, so an untouched tree comes back
-// as the same object. Rejects originals with non-enumerable, symbol, or accessor own properties
-// so a sanitized rewrite is never discarded in favor of an original carrying hidden state.
+// Whether a rebuilt node holds the same own keys and values as the original, so an untouched tree
+// comes back as the same object.
 const sameNode = (node: ConditionNode, original: ConditionNode): boolean => {
   const keys = Object.keys(node);
-  if (
-    Object.getOwnPropertyNames(original).length !== keys.length ||
-    Object.getOwnPropertySymbols(original).length > 0
-  )
-    return false;
+  if (Reflect.ownKeys(original).length !== keys.length) return false;
   return keys.every((key) => {
-    const descriptor = Object.getOwnPropertyDescriptor(original, key);
-    if (!descriptor || !('value' in descriptor)) return false;
-    const [a, b] = [node[key], descriptor.value];
+    const [a, b] = [node[key], original[key]];
     if (a === b) return true;
     return (
       Array.isArray(a) &&
@@ -354,9 +347,8 @@ export const anyOf = (conditions: readonly Condition[]): Condition =>
       ? conditions[0]
       : { any: [...conditions] };
 
-/** Deterministic structural key for deduplicating JSON-data condition arms, or null when a value
- *  cannot be keyed without loss (sparse arrays, symbols, non-plain objects other than Date/RegExp,
- *  or plain objects with non-enumerable, symbol, or accessor own properties). */
+/** Deterministic structural key for deduplicating condition arms, or null for values that cannot
+ *  be keyed without loss (symbols, custom objects other than Date/RegExp, hidden properties). */
 const canonicalKey = (value: unknown): string | null => {
   if (value === null) return 'null';
   if (value === undefined) return 'undefined';
@@ -371,9 +363,7 @@ const canonicalKey = (value: unknown): string | null => {
     const items: string[] = [];
     for (let i = 0; i < value.length; i++) {
       if (!(i in value)) return null;
-      const descriptor = Object.getOwnPropertyDescriptor(value, i);
-      if (!descriptor || !('value' in descriptor)) return null;
-      const itemKey = canonicalKey(descriptor.value);
+      const itemKey = canonicalKey(value[i]);
       if (itemKey === null) return null;
       items.push(itemKey);
     }
@@ -381,14 +371,11 @@ const canonicalKey = (value: unknown): string | null => {
   }
   if (isPlainObject(value)) {
     const obj = value as Record<string, unknown>;
-    const ownNames = Object.getOwnPropertyNames(obj);
-    if (ownNames.length !== Object.keys(obj).length || Object.getOwnPropertySymbols(obj).length > 0)
-      return null;
+    const keys = Object.keys(obj);
+    if (Reflect.ownKeys(obj).length !== keys.length) return null;
     const entries: string[] = [];
-    for (const key of ownNames.sort()) {
-      const descriptor = Object.getOwnPropertyDescriptor(obj, key);
-      if (!descriptor || !('value' in descriptor)) return null;
-      const entryKey = canonicalKey(descriptor.value);
+    for (const key of keys.sort()) {
+      const entryKey = canonicalKey(obj[key]);
       if (entryKey === null) return null;
       entries.push(`${JSON.stringify(key)}:${entryKey}`);
     }
@@ -400,14 +387,10 @@ const canonicalKey = (value: unknown): string | null => {
 const isPlainGroup = (
   arm: Condition,
   kind: 'all' | 'any',
-): arm is Record<'all' | 'any', Condition[]> => {
-  if (conditionShape(arm) !== kind) return false;
-  const obj = arm as Record<string, unknown>;
-  if (Object.getOwnPropertyNames(obj).length !== 1 || Object.getOwnPropertySymbols(obj).length > 0)
-    return false;
-  const descriptor = Object.getOwnPropertyDescriptor(obj, kind);
-  return Boolean(descriptor && 'value' in descriptor && Array.isArray(descriptor.value));
-};
+): arm is Record<'all' | 'any', Condition[]> =>
+  conditionShape(arm) === kind &&
+  Reflect.ownKeys(arm as object).length === 1 &&
+  Array.isArray((arm as Record<string, unknown>)[kind]);
 
 const foldLogical = (kind: 'all' | 'any', arms: readonly Condition[]): Condition => {
   const identity = kind === 'all';

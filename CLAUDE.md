@@ -99,9 +99,10 @@ recursion — their descent IS their semantics — and are guarded by differenti
   carries that same set — a same-layer or later clamp inside a `none` / `empty` would widen what
   an earlier layer admitted.
 - **A to-many relation on the caller's join reads positive operators only** (Aron, 2026-10-29).
-  `toLensWhereSql`'s `toMany: 'join'` only switches what the root's `where` reads — a subquery or
-  the joined row; which relations are joined, the key and the ON clamps all come from the lens and
-  the map (`relationKeys`, `relations[path]`, `mapDefaults`), never a second hand-kept list.
+  In `toLensWhereSql`, a relation named in `tables` (`Record<string, RelationTable>`) compiles as an
+  uncorrelated subquery carrying its own clamps, while one omitted from `tables` reads the caller's
+  join; which relations are joined, the key and the ON clamps all come from the lens and the map
+  (`relationKeys`, `relations[path]`, `mapDefaults`), never a second hand-kept list.
   `notEmpty` / `any(cond)` compile; `empty`, `none` and `all` each mean "no row of some kind", which
   takes an anti-join, and are refused — decided by the operator catalog's positive-only fact, never a
   hand list. The positive rule covers the operator on the relation, not `cond`: the `IS NOT NULL`

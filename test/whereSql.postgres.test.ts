@@ -19,6 +19,9 @@ import {
   whereSqlJoinCases,
   whereSqlLensColumns,
   whereSqlLensTables,
+  whereSqlToOneLensCases,
+  whereSqlToOneLensTables,
+  whereSqlToOneTables,
 } from './fixtures/whereSql';
 import { scratchDatabase } from './rails/scratchDatabase';
 
@@ -84,6 +87,14 @@ describe('toWhereSql (postgres, the default) — check() and PGlite agree', () =
     });
   }
 
+  for (const [label, rule] of Object.entries(rules)) {
+    it(`${label}, the to-one relation read in a subquery`, async () => {
+      const where = toWhereSql(rule, { ...options, tables: whereSqlToOneTables });
+      const viaSql = await ids(`SELECT u.id FROM fan_users u WHERE ${where} ORDER BY u.id`);
+      expect(viaSql).toEqual(checkedIds(rule));
+    });
+  }
+
   it('the quote-and-backslash value matches exactly its own row', async () => {
     const where = toWhereSql(eq('affiliation', tricky), options);
     expect(await ids(`SELECT u.id FROM fan_users u WHERE ${where}`)).toEqual([4]);
@@ -111,12 +122,27 @@ describe('toLensWhereSql (postgres) — a to-many relation read through its clam
   }
 });
 
-describe("toLensWhereSql (postgres) — toMany: 'join' on the caller's LEFT JOIN", () => {
+describe("toLensWhereSql (postgres) — to-many read on the caller's LEFT JOIN (absent from tables)", () => {
   for (const [label, { lens, kept }] of Object.entries(whereSqlJoinCases)) {
     it(label, async () => {
-      const sqlOf = toLensWhereSql(lens, { columns: whereSqlLensColumns, toMany: 'join' });
+      const sqlOf = toLensWhereSql(lens, { columns: whereSqlLensColumns });
       expect(lensKeptIds(lens)).toEqual(kept);
       expect(await ids(joinedQuery(sqlOf))).toEqual(kept);
+    });
+  }
+});
+
+describe('toLensWhereSql (postgres) — a to-one relation read in a subquery through its clamps', () => {
+  for (const [label, lens] of Object.entries(whereSqlToOneLensCases)) {
+    it(label, async () => {
+      const { root } = toLensWhereSql(lens, {
+        columns: whereSqlLensColumns,
+        tables: whereSqlToOneLensTables,
+      });
+      const viaSql = await ids(
+        `SELECT u.id FROM fan_users u WHERE ${root ?? 'TRUE'} ORDER BY u.id`,
+      );
+      expect(viaSql).toEqual(lensKeptIds(lens));
     });
   }
 });

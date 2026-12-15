@@ -43,7 +43,7 @@ const wrapWithWheres = (rule: Condition, wheres: Condition[]): Condition =>
 
 // Whether a node holds with its field absent — check() answers. A node reading a value ref (or
 // one check() can't settle without options) keeps the plain AND, which only narrows.
-const holdsWhenAbsent = (node: Condition): boolean => {
+export const holdsWhenAbsent = (node: Condition): boolean => {
   if (valueRefs(node as Record<string, unknown>).length) return false;
   // A `$`-scoped field reads the same way at its own scope.
   const field = (node as { field?: unknown }).field;

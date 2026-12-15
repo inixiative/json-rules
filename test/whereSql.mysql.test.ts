@@ -21,6 +21,9 @@ import {
   whereSqlJoinCases,
   whereSqlLensColumns,
   whereSqlLensTables,
+  whereSqlToOneLensCases,
+  whereSqlToOneLensTables,
+  whereSqlToOneTables,
 } from './fixtures/whereSql';
 
 // Differential: check() and the predicate toWhereSql writes, run by a real mysqld, return the
@@ -98,6 +101,14 @@ describe('toWhereSql (mysql) — check() and mysqld agree', () => {
       const viaSql = await ids(
         `SELECT u.id FROM fan_users u LEFT JOIN forms f ON f.id = u.form_id WHERE ${where} ORDER BY u.id`,
       );
+      expect(viaSql).toEqual(checkedIds(rule));
+    });
+  }
+
+  for (const [label, rule] of Object.entries(rules)) {
+    it(`${label}, the to-one relation read in a subquery`, async () => {
+      const where = toWhereSql(rule, { ...options, tables: whereSqlToOneTables });
+      const viaSql = await ids(`SELECT u.id FROM fan_users u WHERE ${where} ORDER BY u.id`);
       expect(viaSql).toEqual(checkedIds(rule));
     });
   }
@@ -188,12 +199,27 @@ describe('toLensWhereSql (mysql) — a to-many relation read through its clamps'
   }
 });
 
-describe("toLensWhereSql (mysql) — toMany: 'join' on the caller's LEFT JOIN", () => {
+describe("toLensWhereSql (mysql) — to-many read on the caller's LEFT JOIN (absent from tables)", () => {
   for (const [label, { lens, kept }] of Object.entries(whereSqlJoinCases)) {
     it(label, async () => {
-      const sqlOf = toLensWhereSql(lens, { columns: whereSqlLensColumns, toMany: 'join' });
+      const sqlOf = toLensWhereSql(lens, { columns: whereSqlLensColumns });
       expect(lensKeptIds(lens)).toEqual(kept);
       expect(await ids(joinedQuery(sqlOf))).toEqual(kept);
+    });
+  }
+});
+
+describe('toLensWhereSql (mysql) — a to-one relation read in a subquery through its clamps', () => {
+  for (const [label, lens] of Object.entries(whereSqlToOneLensCases)) {
+    it(label, async () => {
+      const { root } = toLensWhereSql(lens, {
+        columns: whereSqlLensColumns,
+        tables: whereSqlToOneLensTables,
+      });
+      const viaSql = await ids(
+        `SELECT u.id FROM fan_users u WHERE ${root ?? 'TRUE'} ORDER BY u.id`,
+      );
+      expect(viaSql).toEqual(lensKeptIds(lens));
     });
   }
 });

@@ -1,4 +1,10 @@
-import type { Condition, FieldMapSet, LensNarrowing, LensWhereSql } from '../../index';
+import type {
+  Condition,
+  FieldMapSet,
+  LensNarrowing,
+  LensWhereSql,
+  RelationTable,
+} from '../../index';
 import { ArrayOperator, check, Operator, projectRows } from '../../index';
 
 // The rows and rules both toWhereSql differential suites run: check() and the predicate a real
@@ -164,7 +170,35 @@ export const whereSqlColumns = {
   'affiliations.deletedAt': 'a.deleted_at',
 };
 
-export const whereSqlTables = { affiliations: 'fan_user_affiliations AS a' };
+export const affiliationTable: RelationTable = {
+  from: 'fan_user_affiliations AS a',
+  columns: {
+    id: 'a.id',
+    fanUserId: 'a.fan_user_id',
+    affiliation: 'a.affiliation',
+    endedAt: 'a.ended_at',
+    deletedAt: 'a.deleted_at',
+  },
+};
+
+export const formTable: RelationTable = {
+  from: 'forms AS f',
+  columns: {
+    id: 'f.id',
+    status: 'f.status',
+  },
+};
+
+export const whereSqlTables: Record<string, RelationTable> = {
+  affiliations: affiliationTable,
+};
+
+/** The same tables with the to-one `form` named too: each rule reads the form row in a subquery,
+ *  with no join, and a missing or dangling form row reads as check() reads it. */
+export const whereSqlToOneTables: Record<string, RelationTable> = {
+  ...whereSqlTables,
+  form: formTable,
+};
 
 export const eq = (field: string, value: unknown): Condition =>
   ({ field, operator: Operator.equals, value }) as Condition;
@@ -223,11 +257,38 @@ export const whereSqlRules: Record<string, Condition> = {
   'date notEquals null': { field: 'verifiedAt', operator: Operator.notEquals, value: null },
   'relation exists': { field: 'form', operator: Operator.exists },
   'relation notExists': { field: 'form', operator: Operator.notExists },
+  'relation equals null': eq('form', null),
+  'relation notEquals null': { field: 'form', operator: Operator.notEquals, value: null },
   'through a relation': { field: 'form.status', operator: Operator.equals, value: 'open' },
   'negated through a relation': {
     field: 'form.status',
     operator: Operator.notIn,
     value: ['open'],
+  },
+  'grouped all through a relation (positive)': {
+    all: [
+      { field: 'form', operator: Operator.exists },
+      { field: 'form.status', operator: Operator.notEquals, value: tricky },
+    ],
+  },
+  'grouped all through a relation (holds when absent)': {
+    all: [
+      { field: 'form.status', operator: Operator.notEquals, value: 'open' },
+      { field: 'form.status', operator: Operator.notEquals, value: tricky },
+    ],
+  },
+  'mixed all: root column beside grouped to-one arms': {
+    all: [
+      { field: 'active', operator: Operator.notEquals, value: false },
+      { field: 'form', operator: Operator.exists },
+      { field: 'form.status', operator: Operator.notEquals, value: tricky },
+    ],
+  },
+  'any through a relation (multi-column, stays ungrouped)': {
+    any: [
+      { field: 'form.status', operator: Operator.equals, value: 'open' },
+      { field: 'form.id', operator: Operator.equals, value: 2 },
+    ],
   },
   all: {
     all: [
@@ -364,8 +425,8 @@ const liveAdvocate: Condition = {
   all: [eq('affiliation', 'advocate'), { field: 'endedAt', operator: Operator.notExists }],
 };
 
-/** Lenses whose root `where` reads `affiliations` on the caller's join (`toMany: 'join'`), every
- *  clamp on it a layer above the `where`: the join keeps the parents check() keeps, `kept`. */
+/** Lenses whose root `where` reads `affiliations` on the caller's join (omitted from `tables`),
+ *  every clamp on it a layer above the `where`: the join keeps the parents check() keeps, `kept`. */
 export const whereSqlJoinCases: Record<string, { lens: LensNarrowing; kept: number[] }> = {
   'notEmpty: a live advocate row, the relation where and the soft delete a layer above': {
     lens: {
@@ -423,7 +484,58 @@ export const whereSqlLensColumns = {
   'FanUser.affiliations.deletedAt': 'a.deleted_at',
   'FanUserAffiliation.deletedAt': 'a.deleted_at',
 };
-export const whereSqlLensTables = {
+export const whereSqlLensTables: Record<string, RelationTable> = {
   ...whereSqlTables,
-  'FanUser.affiliations': 'fan_user_affiliations AS a',
+  'FanUser.affiliations': affiliationTable,
+};
+
+/** Lenses whose root `where` reads the to-one `form` with an open-form clamp a layer above:
+ *  read in a subquery (`whereSqlToOneLensTables`), a row the clamp hides fails every test,
+ *  `notExists` and `equals null` included, as check() reads it. */
+const openFormsShown: LensNarrowing = {
+  parent: base,
+  root: { relations: { form: { where: eq('status', 'open') } } },
+};
+const underOpenForms = (where: Condition): LensNarrowing => ({
+  parent: openFormsShown,
+  root: { where },
+});
+export const whereSqlToOneLensCases: Record<string, LensNarrowing> = {
+  'form exists, the open-form clamp a layer above': underOpenForms({
+    field: 'form',
+    operator: Operator.exists,
+  }),
+  'form notExists, the open-form clamp a layer above': underOpenForms({
+    field: 'form',
+    operator: Operator.notExists,
+  }),
+  'form equals null, the open-form clamp a layer above': underOpenForms(eq('form', null)),
+  'form notEquals null, the open-form clamp a layer above': underOpenForms({
+    field: 'form',
+    operator: Operator.notEquals,
+    value: null,
+  }),
+  'form.status notEquals, the open-form clamp a layer above': underOpenForms({
+    field: 'form.status',
+    operator: Operator.notEquals,
+    value: tricky,
+  }),
+  'grouped all through form (positive), the open-form clamp a layer above': underOpenForms({
+    all: [
+      { field: 'form', operator: Operator.exists },
+      { field: 'form.status', operator: Operator.notEquals, value: tricky },
+    ],
+  }),
+  'grouped all through form (holds when absent), the open-form clamp a layer above': underOpenForms(
+    {
+      all: [
+        { field: 'form.status', operator: Operator.notEquals, value: tricky },
+        { field: 'form.id', operator: Operator.notIn, value: [2] },
+      ],
+    },
+  ),
+};
+export const whereSqlToOneLensTables: Record<string, RelationTable> = {
+  ...whereSqlLensTables,
+  form: formTable,
 };

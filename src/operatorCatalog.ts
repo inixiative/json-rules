@@ -601,7 +601,8 @@ export const countsInAStep = (rule: {
   countPresenceOperator(rule) === null;
 /** Array operators that test each element against a condition. */
 export const ARRAY_CONDITION_OPERATORS = arrayWithShape('predicate', 'count');
-/** The array operators `toWhereSql` writes over a to-many relation, each one `EXISTS` subquery. */
+/** The array operators `toWhereSql` writes over a to-many relation (uncorrelated key-membership
+ *  subqueries via `tables`, or joined `notEmpty` / `any` when absent from `tables`). */
 export const WHERE_SQL_ARRAY_OPERATORS: readonly string[] = [
   ArrayOperator.any,
   ArrayOperator.all,

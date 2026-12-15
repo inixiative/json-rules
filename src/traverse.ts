@@ -335,8 +335,8 @@ export const allOf = (conditions: readonly Condition[]): Condition =>
 
 /** allOf's inverse: a condition's top-level conjuncts, nested `all` nodes flattened. */
 export const conjuncts = (condition: Condition): Condition[] =>
-  typeof condition === 'object' && 'all' in condition && Array.isArray(condition.all)
-    ? condition.all.flatMap(conjuncts)
+  conditionShape(condition) === 'all' && Array.isArray((condition as { all?: unknown }).all)
+    ? (condition as { all: Condition[] }).all.flatMap(conjuncts)
     : [condition];
 
 /** Internal raw OR builder (non-folding, non-deduplicating); public callers use `orCondition`. */

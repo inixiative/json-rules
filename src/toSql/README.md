@@ -88,28 +88,43 @@ A relation list (a to-many relation) takes no array or aggregate rule in `toSql(
 - `all` (AND), `any` (OR)
 - `if` / `then` / `else`
 
-## Inline predicates (`whereSql.ts`)
+## Inline predicates (`whereSql.ts`, `whereSqlRelation.ts`)
 
 `toWhereSql(condition, { columns, tables?, map, mapName?, model })` writes a condition as a predicate in
 the engine's `sql.dialect` (`SqlDialect.postgres` by default, `mysql` the other) with values
-inline and every field read from the caller's `columns` map — no parameters, no identifiers, no
-joins. It is a separate, deliberately small compiler, not a dialect of `toSql` (which stays
-PostgreSQL): `equals`, `notEquals`, `in` (`IN (…)`), `notIn`, `exists`, `notExists`, inside
-`all` / `any`, and `any` / `all` / `none` / `empty` / `notEmpty` on a to-many relation of the
-model — one `EXISTS` / `NOT EXISTS` subquery on the table the caller gives in `tables`, keyed by
-the map's relation keys (`all` tests `IS NOT TRUE`, so a NULL result fails). Every other operator
-or node throws, naming it, as do binds, column `path`s, offsets, `coerceType`, case-insensitivity,
-bridges, a field rule through a to-many relation, an array rule behind another relation, counts,
-windows, anything Json (a stored JSON null is not a SQL NULL) and a DateTime / list *value* (their
-existence compiles). The map is required: a value is checked against its column's
-kind with `leafFitViolations`, as `validateNarrowing` checks it, and an undeclared path is refused —
-MySQL casts a mistyped literal instead of erroring.
-Strings double `'`, and `\` on MySQL; negations carry `IS NULL`. A path missing from `columns`
-throws. `toLensWhereSql` (`src/lens/toLensWhereSql.ts`) runs it over each visit of a lens that has
-`where`s and reports them where the lens wrote them — `root`, `relations` by path, `mapDefaults`
-by map and model, each as its layer wrote it (`VisitEffect.pathWheres` / `modelWheres`, beside the narrowed `whereClauses`); an array rule's subquery carries its relation's clamps, which have no join to sit on (`RelationClamps`): those of the layers above the `where`'s own, as `check()` reads it. With `toMany: 'join'` the root's `where` reads the row the caller's LEFT JOIN brings instead (`ToManyRows`, `JoinedRelation`): `notEmpty` is the first key column `IS NOT NULL`, `any(cond)` that AND `cond` on the joined columns. The caller joins each to-many relation the root's `where` reads (a relation the lens declares), ON its keys AND `relations[path]` AND the model default; a join the `where` does not read only fans the rows out (count distinct), and a read of one not joined fails loudly (a missing column); `tables` is not read. What can hold with no rows (`HOLDS_ON_NO_ROWS_OPERATORS`, from the catalog's `holdsOnNoRows`: `empty`, `none`, `all`, the counts) is refused, as is a to-many read anywhere but the root's `where`, a relation read inside a joined `any`, two `any`s on one joined relation, a joined relation whose model default a second alias in the root's `where` needs too (a to-many self-relation, or two joined relations to one model: `mapDefaults` holds one predicate per model), and a joined relation whose clamps sit in the `where`'s own layer or a later one (the ON carries every layer's; `check()` reads the layers above). See the root README for the absent-vs-hidden semantics and the
-collation caveat. `test/whereSql.mysql.test.ts` and `test/whereSql.postgres.test.ts` run one
-matrix against a real `mysqld` (mysql-memory-server) and PGlite.
+inline and every field read from the caller's `columns` or `tables` map — no parameters, no
+identifiers, no correlated `EXISTS`. It is a separate, deliberately small compiler, not a dialect of
+`toSql` (which stays PostgreSQL): `equals`, `notEquals`, `in` (`IN (…)`), `notIn`, `exists`,
+`notExists`, inside `all` / `any`, and `any` / `all` / `none` / `empty` / `notEmpty` on a to-many
+relation of the model. Every relation (to-one and to-many alike) lives in `whereSqlRelation.ts` and
+follows one rule: absent from `tables` reads the caller's join (`columns`); named in `tables`
+(`RelationTable = { from, columns }`) compiles to an uncorrelated key-membership subquery
+(`<here> IN (SELECT <there> FROM <from> WHERE …)` and `(<here> IN (…)) IS NOT TRUE`), keyed by the
+map's `relationKeys` (composite keys use row-value `(a, b) IN (SELECT x, y …)`). For single-leaf
+inner negations (`all(leaf)` and unclamped absent-holding to-one leaves), `buildNegatedInner` emits
+the leaf's null-safe complement via `negate()` rather than `(leaf) IS NOT TRUE`. `buildAll`
+partitions conjuncts that cross the same subqueried to-one hop into one subquery (including mixed
+`all`s with root columns); `any` stays ungrouped outside.
+Every other operator or node throws, naming it, as do binds, column `path`s, offsets, `coerceType`,
+case-insensitivity, bridges, a field rule through a to-many relation, an array rule behind another
+relation, counts, windows, anything Json (a stored JSON null is not a SQL NULL) and a DateTime /
+list *value* (their existence compiles). The map is required: a value is checked against its
+column's kind with `leafFitViolations`, as `validateNarrowing` checks it, and an undeclared path is
+refused — MySQL casts a mistyped literal instead of erroring. Strings double `'`, and `\` on MySQL;
+negations carry `IS NULL`. A path missing from `columns` throws.
+
+`toLensWhereSql` (`src/lens/toLensWhereSql.ts`) runs `whereSql` over each visit of a lens that has
+`where`s and reports them where the lens wrote them — `root`, `relations` by path, `mapDefaults` by
+map and model, each as its layer wrote it (`VisitEffect.pathWheres` / `modelWheres`, beside the
+narrowed `whereClauses`). Subqueried relations (`tables`) receive `RelationClamps` from layers above
+the `where`'s own (`clampsFrom`), so hidden relations are allowed when subqueried. Joined relations
+(absent from `tables`) are vetted by `RelationReads.vetJoined`: hidden hops are refused, and a
+joined to-many relation (`notEmpty` / `any(cond)` on the caller's `LEFT JOIN`) enforces the root
+guards (positive operators only, root `where` only, no untabled relation inside a joined `any`, at
+most one `any` per joined relation, one alias per model default, and every ON clamp above the
+`where`'s layer). See the root README for absent-vs-hidden semantics and the collation caveat.
+`test/whereSql.mysql.test.ts` and `test/whereSql.postgres.test.ts` run one matrix against a real
+`mysqld` (mysql-memory-server) and PGlite.
 
 ## Security
 

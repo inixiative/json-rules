@@ -174,6 +174,7 @@ export {
   toPrisma,
 } from './src/toPrisma';
 export {
+  type RelationTable,
   type ToSqlOptions,
   type ToSqlResult,
   toSql,

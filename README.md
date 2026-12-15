@@ -952,18 +952,19 @@ toWhereSql(
     condition: { field: 'affiliation', operator: Operator.equals, value: 'advocate' },
   },
   {
-    columns: {
-      uuid: '${fan_users.uuid}',
-      'affiliations.fanUserUuid': 'a.fanUserUuid',
-      'affiliations.affiliation': 'a.affiliation',
+    columns: { uuid: '${fan_users.uuid}' },
+    tables: {
+      affiliations: {
+        from: 'FanUserAffiliation AS a',
+        columns: { fanUserUuid: 'a.fanUserUuid', affiliation: 'a.affiliation' },
+      },
     },
-    tables: { affiliations: 'FanUserAffiliation AS a' },
     map,
     mapName: 'prisma',
     model: 'FanUser',
   },
 );
-// => "EXISTS (SELECT 1 FROM FanUserAffiliation AS a WHERE a.fanUserUuid = ${fan_users.uuid} AND (a.affiliation = 'advocate'))"
+// => "${fan_users.uuid} IN (SELECT a.fanUserUuid FROM FanUserAffiliation AS a WHERE a.affiliation = 'advocate')"
 
 toLensWhereSql(lens, { columns, tables });
 // => { root: '…' | null, relations: {}, mapDefaults: { prisma: { models: { BrandReferenceRequestFanUser: "${brand_reference_request_fan_user.affiliation} = 'advocate'" } } } }
@@ -977,22 +978,39 @@ toLensWhereSql(lens, { columns, tables });
   relation, anything Json (a stored JSON null is a value to SQL and null to `check()`), and a
   DateTime or list *value*. A DateTime's or list's existence compiles: `deletedAt notExists`, a
   lens's soft-delete `where`, is `… IS NULL`. A rule with no `value` throws, as on every rail.
-- **To-many relations:** an array rule on a to-many relation of the model is one subquery on the
-  relation's table, keyed to the row: `any` / `notEmpty` is `EXISTS`, `none` / `empty` is
-  `NOT EXISTS`, and `all` is `NOT EXISTS` of a row whose condition `IS NOT TRUE`, so a NULL result
-  fails, as in `check()`. The map gives the keys (`relationKeys`; a composite key ANDs every pair):
-  the row's side reads `columns['<key>']`, the related side `columns['<relation>.<key>']`.
-  `tables['<relation>']` is the table, written after `FROM` as given, with the alias its columns
-  read. The condition compiles as above and reads `columns['<relation>.<field>']`; a to-many
-  relation of the related rows nests (`tables['<relation>.<relation>']`). A relation behind
-  another one (`profile.affiliations`), a relation missing from `tables`, `atLeast` / `atMost` /
-  `exactly`, a window (`filter` / `orderBy` / `take` / `skip`) and a fieldless array rule throw.
+- **Relations — joined (`columns`) vs. subqueried (`tables`):** every relation (to-one and to-many
+  alike) follows one rule:
+  - **Absent from `tables`:** read on the caller's join (`columns['<relation>.<field>']`). For a
+    to-one relation, fields read `columns['<relation>.<field>']` and existence reads
+    `columns['<relation>.<key>']`. For a to-many relation, `notEmpty` / `any(cond)` read the
+    caller's `LEFT JOIN` (`<key> IS NOT NULL`); operators that hold with no rows (`empty`, `none`,
+    `all`) throw and require a `tables` entry.
+  - **Named in `tables` (`RelationTable = { from, columns }`):** read in an uncorrelated key-membership subquery
+    using the table's own `columns` map — no correlated `EXISTS`:
+    - `some(where)` = `<here> IN (SELECT <there> FROM <from> WHERE …)` (composite keys use row-value
+      `(a, b) IN (SELECT x, y …)`).
+    - `no(where)` = `(<some(where)>) IS NOT TRUE` (handles NULL outer FKs, dangling FKs, NULL inner
+      keys, and partly-NULL composite keys uniformly).
+    - **To-many:** `any(c)` / `notEmpty` → `some([clamps, c])`; `none(c)` / `empty` →
+      `no([clamps, c])`; `all(c)` → `no([clamps, !c])` (using a scalar leaf's null-safe complement
+      via `negate()`, or `(c) IS NOT TRUE` for compound conditions).
+    - **To-one:** positive rules (`form.status = 'open'`, `form exists`) → `some([clamps, test])`.
+      Absent-holding rules (`form.deletedAt notExists`, `form notExists`, `form equals null`,
+      `form.status notIn [x]`) → `no([...])`, matching `check()` on missing/dangling rows and
+      failing clamp-hidden rows. Conjuncts in an `all` that cross the same subqueried to-one hop
+      are partitioned into one subquery (including mixed `all`s beside root columns), while
+      multi-column `any` stays ungrouped outside the subquery.
+    - **Nested & mixed hops:** further hops inside a subquery must also be named in `tables`
+      (`tables['<rel>.<rel>']`), because the subquery's `FROM` holds one table. A joined to-one hop
+      followed by a subqueried hop (`a` in `columns`, `a.b` in `tables`) reads `a`'s key from
+      `columns['a.<key>']`.
+    - `atLeast` / `atMost` / `exactly`, a window (`filter` / `orderBy` / `take` / `skip`), a
+      to-many behind a relation (`profile.affiliations`), and a fieldless array rule throw.
 - **Map:** `map` and `model` are required, and `mapName` too when `map` is a `FieldMapSet`. A value is checked against its column's
   kind (as `validateNarrowing` checks it) and an undeclared path is refused, because
   MySQL casts a mistyped literal instead of erroring, so `score = TRUE` would match 1 where
-  `check()` matches nothing. The map also finds a to-one relation's key for its `exists`
-  (`columns['<relation>.<key>']`: the related row's key, NULL when there is none), and says which
-  values have no form here.
+  `check()` matches nothing. The map also finds a relation's join keys (`relationKeys`), and says
+  which values have no form here.
 - **Columns:** `columns` maps a field path to the caller's SQL, used as written; the engine writes
   no joins and no identifiers. A path missing from it throws, naming the path; it never falls back
   to a quoted name, which MySQL's default mode reads as a string literal.
@@ -1008,87 +1026,60 @@ toLensWhereSql(lens, { columns, tables });
 
 ### `toLensWhereSql`: a lens's row filters
 
-`toLensWhereSql(lens, { columns, tables?, toMany? })` mirrors the lens: the root path's `where`s under `root` (null
-when it has none), each relation path's own under `relations`, keyed by the path, and each model
-default's (`mapDefaults[map].models[model].where`) under `mapDefaults`, keyed the same way: one
-predicate per model however many paths reach it. Each is the `where` as its layer wrote it: a
-parent layer's clamp on a hop is reported at that hop's path, never folded into what a later
-layer wrote through it. A `where` that reads through a relation the lens hides throws, because that
-hop's clamps have no path to report at, and `check()` still carries them. A lens that spans maps
-reports every map's defaults; a caller writing one database reads its own map's. A path `where` reads `columns` by its path from the lens model (`status` at the root,
-`brandReferenceRequestFanUsers.id` below it); a model default by `'<Model>.<field>'`
-(`BrandReferenceRequestFanUser.affiliation`). It does not compile through `toSql`'s `{ lens }`
-path, which would fold the lens's `where`s into the predicate a second time.
+`toLensWhereSql(lens, { columns, tables? })` mirrors the lens: the root path's `where`s under `root`
+(null when it has none), each relation path's own under `relations`, keyed by the path, and each
+model default's (`mapDefaults[map].models[model].where`) under `mapDefaults`, keyed the same way:
+one predicate per model however many paths reach it. Each is the `where` as its layer wrote it: a
+parent layer's clamp on a joined hop is reported at that hop's path, never folded into what a later
+layer wrote through it. A path `where` reads `columns` and `tables` by its path from the lens model
+(`status` at the root, `brandReferenceRequestFanUsers.id` below it); a model default by
+`'<Model>.<field>'` / `'<Model>.<relation>'` (`BrandReferenceRequestFanUser.affiliation`,
+`FanUsersGroup.group`). A lens that spans maps reports every map's defaults; a caller writing one
+database reads its own map's. It does not compile through `toSql`'s `{ lens }` path, which would
+fold the lens's `where`s into the predicate a second time.
 
-An array rule on a to-many relation has no join to put that relation's clamps on, so its subquery
-carries them: the relation path's own `where` and the related model's default, ANDed beside the
-key (outside the `IS NOT TRUE` of an `all`, as `check()` filters the rows before it tests them).
-It carries only the clamps of the layers above the layer that wrote the `where`, which is what
-`check()` reads it through: a layer's clamps narrow the layers after it, never its own conditions.
-A clamp in the same layer or a later one stays out, so a later layer can't widen what a `none` or
-an `empty` admitted. Each clamp reads its own relations through the layers above its own. The
-clamps are still reported at their own path and model. `tables` reads like `columns`: by the
-relation's path from the lens model in a path `where` (`affiliations`), by
-`'<Model>.<relation>'` in a model default (`FanUser.affiliations`). An array rule on a relation
-the lens hides throws, and its condition's fields are checked from the relation, not from the
-model it sits on. A model default compiles to one predicate for every path that reaches its
-model, so it throws when a to-many relation it reads carries different clamps on two of them.
+One call can freely mix joined and subqueried relations:
 
-### Join mode: `toMany: 'join'`
-
-For a caller that can't run a correlated subquery (an Omni
-topic rebuilds one as its own query and loses the correlation), the root's `where` reads a to-many
-relation on the row the caller's join brings instead. Nothing about the join is a new option: the
-caller LEFT JOINs each to-many relation the root's `where` reads (a relation the lens declares),
-ON the map's relation keys (`relationKeys`, the same keys a to-one relation's existence reads) AND
-`relations['<path>']` AND the related model's `mapDefaults` entry, and reads the related columns as
-`columns['<path>.<field>']`. `tables` is not read. A join the `where` does not read only fans the
-rows out (count distinct); a read of a relation the caller did not join fails loudly (a missing
-column).
+- **Subqueried relations (named in `tables`):** the subquery carries the relation's clamps from
+  layers above the layer that wrote the `where` (the relation path's own `where` and its model's
+  default; never the `where`'s own layer or a later one, matching `check()`). Because the subquery
+  carries its own clamps, a `where` may cross a relation the lens hides when `tables` names it.
+  The clamps are still reported at their own path and model where shown. A model default compiles
+  to one predicate for every path that reaches its model, so it throws when a subqueried relation
+  carries different clamps on two of them.
+- **Joined relations (absent from `tables`):** a joined read has no subquery to carry clamps, so a
+  hidden hop throws. For a joined to-many relation (`notEmpty` / `any(cond)` on the caller's
+  `LEFT JOIN`, whose `ON` carries `relationKeys` AND `relations['<path>']` AND the related model's
+  `mapDefaults`), the root guards apply:
+  - **Positive operators only:** `empty`, `none`, and `all` throw (name the relation in `tables`).
+  - **The root's `where` only:** a relation path `where` or a model default reading a joined
+    to-many relation throws; inside a joined `any`, a relation of the joined row throws unless
+    `tables` gives it a subquery.
+  - **One `any` per joined relation:** two `any` rules on one joined relation (in one `where` or
+    across layers) throw; write one `any` or name the relation in `tables`.
+  - **One alias per model default:** throws when the joined relation's model has a default that
+    two aliases need (a self-relation or two joined relations to the same model); name it in
+    `tables`.
+  - **The layer guard:** throws when any clamp in that join's `ON` sits in the `where`'s own layer
+    or a later one; move the clamp into an earlier narrowing or name the relation in `tables`.
+  - **`any(cond)` hides rows / fan-out:** rows failing `cond` are dropped from the whole query, and
+    a joined to-many fans parents out (count distinct).
 
 ```ts
-toLensWhereSql(lens, { columns, toMany: 'join' });
-// root: "(${fan_users.deleted_at} IS NULL AND ${fan_user_affiliation.fan_user_uuid} IS NOT NULL)"
-// relations: { affiliations: "(${fan_user_affiliation.affiliation} = 'advocate' AND ${fan_user_affiliation.ended_at} IS NULL)" }
-// the topic: LEFT JOIN fan_user_affiliation ON <keys> AND relations.affiliations [AND its model default]
+toLensWhereSql(lens, {
+  columns, // root reads `affiliations` off the caller's LEFT JOIN (absent from `tables`)
+  tables: {
+    'FanUsersGroup.group': {
+      from: 'Groups AS g',
+      columns: { uuid: 'g.uuid', deletedAt: 'g.deletedAt', origin: 'g.origin' },
+    },
+  },
+});
 ```
 
-- **What compiles:** `notEmpty` is `<key> IS NOT NULL`, and `any(cond)` is
-  `(<key> IS NOT NULL AND cond)`, with `cond` on the joined columns. The key is the first key
-  column: a matched row's key equals the parent's and is never NULL, an unmatched row is all NULL,
-  so one column decides. `cond` may hold on a missing value (`endedAt notExists`): the
-  `IS NOT NULL` guard has already dropped the all-NULL row of a parent with no rows.
-- **Positive operators only.** `empty`, `none` and `all` can hold with no rows (the catalog's
-  `holdsOnNoRows`), which takes an anti-join, not the topic's join: `all(cond)` is
-  `none(NOT cond)`, and the join drops the parents with no rows that `all` keeps. They throw, as do
-  the counts, `exists` / `notExists` on the relation (a to-many relation has one spelling, an
-  `arrayOperator` rule) and a field read through it (`affiliations.affiliation`).
-- **The root's `where` only.** A relation path's `where` sits in that relation's ON, ahead of the
-  joins below it, and a model default compiles once for every path that reaches its model, where
-  the join exists only on the paths the lens shows: either one reading a to-many relation throws.
-  So do a to-many relation, or any relation, read inside a joined `any`.
-- **One `any` per relation.** One joined row stands for the relation, so two `any` rules on it
-  (`any advocate AND any prospect`, in one `where` or across layers) would need one row to meet
-  both, where `check()` lets each find its own: it throws. Write one `any` whose condition says
-  which row (`any: [advocate, prospect]` for either). `notEmpty` beside an `any` is fine.
-- **One alias per model default.** `mapDefaults` holds one predicate per model, on
-  `columns['<Model>.<field>']`, so it can sit on one table alias. A joined relation whose model has
-  a default `where` throws when the root's `where` needs that default on a second alias too: a
-  to-many self-relation (the root is that model as well), or two joined relations that reach one
-  model. Compile with `toMany: 'subquery'`, which carries the default inside each `EXISTS`.
-- **The layer guard.** The ON carries every clamp on the relation, from every layer, but `check()`
-  reads a `where` through the clamps of the layers above its own only. So a root `where` that
-  reads a joined relation throws when one of that relation's clamps (its path `where` or its
-  model's default) sits in the `where`'s own layer or a later one, naming the path and both layers.
-  Move the clamp into an earlier narrowing: then the ON is exactly what `check()` reads.
-- **`any(cond)` hides rows.** The rows that fail `cond` are gone from the whole query, not only
-  from the filter; `check()` hides nothing. Where you can, write the condition as the relation's
-  `where` (in a layer above) and have the root read `notEmpty`.
-- **Fan-out.** A joined to-many relation repeats the parent once per related row: count distinct.
-
-**Absent, not hidden.** A row a relation's `where` filters out is absent from the SQL join, so a
-negation through that relation holds for it; `check()` under the lens treats the row as hidden.
-The lens is a projection: the difference is accepted and documented.
+**Absent, not hidden (joined reads).** On a joined relation, a row a relation's `where` filters out
+is absent from the SQL join, so a negation through that relation holds for it; `check()` under the
+lens treats the row as hidden. Subqueried relations (`tables`) match `check()` exactly.
 
 ## Backend Support Matrix
 
@@ -1180,7 +1171,9 @@ raises `"is not a valid date"` in `check()`, and as a rule value it throws on ev
 ### SQL Limitations
 
 - complex array element operators are not supported in `toSql()` output (`toWhereSql()`
-  compiles `any` / `all` / `none` over a to-many relation as `EXISTS` / `NOT EXISTS`):
+  compiles `any` / `all` / `none` / `empty` / `notEmpty` over a to-many relation as uncorrelated
+  `<key> IN (SELECT …)` / `IS NOT TRUE` subqueries when named in `tables`, or joined `notEmpty` /
+  `any` when absent):
   - `all`
   - `any`
   - `none`
@@ -1258,7 +1251,7 @@ Lens & bridges:
 - `projectLens`, `walkLensPath`, `readLensValue`, `LensValue`, `describeRule`, `describeRuleSources`
 - `toLensSelect`, `projectRows`, `LensQuery`, `LensSelect`, `LensRelationSelect`, `LensOrderBy`, `LensOrderKey`, `LensSelectOptions`, `ProjectRowsOptions`
 - `toSourceQueries`, `materializeSources`, `materializeSourceQuery`
-- `toLensWhereSql`, `LensWhereSql`, `LensWhereSqlOptions`
+- `toWhereSql`, `WhereSqlOptions`, `RelationTable`, `toLensWhereSql`, `LensWhereSql`, `LensWhereSqlOptions`
 - `PathProjection`, `ProjectedVisit`, `ProjectLensOptions`, `LensPathHop`, `LensPathResolution`, `RuleDescription`, `RuleSourceDescription`, `SourceQuery`, `SourcePrismaQuery`, `SourceSqlQuery`, `SourceSelect`, `SourceValues`, `SourceRowShape`, `MaterializeSourceQueryOptions`
 
 A lens has three forms, each with its own job:

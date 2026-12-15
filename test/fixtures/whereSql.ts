@@ -166,6 +166,10 @@ export const whereSqlColumns = {
 
 export const whereSqlTables = { affiliations: 'fan_user_affiliations AS a' };
 
+/** The same tables with the to-one `form` named too: each rule reads the form row in a subquery,
+ *  with no join, and a missing or dangling form row reads as check() reads it. */
+export const whereSqlToOneTables = { ...whereSqlTables, form: 'forms AS f' };
+
 export const eq = (field: string, value: unknown): Condition =>
   ({ field, operator: Operator.equals, value }) as Condition;
 

@@ -987,6 +987,16 @@ toLensWhereSql(lens, { columns, tables });
   relation of the related rows nests (`tables['<relation>.<relation>']`). A relation behind
   another one (`profile.affiliations`), a relation missing from `tables`, `atLeast` / `atMost` /
   `exactly`, a window (`filter` / `orderBy` / `take` / `skip`) and a fieldless array rule throw.
+- **To-one relations in a subquery:** a rule that crosses a to-one relation reads the joined
+  column (`columns['<relation>.<field>']`) unless `tables['<relation>']` names its table. Then it
+  is the row's key `IN` the related table's keys that the relation's clamps and the rest of the
+  rule keep: `form_id IN (SELECT f.id FROM forms AS f WHERE (f.status = 'open'))`. The subquery
+  reads no column of the row, so a caller that can't correlate one runs it as written. A missing
+  row reads as in `check()`: a rule that holds with its field absent (`form.status notIn [x]`,
+  `form.deletedAt notExists`) also holds when no row has the key (`form_id IS NULL OR form_id NOT
+  IN (…)`), and a row a clamp hides fails it. `form exists` / `notExists` is whether a kept row
+  has the key. Further hops nest the same way (`tables['<relation>.<relation>']`). A composite key
+  throws.
 - **Map:** `map` and `model` are required, and `mapName` too when `map` is a `FieldMapSet`. A value is checked against its column's
   kind (as `validateNarrowing` checks it) and an undeclared path is refused, because
   MySQL casts a mistyped literal instead of erroring, so `score = TRUE` would match 1 where
@@ -1014,7 +1024,11 @@ default's (`mapDefaults[map].models[model].where`) under `mapDefaults`, keyed th
 predicate per model however many paths reach it. Each is the `where` as its layer wrote it: a
 parent layer's clamp on a hop is reported at that hop's path, never folded into what a later
 layer wrote through it. A `where` that reads through a relation the lens hides throws, because that
-hop's clamps have no path to report at, and `check()` still carries them. A lens that spans maps
+hop's clamps have no path to report at, and `check()` still carries them — unless the hidden
+relation and every hop before it are to-one and named in `tables`: each is then read in a subquery
+that carries its clamps (see To-one relations in a subquery). A model default in the first
+narrowing may read such a relation (Omni's `fan_users_group` edge reads its segment's `origin`
+before `groups` is joined). A lens that spans maps
 reports every map's defaults; a caller writing one database reads its own map's. A path `where` reads `columns` by its path from the lens model (`status` at the root,
 `brandReferenceRequestFanUsers.id` below it); a model default by `'<Model>.<field>'`
 (`BrandReferenceRequestFanUser.affiliation`). It does not compile through `toSql`'s `{ lens }`

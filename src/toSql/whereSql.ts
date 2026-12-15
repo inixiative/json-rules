@@ -16,6 +16,7 @@ import { entryKind, fieldShape } from '../fieldMap/shape';
 import type { FieldMapSet, LensFieldMap } from '../fieldMap/types';
 import { type MapWalkResult, toManyHop, walkFieldPath } from '../fieldMap/walk';
 import { leafFitViolations } from '../lens/fieldFit';
+import { holdsWhenAbsent } from '../lens/narrowRule';
 import { splitNull } from '../number';
 import { ArrayOperator, Operator } from '../operator';
 import {
@@ -37,9 +38,10 @@ export type WhereSqlOptions = {
    *  existence reads `'<relation>.<key>'`; a to-many relation's rows read
    *  `'<relation>.<field>'`. */
   columns: Record<string, string>;
-  /** To-many relation path → the caller's SQL for its table, written after `FROM` as given, with
-   *  the alias its `columns` read (`{ affiliations: 'FanUserAffiliation AS a' }`). An array rule
-   *  on that relation reads it. */
+  /** Relation path → the caller's SQL for its table, written after `FROM` as given, with the alias
+   *  its `columns` read (`{ affiliations: 'FanUserAffiliation AS a' }`). An array rule on a to-many
+   *  relation reads it. A rule that crosses a to-one relation named here reads the related row in a
+   *  subquery on it, instead of the joined column. */
   tables?: Record<string, string>;
   /** The schema the condition reads: it types each literal by its column, finds a relation's key,
    *  and refuses what has no form here (a date, Json or list value, a bridge, a to-many hop). */
@@ -68,6 +70,8 @@ export type ToManyRows = { clamps: RelationClamps } | { joined: JoinedRelation }
 type Context = {
   column: (path: string) => string;
   table: (path: string) => string;
+  /** Whether the caller gives a table for the relation at `path`. */
+  hasTable: (path: string) => boolean;
   clamps: RelationClamps;
   /** Join mode: vets each to-many relation read on the caller's join. Null: a subquery. */
   joined: JoinedRelation | null;
@@ -136,6 +140,7 @@ export const whereSql = (
     model,
     column: (field) => given(columns, 'columns', 'column', `${prefix}${field}`),
     table: (field) => given(tables, 'tables', 'table', `${prefix}${field}`),
+    hasTable: (field) => Object.hasOwn(tables, `${prefix}${field}`),
     clamps: 'clamps' in toMany ? toMany.clamps : () => [],
     joined: 'joined' in toMany ? toMany.joined : null,
     joinedRow: null,
@@ -211,6 +216,7 @@ const buildArray = (rule: ArrayRule, ctx: Context): string => {
     model: walk.entry.type,
     column: (path) => ctx.column(`${field}.${path}`),
     table: (path) => ctx.table(`${field}.${path}`),
+    hasTable: (path) => ctx.hasTable(`${field}.${path}`),
     clamps: (path) => ctx.clamps(`${field}.${path}`),
     joined: ctx.joined,
     joinedRow: null,
@@ -258,6 +264,8 @@ const buildField = (rule: Rule, ctx: Context): string => {
   if (parseScopeRef(rule.field)) throw refuse(`the scoped field '${rule.field}'`);
 
   const walk = walkFieldPath(rule.field, ctx.map, ctx.model);
+  const related = toOneRow(rule, walk, ctx);
+  if (related !== null) return related;
   const field = columnOf(rule, walk, ctx);
   // MySQL casts a value of another type (`score = TRUE`, `enum = 1`), matching rows check() doesn't.
   const [misfit] = walk.kind === 'direct' ? leafFitViolations(rule, entryKind(walk.entry)) : [];
@@ -290,6 +298,60 @@ const buildField = (rule: Rule, ctx: Context): string => {
       return hasNull ? `(${noneOf} AND ${field} IS NOT NULL)` : orNull(field, noneOf);
     }
   }
+};
+
+/**
+ * A rule that crosses a to-one relation the caller names in `tables`, as the row's key `IN` the
+ * related table's keys: the related rows kept by the relation's clamps and the rest of the rule.
+ * The subquery reads no column of this row, so a caller that can't correlate one (an Omni topic's
+ * `on_sql`) runs it as written. A missing row reads as in check(): a rule that holds with its field
+ * absent holds when no row is keyed to this one, and fails when a clamp hides the row. The
+ * relation's own existence is whether such a row is there. Null when the rule crosses no such
+ * relation: it reads the joined column, as before.
+ */
+const toOneRow = (rule: Rule, walk: MapWalkResult, ctx: Context): string | null => {
+  if (ctx.joined !== null || ctx.joinedRow !== null) return null;
+  const [hop] = walk.hops;
+  const relation = hop
+    ? { path: hop.prefix, from: hop.from, entry: hop.entry }
+    : walk.kind === 'direct' && fieldShape(walk) === 'relation'
+      ? { path: rule.field, from: walk.model, entry: walk.entry }
+      : null;
+  if (relation === null || relation.entry.isList === true || !ctx.hasTable(relation.path))
+    return null;
+  const keys = relationKeys(ctx.map, relation.from, relation.entry);
+  if (!keys) throw refuse(`'${relation.path}', whose relation keys the map does not declare`);
+  if (keys.length !== 1)
+    throw refuse(`'${relation.path}' in a subquery, whose relation has a composite key`);
+  const rows: Context = {
+    map: ctx.map,
+    model: relation.entry.type,
+    column: (path) => ctx.column(`${relation.path}.${path}`),
+    table: (path) => ctx.table(`${relation.path}.${path}`),
+    hasTable: (path) => ctx.hasTable(`${relation.path}.${path}`),
+    clamps: (path) => ctx.clamps(`${relation.path}.${path}`),
+    joined: null,
+    joinedRow: null,
+  };
+  const [{ here, there }] = keys;
+  const key = ctx.column(here);
+  const related = rows.column(there);
+  const clamps = ctx
+    .clamps(relation.path)
+    .map(({ where, clamps }) => `(${buildWhere(where, { ...rows, clamps })})`);
+  const keysOf = (where: string[]): string =>
+    `(SELECT ${related} FROM ${ctx.table(relation.path)}${where.length ? ` WHERE ${where.join(' AND ')}` : ''})`;
+  // NOT IN over a NULL key is NULL, never true: the subquery leaves NULL keys out.
+  const noneOf = (where: string[]): string =>
+    `(${key} IS NULL OR ${key} NOT IN ${keysOf([`${related} IS NOT NULL`, ...where])})`;
+  if (!hop) {
+    if (!isExistenceTest(rule)) return null;
+    return rule.operator === Operator.notExists ? noneOf(clamps) : `${key} IN ${keysOf(clamps)}`;
+  }
+  const rest = { ...rule, field: rule.field.slice(relation.path.length + 1) };
+  const present = `${key} IN ${keysOf([...clamps, `(${buildField(rest, rows)})`])}`;
+  if (!holdsWhenAbsent(rule)) return present;
+  return `(${noneOf([]).slice(1, -1)} OR ${present})`;
 };
 
 /** The caller's SQL for a rule's field: its column, or for a to-one relation, the related row's

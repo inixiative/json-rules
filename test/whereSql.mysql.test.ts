@@ -21,6 +21,7 @@ import {
   whereSqlJoinCases,
   whereSqlLensColumns,
   whereSqlLensTables,
+  whereSqlToOneTables,
 } from './fixtures/whereSql';
 
 // Differential: check() and the predicate toWhereSql writes, run by a real mysqld, return the
@@ -98,6 +99,14 @@ describe('toWhereSql (mysql) — check() and mysqld agree', () => {
       const viaSql = await ids(
         `SELECT u.id FROM fan_users u LEFT JOIN forms f ON f.id = u.form_id WHERE ${where} ORDER BY u.id`,
       );
+      expect(viaSql).toEqual(checkedIds(rule));
+    });
+  }
+
+  for (const [label, rule] of Object.entries(rules)) {
+    it(`${label}, the to-one relation read in a subquery`, async () => {
+      const where = toWhereSql(rule, { ...options, tables: whereSqlToOneTables });
+      const viaSql = await ids(`SELECT u.id FROM fan_users u WHERE ${where} ORDER BY u.id`);
       expect(viaSql).toEqual(checkedIds(rule));
     });
   }

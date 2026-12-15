@@ -1,3 +1,8 @@
+## 4.11.0 — a to-one relation named in `tables` is read in a subquery
+
+- **`toWhereSql` / `toLensWhereSql` read a to-one relation in a subquery when `tables` names it.** A rule that crosses it (`form.status`, `form exists`) compiles to the row's key `IN` the related table's keys that the relation's clamps and the rest of the rule keep, so a caller with no join for that relation (an Omni topic edge's `on_sql`, where the related view is not joined yet) can still filter on it. The subquery reads no column of the row: Omni's validator rejects an aliased correlated `EXISTS`. A missing row reads as in `check()`: a rule that holds with its field absent also holds when no row has the key, and a row a clamp hides fails it. Without `tables` for the relation the output is unchanged. A composite key throws. Checked against `check()` on MySQL 8.4 and PGlite for every rule of the differential matrix, missing and dangling rows included.
+- **`toLensWhereSql` allows a `where` through a hidden to-one relation that `tables` names**, with every hop before it: the subquery carries its clamps, so nothing goes unreported. A hidden to-many relation, and any hidden hop in `toMany: 'join'`, still throws.
+
 ## 4.10.0 — compose and traverse condition trees (`andCondition`, `orCondition`, `conditionShape`, `mapCondition`, `mapLeafSources`, `hasNoOperand`)
 
 - **`andCondition(conditions)` / `orCondition(conditions)`**: compose `Condition` arrays while folding `true` / `false` (and plain empty `all` / `any` groups), flattening plain nested groups of the same kind (preserving groups that carry `error`), and dropping structurally duplicate arms in first-seen order — the condition-level twin of `andWhere` / `orWhere`.

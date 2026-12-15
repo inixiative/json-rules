@@ -26,9 +26,10 @@ export type LensWhereSqlOptions = {
    *  `'name'` at the root and `'<relation path>.<field>'` below it; a model default reads
    *  `'<Model>.<field>'`. */
   columns: Record<string, string>;
-  /** To-many relation path → the caller's SQL for its table, as `toWhereSql` reads it: by its path
-   *  from the lens model in a path `where`, `'<Model>.<relation>'` in a model default. Not read with
-   *  `toMany: 'join'`. */
+  /** Relation path → the caller's SQL for its table, as `toWhereSql` reads it: by its path from the
+   *  lens model in a path `where`, `'<Model>.<relation>'` in a model default. A to-many relation's
+   *  rows read it (not with `toMany: 'join'`); a to-one relation named here is read in a subquery
+   *  that carries its clamps, so a `where` may cross it where the lens hides it. */
   tables?: Record<string, string>;
   /** What an array rule on a to-many relation reads. `'subquery'` (the default): an `EXISTS` on its
    *  table from `tables`, carrying its clamps. `'join'`: the row the caller's LEFT JOIN brings — the
@@ -64,23 +65,36 @@ export type LensWhereSql = {
  */
 /** A where as its layer wrote it may read through a relation a later layer hides — check() still
  *  carries that hop's clamps, narrowed in — but the mirror reports a hop's clamps at its own path,
- *  which a hidden hop has none of. Refused rather than reported without them. */
-const refuseHiddenHops = (policy: Policy, from: MapVisit, condition: Condition): void => {
-  visitCondition<MapVisit>(
+ *  which a hidden hop has none of. Refused rather than reported without them, unless `tables`
+ *  names the hidden hop and every hop before it: then each is read in a subquery that carries its
+ *  clamps. `prefix` is the condition's path in `tables`. */
+const refuseHiddenHops = (
+  policy: Policy,
+  from: MapVisit,
+  condition: Condition,
+  tables: Record<string, string>,
+  prefix: string,
+): void => {
+  visitCondition<{ at: MapVisit; prefix: string }>(
     condition,
-    (node, at) => {
+    (node, { at, prefix: path }) => {
       if (typeof node.field !== 'string') return undefined;
       const hidden = hiddenHop(policy, at, node.field);
-      if (hidden !== null)
+      const subqueried =
+        hidden !== null &&
+        relationHops(policy.lens.maps, at, hidden).hops.every(
+          (hop) => !hop.isList && Object.hasOwn(tables, `${path}${hop.prefix}`),
+        );
+      if (hidden !== null && !subqueried)
         throw new Error(
-          `toLensWhereSql: '${node.field}' at ${at.relPath.length ? `'${at.relPath.join('.')}'` : 'the root'} crosses '${hidden}', a relation the lens hides — a hop's clamps are reported at its own path, so a where may only cross hops the lens shows`,
+          `toLensWhereSql: '${node.field}' at ${at.relPath.length ? `'${at.relPath.join('.')}'` : 'the root'} crosses '${hidden}', a relation the lens hides — a hop's clamps are reported at its own path, so a where may only cross hops the lens shows, or a to-one hop \`tables\` names`,
         );
       // An array rule's condition reads its relation's rows: their fields are checked from there.
-      return isRelationNode(node)
-        ? (relationHops(policy.lens.maps, at, node.field).end ?? false)
-        : undefined;
+      if (!isRelationNode(node)) return undefined;
+      const end = relationHops(policy.lens.maps, at, node.field).end;
+      return end ? { at: end, prefix: `${path}${node.field}.` } : false;
     },
-    from,
+    { at: from, prefix },
   );
 };
 
@@ -209,8 +223,13 @@ export const toLensWhereSql = (
   for (const { at, effect } of shownVisits(policy)) {
     const options = { columns, tables, map: policy.lens, mapName: at.mapName, model: at.modelName };
     const subquery: ToManyAt = (layer) => ({ clamps: clampsFrom(policy, at, layer) });
-    for (const { where } of [...effect.pathWheres, ...effect.modelWheres])
-      refuseHiddenHops(policy, at, where);
+    const pathPrefix = at.relPath.length ? `${at.relPath.join('.')}.` : '';
+    // The caller's join reads a to-one hop as its joined column: no subquery carries its clamps.
+    const subqueried = toMany === 'subquery' ? (tables ?? {}) : {};
+    for (const { where } of effect.pathWheres)
+      refuseHiddenHops(policy, at, where, subqueried, pathPrefix);
+    for (const { where } of effect.modelWheres)
+      refuseHiddenHops(policy, at, where, subqueried, `${at.modelName}.`);
     if (effect.pathWheres.length) {
       const prefix = at.relPath.join('.');
       const reads =

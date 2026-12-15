@@ -92,7 +92,7 @@ describe('toWhereSql — a to-one relation named in tables reads its row in a su
     );
   });
 
-  it('groups an all subtree over one subqueried to-one relation into one subquery, and leaves any ungrouped', () => {
+  it('groups an all subtree over one subqueried to-one relation into one subquery, including mixed all with root columns, and leaves any ungrouped', () => {
     expect(
       write({
         all: [
@@ -104,6 +104,21 @@ describe('toWhereSql — a to-one relation named in tables reads its row in a su
     ).toBe(
       `p.request_id IN (${keys} WHERE (r.deleted_at IS NULL AND (r.status NOT IN ('draft', 'archived') OR r.status IS NULL)))`,
     );
+    // Mixed `all` with a root column still partitions the to-one arms into a single subquery.
+    expect(
+      onMysql(() =>
+        toWhereSql(
+          {
+            all: [
+              { field: 'affiliation', operator: Operator.equals, value: 'advocate' },
+              { field: 'request', operator: Operator.exists },
+              { field: 'request.deletedAt', operator: Operator.notExists },
+            ],
+          },
+          { columns: { ...columns, affiliation: 'p.affiliation' }, tables, ...participant },
+        ),
+      ),
+    ).toBe(`(p.affiliation = 'advocate' AND p.request_id IN (${keys} WHERE r.deleted_at IS NULL))`);
     // Multi-column `any` stays as separate subqueries OR'd outside (Omni rejects multi-field OR inside a subquery).
     expect(
       write({

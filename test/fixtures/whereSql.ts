@@ -277,6 +277,13 @@ export const whereSqlRules: Record<string, Condition> = {
       { field: 'form.status', operator: Operator.notEquals, value: tricky },
     ],
   },
+  'mixed all: root column beside grouped to-one arms': {
+    all: [
+      { field: 'active', operator: Operator.notEquals, value: false },
+      { field: 'form', operator: Operator.exists },
+      { field: 'form.status', operator: Operator.notEquals, value: tricky },
+    ],
+  },
   'any through a relation (multi-column, stays ungrouped)': {
     any: [
       { field: 'form.status', operator: Operator.equals, value: 'open' },

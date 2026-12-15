@@ -88,7 +88,7 @@ A relation list (a to-many relation) takes no array or aggregate rule in `toSql(
 - `all` (AND), `any` (OR)
 - `if` / `then` / `else`
 
-## Inline predicates (`whereSql.ts`)
+## Inline predicates (`whereSql.ts`, `whereSqlRelation.ts`)
 
 `toWhereSql(condition, { columns, tables?, map, mapName?, model })` writes a condition as a predicate in
 the engine's `sql.dialect` (`SqlDialect.postgres` by default, `mysql` the other) with values
@@ -96,14 +96,15 @@ inline and every field read from the caller's `columns` or `tables` map — no p
 identifiers, no correlated `EXISTS`. It is a separate, deliberately small compiler, not a dialect of
 `toSql` (which stays PostgreSQL): `equals`, `notEquals`, `in` (`IN (…)`), `notIn`, `exists`,
 `notExists`, inside `all` / `any`, and `any` / `all` / `none` / `empty` / `notEmpty` on a to-many
-relation of the model. Every relation (to-one and to-many alike) follows one rule: absent from
-`tables` reads the caller's join (`columns`); named in `tables` (`RelationTable = { from, columns }`)
-compiles to an uncorrelated key-membership subquery (`<here> IN (SELECT <there> FROM <from> WHERE …)`
-and `(<here> IN (…)) IS NOT TRUE`), keyed by the map's `relationKeys` (composite keys use row-value
-`(a, b) IN (SELECT x, y …)`). For single-leaf inner negations (`all(leaf)` and unclamped
-absent-holding to-one leaves), `buildNegatedInner` emits the leaf's null-safe complement via
-`negate()` rather than `(leaf) IS NOT TRUE`. An `all` whose arms all cross the same subqueried
-to-one hop collapses into one subquery (`buildGroupedToOneAll`); `any` stays ungrouped outside.
+relation of the model. Every relation (to-one and to-many alike) lives in `whereSqlRelation.ts` and
+follows one rule: absent from `tables` reads the caller's join (`columns`); named in `tables`
+(`RelationTable = { from, columns }`) compiles to an uncorrelated key-membership subquery
+(`<here> IN (SELECT <there> FROM <from> WHERE …)` and `(<here> IN (…)) IS NOT TRUE`), keyed by the
+map's `relationKeys` (composite keys use row-value `(a, b) IN (SELECT x, y …)`). For single-leaf
+inner negations (`all(leaf)` and unclamped absent-holding to-one leaves), `buildNegatedInner` emits
+the leaf's null-safe complement via `negate()` rather than `(leaf) IS NOT TRUE`. `buildAll`
+partitions conjuncts that cross the same subqueried to-one hop into one subquery (including mixed
+`all`s with root columns); `any` stays ungrouped outside.
 Every other operator or node throws, naming it, as do binds, column `path`s, offsets, `coerceType`,
 case-insensitivity, bridges, a field rule through a to-many relation, an array rule behind another
 relation, counts, windows, anything Json (a stored JSON null is not a SQL NULL) and a DateTime /

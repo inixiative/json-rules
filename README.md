@@ -997,9 +997,9 @@ toLensWhereSql(lens, { columns, tables });
     - **To-one:** positive rules (`form.status = 'open'`, `form exists`) → `some([clamps, test])`.
       Absent-holding rules (`form.deletedAt notExists`, `form notExists`, `form equals null`,
       `form.status notIn [x]`) → `no([...])`, matching `check()` on missing/dangling rows and
-      failing clamp-hidden rows. An `all` subtree whose arms all cross the same subqueried to-one
-      relation collapses into one subquery (multi-column `any` stays ungrouped outside the
-      subquery).
+      failing clamp-hidden rows. Conjuncts in an `all` that cross the same subqueried to-one hop
+      are partitioned into one subquery (including mixed `all`s beside root columns), while
+      multi-column `any` stays ungrouped outside the subquery.
     - **Nested & mixed hops:** further hops inside a subquery must also be named in `tables`
       (`tables['<rel>.<rel>']`), because the subquery's `FROM` holds one table. A joined to-one hop
       followed by a subqueried hop (`a` in `columns`, `a.b` in `tables`) reads `a`'s key from

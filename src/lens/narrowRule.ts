@@ -1,3 +1,4 @@
+import { listBindings } from '../bindings';
 import { check } from '../check';
 import { ArrayOperator } from '../operator.ts';
 import { parseScopeRef, readScopeRef } from '../scope';
@@ -41,20 +42,22 @@ import type { Lens, LensNarrowing } from './types.ts';
 const wrapWithWheres = (rule: Condition, wheres: Condition[]): Condition =>
   wheres.length ? allOf([...wheres, rule]) : rule;
 
-// Whether a node holds with its field absent — check() answers. A node reading a value ref (or
-// one check() can't settle without options) keeps the plain AND, which only narrows.
+// Whether a node holds with its field absent — check() answers. A node reading a value ref or a
+// bind has no answer until it is given one, and keeps the plain AND, which only narrows.
 export const holdsWhenAbsent = (node: Condition): boolean => {
-  if (valueRefs(node as Record<string, unknown>).length) return false;
+  if (valueRefs(node as Record<string, unknown>).length || listBindings(node).length) return false;
   // A `$`-scoped field reads the same way at its own scope.
   const field = (node as { field?: unknown }).field;
   const scoped = typeof field === 'string' ? parseScopeRef(field) : null;
-  try {
-    return (
-      check(scoped ? ({ ...(node as object), field: scoped.path } as Condition) : node, {}) === true
-    );
-  } catch {
-    return false;
-  }
+  return (
+    check(
+      scoped ? ({ ...(node as object), field: scoped.path } as Condition) : node,
+      {},
+      {
+        now: new Date(0),
+      },
+    ) === true
+  );
 };
 
 // A node read through clamped hops: each hop's clamp AND-ed with it, so a related row outside its

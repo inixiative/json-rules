@@ -1,5 +1,5 @@
 import { resolveCaseInsensitive } from '../engineGlobals';
-import { noCompiledForm, unorderedOperand } from '../errors';
+import { assertOrderableOperand, noCompiledForm } from '../errors';
 import { hasNoOperand, lowerStrings } from '../field';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
@@ -38,8 +38,7 @@ export const buildJsonComparison = (
   const not = (expr: string): string => orNull(j, `NOT (${expr})`);
 
   if (hasNoOperand(rule, value)) return noOperandSql(j, negated);
-  const unordered = unorderedOperand(rule.operator, value);
-  if (unordered) throw unordered;
+  assertOrderableOperand(rule.operator, value);
 
   // Under the flag check() lowers strings through lists, never inside objects. A list operand
   // without objects compares against the lowered JSON text: any object the value holds then

@@ -5,17 +5,17 @@ import type { Condition } from '../types';
 import { validateRule } from '../validate';
 import { LensRefusal, type Policy } from './policy.ts';
 
-/** What a Prisma compile of a lens's own conditions, AND-ed at a visit, can't hold, as the rule
- *  validator reads it off their shape — no value read (`on` names them) — and, where no step can
- *  run, as in a relation's where in a select (`counting: false`), a count or an aggregate. Each
- *  condition is read once per call and model. */
-export const prismaRefusal = (
+/** Throw a `LensRefusal` when a Prisma compile of a lens's own conditions, AND-ed at a visit,
+ *  can't hold, as the rule validator reads it off their shape — no value read (`on` names them) —
+ *  and, where no step can run, as in a relation's where in a select (`counting: false`), a count
+ *  or an aggregate. Each condition is read once per call and model. */
+export const assertPrismaCompilable = (
   policy: Policy,
   conditions: readonly Condition[],
   at: { mapName: string; modelName: string },
   on: string,
   counting: boolean,
-): LensRefusal | null => {
+): void => {
   const key = `${at.mapName}\u0000${at.modelName}`;
   for (const condition of conditions) {
     if (typeof condition === 'boolean') continue;
@@ -32,20 +32,20 @@ export const prismaRefusal = (
       problem = issue ? issue.message : null;
       read.set(key, problem);
     }
-    if (problem !== null) return new LensRefusal(`${on}: ${problem}`, 'unsupported_clamp');
+    if (problem !== null) throw new LensRefusal(`${on}: ${problem}`, 'unsupported_clamp');
   }
-  if (counting) return null;
+  if (counting) return;
   let counted = false;
   for (const condition of conditions)
     visitCondition(condition, (node) => {
       if ('aggregate' in node || countsInAStep(node as never)) counted = true;
     });
-  return counted
-    ? new LensRefusal(
-        `${on} needs a counting step (executePrismaPlan), which a relation's where in a select can't run`,
-        'unsupported_clamp',
-      )
-    : null;
+  if (counted) {
+    throw new LensRefusal(
+      `${on} needs a counting step (executePrismaPlan), which a relation's where in a select can't run`,
+      'unsupported_clamp',
+    );
+  }
 };
 
 /** A compile of a lens's own condition: what it can't compile — on a literal the validator can't

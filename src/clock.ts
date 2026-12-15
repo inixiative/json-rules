@@ -1,7 +1,7 @@
 import { castArray, isPlainObject } from 'lodash-es';
 import { edgePeriod, isDateExpr, isEdgeExpr, namedPeriod, rollingShift } from './dateExpr';
 import { engineGlobals } from './engineGlobals';
-import { clockUnitBelowFloor, UsageError } from './errors';
+import { UsageError } from './errors';
 import {
   CLOCK_UNITS,
   type ClockUnit,
@@ -58,14 +58,20 @@ const clockFloor = (): ClockUnit => {
   );
 };
 
-/** The error a date comparison raises when any unit it names, in its value or its offset as
+/** The problem message when any unit a date comparison names, in its value or its offset as
  *  read, is finer than the engine's `clock.finestUnit`; null when none is. */
-export const clockFloorError = (value: unknown, offset?: unknown): Error | null => {
+export const clockFloorProblem = (value: unknown, offset?: unknown): string | null => {
   const units = comparisonUnits(value, offset);
   if (units.length === 0) return null;
   const floor = clockFloor();
   const finer = units.find((unit) => rank(unit) < rank(floor));
-  return finer ? clockUnitBelowFloor(finer, floor) : null;
+  return finer ? `'${finer}' is finer than the engine's clock.finestUnit '${floor}'` : null;
+};
+
+/** Enforce `clock.finestUnit` on a date comparison's value and optional offset. */
+export const assertWithinClockFloor = (value: unknown, offset?: unknown): void => {
+  const problem = clockFloorProblem(value, offset);
+  if (problem) throw new Error(problem);
 };
 
 /** A date rule's offset as written: a bound or row-read one is not known until evaluation. */
@@ -74,8 +80,7 @@ export const writtenOffset = (offset: unknown): unknown =>
 
 /** Clock units a value (and optional written offset) reads; enforces `clock.finestUnit`. */
 export const clockUnitsOf = (value: unknown, offset?: unknown): ClockUnit[] => {
-  const error = clockFloorError(value, offset);
-  if (error) throw error;
+  assertWithinClockFloor(value, offset);
   return readsClock(value) ? comparisonUnits(value, offset) : [];
 };
 

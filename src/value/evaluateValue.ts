@@ -1,7 +1,7 @@
 import { resolveExpr } from '../amount';
 import type { CheckOptions, EvalOptions } from '../check';
 import { holdsIn } from '../check';
-import { clockFloorError } from '../clock';
+import { assertWithinClockFloor } from '../clock';
 import { coerceDateLiteral, coercionZone, resolveDateConfig } from '../date';
 import { isDateExpr, type ResolvedDateConfig, resolveDateExprInstant } from '../dateExpr';
 import { invalidValueExpression, valueTakesNoComparison } from '../errors';
@@ -42,8 +42,7 @@ const coercedLiteral = (node: CoercedLiteral, opts: EvalOptions): unknown => {
 };
 
 const evaluateDateExpr = (expr: DateExpr, opts: EvalOptions): Date | null => {
-  const clockError = clockFloorError(expr);
-  if (clockError) throw clockError;
+  assertWithinClockFloor(expr);
   const read = makeRead(opts);
   return resolveDate(expr, resolveDateConfig(opts, read), read);
 };
@@ -60,8 +59,7 @@ const evaluateSource = (node: Record<string, unknown>, opts: EvalOptions): unkno
     opts.scopes,
     opts.bindings,
   );
-  const clockError = clockFloorError(base, rawOffset);
-  if (clockError) throw clockError;
+  assertWithinClockFloor(base, rawOffset);
   if (base === null || base === undefined || rawOffset === null || rawOffset === undefined)
     return null;
 

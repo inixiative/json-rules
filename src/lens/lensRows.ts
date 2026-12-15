@@ -19,7 +19,7 @@ import {
   resolveVisit,
   type VisitEffect,
 } from './policy.ts';
-import { compileOrRefuse, prismaRefusal } from './prismaRefusal.ts';
+import { assertPrismaCompilable, compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
 import { localReads, type SourcePlan, sourcePlansWith } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';
@@ -172,14 +172,13 @@ const clampWhere = (
 ): PrismaWhere | undefined => {
   if (!effect.whereClauses.length) return undefined;
   const clamp = allOf(effect.whereClauses);
-  const refusal = prismaRefusal(
+  assertPrismaCompilable(
     policy,
     effect.whereClauses,
     at,
     `toLensSelect: the clamp on '${at.relPath.join('.')}'`,
     false,
   );
-  if (refusal) throw refusal;
   if (policy.inspect) return undefined;
   const plan = compileOrRefuse(`toLensSelect: the clamp on '${at.relPath.join('.')}'`, () =>
     toPrisma(clamp, { ...options, map: policy.lens, mapName: at.mapName, model: at.modelName }),

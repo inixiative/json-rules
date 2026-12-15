@@ -1,7 +1,7 @@
 import { isValid } from 'date-fns';
 import { isPlainObject as isPlainObjectLodash } from 'lodash-es';
 import { unitAmountProblem } from './amount';
-import { clockFloorError, writtenOffset } from './clock';
+import { clockFloorProblem, writtenOffset } from './clock';
 import { columnCompareProblem } from './columnCompare';
 import { parseDateValue } from './date';
 import {
@@ -65,7 +65,7 @@ import {
 } from './operatorCatalog';
 import { patternProblem } from './pattern';
 import { parseScopeRef, pathSegments, type ScopeRef, scopeOutOfBounds } from './scope';
-import { aggregateFieldRequired, aggregateItemError } from './toPrisma/aggregate';
+import { aggregateFieldRequired, aggregateItemProblem } from './toPrisma/aggregate';
 import { columnCompare, columnCompareError } from './toPrisma/columnRef';
 import { groupPath } from './toPrisma/groupStep';
 import { conditionShape, conjuncts, leafSources, valueRefs, visitCondition } from './traverse';
@@ -212,8 +212,8 @@ export const validateValueSource = (source: unknown): ValidationResult => {
 export const validateDateExprValue = (expr: unknown): ValidationResult => {
   const context = newContext();
   validateDateExpr(expr as DateExpr, undefined, '$', context, 1);
-  const clockError = clockFloorError(expr);
-  if (clockError) pushIssue(context, '$', 'clock_unit_below_floor', clockError.message);
+  const clockProblem = clockFloorProblem(expr);
+  if (clockProblem) pushIssue(context, '$', 'clock_unit_below_floor', clockProblem);
   return validationResult(context.errors);
 };
 
@@ -221,8 +221,8 @@ export const validateDateExprValue = (expr: unknown): ValidationResult => {
 export const validateValueOffset = (offset: unknown, baseValue?: unknown): ValidationResult => {
   const context = newContext();
   validateOffsetSource(offset, 'value', '$', context, 1);
-  const clockError = clockFloorError(baseValue, writtenOffset(offset));
-  if (clockError) pushIssue(context, '$', 'clock_unit_below_floor', clockError.message);
+  const clockProblem = clockFloorProblem(baseValue, writtenOffset(offset));
+  if (clockProblem) pushIssue(context, '$', 'clock_unit_below_floor', clockProblem);
   return validationResult(context.errors);
 };
 
@@ -878,17 +878,12 @@ const validateGroupStep = (
   if (kind === 'Count operators') return;
   // An aggregate groups a numeric column of the related rows, as stored: Prisma can't cast it.
   const itemField = (rule.aggregate as { field?: unknown } | undefined)?.field;
-  const error =
+  const problem =
     typeof itemField === 'string' && itemField !== ''
-      ? aggregateItemError(context.map, target, itemField)
-      : aggregateFieldRequired();
-  if (error)
-    pushIssue(
-      context,
-      `${path}.aggregate.field`,
-      'unsupported_prisma_aggregate_field',
-      error.message,
-    );
+      ? aggregateItemProblem(context.map, target, itemField)
+      : aggregateFieldRequired().message;
+  if (problem)
+    pushIssue(context, `${path}.aggregate.field`, 'unsupported_prisma_aggregate_field', problem);
 };
 
 // What an aggregate reads, whether a rule compares it or a value expression returns it: its list
@@ -1279,8 +1274,8 @@ const validateDateRule = (
 
   const operator = rule.dateOperator as DateOperator;
   validateOffset(rule, 'date', operator, path, context, depth);
-  const clockError = clockFloorError(rule.value, writtenOffset(rule.offset));
-  if (clockError) pushIssue(context, path, 'clock_unit_below_floor', clockError.message);
+  const clockProblem = clockFloorProblem(rule.value, writtenOffset(rule.offset));
+  if (clockProblem) pushIssue(context, path, 'clock_unit_below_floor', clockProblem);
 
   if (!isOperatorSupportedForTarget(operator, 'date', context.target)) {
     pushIssue(

@@ -2,7 +2,7 @@ import { columnCompareProblem } from '../columnCompare';
 import { compileFieldLiteral } from '../compileLiteral';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
-import { fuzzyNotCompiled, noCompiledForm, relationNotValue } from '../errors';
+import { assertNotFuzzy, noCompiledForm, relationNotValue } from '../errors';
 import { hasNoOperand, isExistenceTest, listMembership, lowerStrings } from '../field';
 import { acceptsEmptyString, comparesText, readsText } from '../fieldMap/shape';
 import { fieldEntry, walkWith } from '../fieldMap/walk';
@@ -38,8 +38,7 @@ export const buildFieldRule = (
   lhs?: string,
   lhsNullable = false,
 ): string => {
-  const fuzzy = fuzzyNotCompiled(rule);
-  if (fuzzy) throw fuzzy;
+  assertNotFuzzy(rule);
   const resolved: FieldSql =
     lhs === undefined ? resolveField(rule.field, state) : { sql: lhs, shape: 'scalar' };
   // A to-one relation as a field exists or not: its key is not a value to compare.

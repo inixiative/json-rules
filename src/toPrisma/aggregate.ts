@@ -40,23 +40,20 @@ export const aggregateFieldRequired = (): Error =>
 
 /** Why Prisma can't aggregate `itemField` on the related model, or null: it reads a numeric
  *  column as stored — a coerceType can't cast it. */
-export const aggregateItemError = (
+export const aggregateItemProblem = (
   map: LensFieldMap,
   target: string,
   itemField: string,
-): Error | null => {
+): string | null => {
   const item = fieldOf(map, target, itemField);
-  if (!item)
-    return new Error(`aggregate.field '${itemField}' does not exist on model '${target}'.`);
+  if (!item) return `aggregate.field '${itemField}' does not exist on model '${target}'.`;
   if (
     item.kind === 'scalar' &&
     !isJsonEntry(item) &&
     NUMERIC_KINDS.includes(item.type as FieldKind)
   )
     return null;
-  return new Error(
-    `aggregate.field '${itemField}' on model '${target}' must be a numeric scalar, got '${item.kind === 'scalar' ? item.type : item.kind}'.`,
-  );
+  return `aggregate.field '${itemField}' on model '${target}' must be a numeric scalar, got '${item.kind === 'scalar' ? item.type : item.kind}'.`;
 };
 
 export const buildAggregateRule = (
@@ -106,8 +103,8 @@ const buildAggregateStep = (
   )
     return overFetch();
   const itemField = rule.aggregate.field ?? '';
-  const itemError = aggregateItemError(options.map, path.target, itemField);
-  if (itemError) throw itemError;
+  const problem = aggregateItemProblem(options.map, path.target, itemField);
+  if (problem) throw new Error(problem);
 
   // The comparison as check() makes it, with its operand read; nothing to compare against
   // matches nothing.

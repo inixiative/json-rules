@@ -2,7 +2,7 @@ import { tz } from '@date-fns/tz';
 import { format as formatDateFns, isValid } from 'date-fns';
 import { resolveExpr } from './amount';
 import type { EvalOptions } from './check';
-import { clockFloorError } from './clock';
+import { assertWithinClockFloor } from './clock';
 import {
   DEFAULT_ZONE,
   isDateExpr,
@@ -234,8 +234,7 @@ const parseCompareDates = (
   const raw = readValueSource(condition, scopes, bindings);
   if (raw === null || raw === undefined) return null;
   const offset = condition.offset === undefined ? undefined : read(condition.offset);
-  const clockError = clockFloorError(raw, offset);
-  if (clockError) throw clockError;
+  assertWithinClockFloor(raw, offset);
   if (condition.offset !== undefined && offsetShift(offset) === null) return null;
   const shift = (point: Date): Date | null =>
     condition.offset === undefined ? point : applyDateOffset(point, offset, read, zone);

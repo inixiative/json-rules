@@ -1,5 +1,5 @@
 import { resolveExpr } from '../amount';
-import { clockFloorError } from '../clock';
+import { assertWithinClockFloor } from '../clock';
 import { coerceDateLiteral, dayNumbers } from '../date';
 import {
   isDateExpr,
@@ -68,11 +68,10 @@ export const buildDateRule = (rule: DateRule, state: BuilderState): string => {
     throw notADate(String(rule.path ?? rule.field));
   if (!isMissing(operand)) {
     const by = rule.offset === undefined ? undefined : resolveSource(rule.offset, state);
-    const clockError = clockFloorError(
+    assertWithinClockFloor(
       operand.type === 'value' ? operand.value : undefined,
       by?.type === 'value' ? by.value : undefined,
     );
-    if (clockError) throw clockError;
   }
   const ordered = orderedSql(rule.dateOperator, 'date');
   if (ordered) {

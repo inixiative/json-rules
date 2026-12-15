@@ -8,12 +8,12 @@ import {
 } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
 import {
-  fuzzyNotCompiled,
+  assertNotFuzzy,
+  assertOrderableOperand,
   noCompiledForm,
   pastScalarError,
   relationNotValue,
   toManyHopError,
-  unorderedOperand,
 } from '../errors';
 import { hasNoOperand, isExistenceTest, listMembership } from '../field';
 import { acceptsEmptyString, comparesText, type FieldShape, ruleShape } from '../fieldMap/shape';
@@ -406,8 +406,7 @@ const resolveRuleValue = (rule: Rule, options?: ToPrismaOptions): unknown => {
 /** A leaf's comparison as a Prisma field filter, in the form its field's shape takes (a negated
  *  range is its positive form; the caller negates the clause). */
 export const comparisonFilter = (rule: Rule, options?: ToPrismaOptions): unknown => {
-  const fuzzy = fuzzyNotCompiled(rule);
-  if (fuzzy) throw fuzzy;
+  assertNotFuzzy(rule);
   const shape = shapeOf(rule, options);
   const val = () => resolveRuleValue(rule, options);
   const ci = (value: unknown) => queryMode(rule, options, shape, value);
@@ -425,8 +424,7 @@ export const comparisonFilter = (rule: Rule, options?: ToPrismaOptions): unknown
     return { [key]: literal, ...ci(value) };
   };
 
-  const unordered = unorderedOperand(rule.operator, val());
-  if (unordered) throw unordered;
+  assertOrderableOperand(rule.operator, val());
   const comparator = comparatorOf(rule.operator, 'field');
   if (comparator && ORDERED_OPERATORS.includes(rule.operator)) return { [comparator]: val() };
 

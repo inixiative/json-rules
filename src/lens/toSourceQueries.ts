@@ -11,7 +11,7 @@ import { builderState } from '../toSql/index.ts';
 import { resolveFieldSql } from '../toSql/join.ts';
 import type { Condition, DateConfig } from '../types.ts';
 import { resolvePolicy } from './policy.ts';
-import { compileOrRefuse } from './prismaRefusal.ts';
+import { compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
 import { localReads, sourcePlans } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';

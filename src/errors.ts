@@ -4,7 +4,6 @@ import type { MapHop } from './fieldMap/walk';
 import type { FuzzyConfig } from './fuzzy';
 import {
   AGGREGATE_MODES,
-  type ClockUnit,
   CONTAINS_OPERATORS,
   ORDERED_OPERATORS,
   RANGE_OPERATORS,
@@ -19,10 +18,6 @@ export const fieldlessArrayError = (target: 'toSql' | 'toPrisma'): Error =>
 /** An operator the catalog doesn't list in its family. */
 export const unknownOperator = (operator: unknown, family: string): Error =>
   new Error(`Unknown ${family} operator: ${String(operator)}`);
-
-/** A clock-relative date finer than the engine's `clock.finestUnit`: nothing ticks that fine. */
-export const clockUnitBelowFloor = (unit: ClockUnit, floor: ClockUnit): Error =>
-  new Error(`'${unit}' is finer than the engine's clock.finestUnit '${floor}'`);
 
 /** A counting array operator with no count. */
 export const countRequired = (operator: string): Error => new Error(`${operator} requires a count`);
@@ -51,26 +46,30 @@ export const relationsNotValue = (field: string): Error =>
 
 /** Fuzzy matching (a rule's `fuzzy`, or the engine-global default) on a compiler: it has no
  *  compiled form, so the compilers refuse what check() would match fuzzily. */
-export const fuzzyNotCompiled = (rule: { fuzzy?: unknown; operator: string }): Error | null =>
-  CONTAINS_OPERATORS.includes(rule.operator) &&
-  resolveFuzzy(rule.fuzzy as boolean | FuzzyConfig | undefined)
-    ? new Error('Fuzzy matching has no compiled form — evaluate it in memory with check().')
-    : null;
+export const assertNotFuzzy = (rule: { fuzzy?: unknown; operator: string }): void => {
+  if (
+    CONTAINS_OPERATORS.includes(rule.operator) &&
+    resolveFuzzy(rule.fuzzy as boolean | FuzzyConfig | undefined)
+  ) {
+    throw new Error('Fuzzy matching has no compiled form — evaluate it in memory with check().');
+  }
+};
 
 /** An ordered comparison or a range against a value that doesn't order — a boolean, a list or an
  *  object: check() matches nothing, and the databases order it by type (Prisma panics). */
-export const unorderedOperand = (operator: string, value: unknown): Error | null => {
-  if (!ORDERED_OPERATORS.includes(operator) && !RANGE_OPERATORS.includes(operator)) return null;
+export const assertOrderableOperand = (operator: string, value: unknown): void => {
+  if (!ORDERED_OPERATORS.includes(operator) && !RANGE_OPERATORS.includes(operator)) return;
   const ends = RANGE_OPERATORS.includes(operator) && Array.isArray(value) ? value : [value];
-  return ends.some(
+  const invalid = ends.some(
     (end) =>
       typeof end === 'boolean' ||
       (typeof end === 'object' && end !== null && !(end instanceof Date)),
-  )
-    ? new Error(
-        `'${operator}' orders numbers, strings and dates; it can't compare ${JSON.stringify(value)}`,
-      )
-    : null;
+  );
+  if (invalid) {
+    throw new Error(
+      `'${operator}' orders numbers, strings and dates; it can't compare ${JSON.stringify(value)}`,
+    );
+  }
 };
 
 /** An aggregate mode outside AGGREGATE_MODES. */

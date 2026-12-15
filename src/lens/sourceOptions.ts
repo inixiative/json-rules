@@ -10,7 +10,7 @@ import { allOf, conjuncts } from '../traverse';
 import type { Condition, Row } from '../types';
 import { narrowAt, prefixConditionFields } from './narrowRule.ts';
 import { LensRefusal, type Policy, relationHops, resolvePolicy, resolveVisit } from './policy.ts';
-import { prismaRefusal } from './prismaRefusal.ts';
+import { assertPrismaCompilable } from './prismaCompileRefusal.ts';
 import type { PathProjection, ProjectedVisit } from './projectPaths.ts';
 import { projectPathsWith } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
@@ -432,14 +432,13 @@ export const sourcePlansWith = (
           : undefined;
       // The option query compiles it: a shape it has no form for is refused here, so validation
       // and every materializer refuse it alike.
-      const refusal = prismaRefusal(
+      assertPrismaCompilable(
         policy,
         [...visit.whereClauses, ...eligibility],
         at,
         `source '${field}' at '${path}'`,
         true,
       );
-      if (refusal) throw refusal;
       return {
         path,
         visit,

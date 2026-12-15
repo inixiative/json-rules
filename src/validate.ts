@@ -64,7 +64,7 @@ import {
   WINDOW_OPERATORS,
 } from './operatorCatalog';
 import { patternProblem } from './pattern';
-import { parseScopeRef, pathSegments, scopeOutOfBounds } from './scope';
+import { parseScopeRef, pathSegments, type ScopeRef, scopeOutOfBounds } from './scope';
 import { aggregateFieldRequired, aggregateItemError } from './toPrisma/aggregate';
 import { columnCompare, columnCompareError } from './toPrisma/columnRef';
 import { groupPath } from './toPrisma/groupStep';
@@ -242,9 +242,15 @@ const namesMissingValue = (node: Record<string, unknown>): boolean => {
   return false;
 };
 
-// The value a ref reads, as `check()` reads it: `$.a`, `a` and `["a"]` name one value.
-const readKey = (ref: string): string =>
-  pathSegments(parseScopeRef(ref)?.path ?? ref).join('\u0000');
+const fieldScopeRef = (field: string): ScopeRef =>
+  parseScopeRef(field) ?? { depth: 1, path: field };
+
+// The value a ref reads, keyed by `(depth, path)` as `check()` reads it: `$.a`, `a` and `["a"]`
+// name one depth-1 value, while `$$.a` is a distinct depth-2 read.
+const readKey = (ref: string): string => {
+  const { depth, path } = fieldScopeRef(ref);
+  return `${depth}\u0000${pathSegments(path).join('\u0000')}`;
+};
 
 // The field a match compares with another read (a path or a bind): two missing values match, so
 // it needs exists. A comparison with a literal already fails on a missing value.
@@ -258,9 +264,29 @@ const matchedField = (node: Record<string, unknown>): string | null => {
   return matchesARead ? node.field : null;
 };
 
-// The key of the row a field is read on: `org.deletedAt` is read on `org`, whose key is `org.id`.
-const rowKeyBeside = (field: string, rowKey: string): string =>
-  [...pathSegments(parseScopeRef(field)?.path ?? field).slice(0, -1), rowKey].join('\u0000');
+// The key of the row a field is read on, in the same scope depth: `org.deletedAt` needs `org.id`
+// (depth 1), `$$.org.deletedAt` needs `$$.org.id` (depth 2).
+const rowKeyBeside = (field: string, rowKey: string): string => {
+  const { depth, path } = fieldScopeRef(field);
+  return `${depth}\u0000${[...pathSegments(path).slice(0, -1), rowKey].join('\u0000')}`;
+};
+
+const formatPathSegments = (segments: readonly string[]): string =>
+  segments
+    .map((segment, index) =>
+      /[.[\]"]/.test(segment)
+        ? `[${JSON.stringify(segment)}]`
+        : index === 0
+          ? segment
+          : `.${segment}`,
+    )
+    .join('');
+
+const rowKeyFieldBeside = (field: string, rowKey: string): string => {
+  const { depth, path } = fieldScopeRef(field);
+  const prefix = depth > 1 ? `${'$'.repeat(depth)}.` : '';
+  return `${prefix}${formatPathSegments([...pathSegments(path).slice(0, -1), rowKey])}`;
+};
 
 // The fields an `all` makes exist for everything under it: its `exists` conjuncts.
 const existsInAll = (children: Condition[]): string[] =>
@@ -314,7 +340,7 @@ const validateExistsWithMatches = (
       context,
       at,
       'nullCheckWithoutRowKey',
-      `\`${node.field}\` is checked for null, which also holds where its row is missing: put an exists on the row's \`${context.rowKey}\` beside it in an all`,
+      `\`${node.field}\` is checked for null, which also holds where its row is missing: put { field: '${rowKeyFieldBeside(node.field, context.rowKey)}', operator: 'exists' } beside it in an all`,
     );
 };
 

@@ -13,7 +13,14 @@ import {
 } from './operatorCatalog';
 import { parseScopeRef, readPath, type Scopes } from './scope';
 import { allOf, anyOf, conditionShape, leafSources } from './traverse';
-import type { Condition, Rule, RuleValue, ValueSourceFields, WindowFields } from './types';
+import type {
+  Condition,
+  DateRule,
+  Rule,
+  RuleValue,
+  ValueSourceFields,
+  WindowFields,
+} from './types';
 import { hasPath, matchSource, type ReadSource, readBinding } from './valueSource';
 import { isNullOverNoValues } from './window';
 
@@ -193,10 +200,8 @@ export const settleWith =
       ...(leaf.offset !== undefined && { offset: { value: offset } }),
     };
     if (typeof leaf.dateOperator !== 'string') return settleLiteral(literal);
-    // A date range with a missing end reads nothing, as a field range does.
-    return value === null ||
-      value === undefined ||
-      hasNoOperand({ operator: leaf.dateOperator } as Rule, value) ||
+    // A date rule with a missing operand, partial-null range, or unresolved rolling amount reads nothing.
+    return hasNoOperand(leaf as DateRule, value) ||
       [value, offset].flat().some((expr) => placesNothing(expr, readHere))
       ? null
       : literal;

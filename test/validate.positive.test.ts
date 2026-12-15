@@ -118,4 +118,72 @@ describe('validateRule positive with rowKey: a null check beside an exists on it
       'notPositive',
     ]);
   });
+
+  test('separates exists and rowKey by scope depth instead of stripping $ prefixes', () => {
+    const issueCodes = (rule: unknown) =>
+      validateRule(rule, { positive: true, rowKey: 'id' }).errors.map((issue) => issue.code);
+
+    // Depth-1 `version exists` must NOT satisfy depth-2 `$$.version` match
+    expect(
+      issueCodes({
+        all: [
+          exists('version'),
+          { field: '$$.version', operator: Operator.equals, path: '$.maxVersion' },
+        ],
+      }),
+    ).toContain('matchWithoutExists');
+
+    // Depth-2 `$$.version exists` must NOT satisfy depth-1 `version` match
+    expect(
+      issueCodes({
+        all: [
+          exists('$$.version'),
+          { field: 'version', operator: Operator.equals, path: '$.maxVersion' },
+        ],
+      }),
+    ).toContain('matchWithoutExists');
+
+    // Depth-1 `$.version exists` DOES satisfy depth-1 `version` match
+    expect(
+      issueCodes({
+        all: [
+          exists('$.version'),
+          { field: 'version', operator: Operator.equals, path: '$.maxVersion' },
+        ],
+      }),
+    ).toEqual([]);
+
+    // Depth-1 `team.id exists` must NOT satisfy depth-2 `$$.team.deletedAt equals null`, and error names `$$.team.id`
+    const nullErrors = validateRule(
+      {
+        all: [exists('team.id'), isNull('$$.team.deletedAt')],
+      },
+      { positive: true, rowKey: 'id' },
+    ).errors;
+    expect(nullErrors).toContainEqual(
+      expect.objectContaining({
+        code: 'nullCheckWithoutRowKey',
+        message: expect.stringContaining("'$$.team.id'"),
+      }),
+    );
+
+    // Bracketed dotted keys format cleanly in the error message
+    const quotedErrors = validateRule(
+      {
+        all: [exists('meta["a.b"].id'), isNull('$$.meta["a.b"].deletedAt')],
+      },
+      { positive: true, rowKey: 'id' },
+    ).errors;
+    expect(quotedErrors).toContainEqual(
+      expect.objectContaining({
+        code: 'nullCheckWithoutRowKey',
+        message: expect.stringContaining('\'$$.meta["a.b"].id\''),
+      }),
+    );
+
+    // Depth-2 `$$.id exists` must NOT satisfy depth-1 `role equals null`
+    expect(issueCodes({ all: [exists('$$.id'), isNull('role')] })).toContain(
+      'nullCheckWithoutRowKey',
+    );
+  });
 });

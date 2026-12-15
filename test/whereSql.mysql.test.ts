@@ -21,6 +21,8 @@ import {
   whereSqlJoinCases,
   whereSqlLensColumns,
   whereSqlLensTables,
+  whereSqlToOneLensCases,
+  whereSqlToOneLensTables,
   whereSqlToOneTables,
 } from './fixtures/whereSql';
 
@@ -203,6 +205,21 @@ describe("toLensWhereSql (mysql) — toMany: 'join' on the caller's LEFT JOIN", 
       const sqlOf = toLensWhereSql(lens, { columns: whereSqlLensColumns, toMany: 'join' });
       expect(lensKeptIds(lens)).toEqual(kept);
       expect(await ids(joinedQuery(sqlOf))).toEqual(kept);
+    });
+  }
+});
+
+describe('toLensWhereSql (mysql) — a to-one relation read in a subquery through its clamps', () => {
+  for (const [label, lens] of Object.entries(whereSqlToOneLensCases)) {
+    it(label, async () => {
+      const { root } = toLensWhereSql(lens, {
+        columns: whereSqlLensColumns,
+        tables: whereSqlToOneLensTables,
+      });
+      const viaSql = await ids(
+        `SELECT u.id FROM fan_users u WHERE ${root ?? 'TRUE'} ORDER BY u.id`,
+      );
+      expect(viaSql).toEqual(lensKeptIds(lens));
     });
   }
 });

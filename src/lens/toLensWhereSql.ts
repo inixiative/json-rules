@@ -66,8 +66,8 @@ export type LensWhereSql = {
 /** A where as its layer wrote it may read through a relation a later layer hides — check() still
  *  carries that hop's clamps, narrowed in — but the mirror reports a hop's clamps at its own path,
  *  which a hidden hop has none of. Refused rather than reported without them, unless `tables`
- *  names the hidden hop and every hop before it: then each is read in a subquery that carries its
- *  clamps. `prefix` is the condition's path in `tables`. */
+ *  names every relation on the field's path, hidden or not: then each is read in a subquery that
+ *  carries its clamps, and a relation after the hidden one is no join the subquery could read. `prefix` is the condition's path in `tables`. */
 const refuseHiddenHops = (
   policy: Policy,
   from: MapVisit,
@@ -82,7 +82,7 @@ const refuseHiddenHops = (
       const hidden = hiddenHop(policy, at, node.field);
       const subqueried =
         hidden !== null &&
-        relationHops(policy.lens.maps, at, hidden).hops.every(
+        relationHops(policy.lens.maps, at, node.field).hops.every(
           (hop) => !hop.isList && Object.hasOwn(tables, `${path}${hop.prefix}`),
         );
       if (hidden !== null && !subqueried)

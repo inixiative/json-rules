@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { Condition, FieldMapSet, Lens, LensNarrowing } from '../index';
 import { engineGlobals, Operator, SqlDialect, toLensWhereSql, toWhereSql } from '../index';
+import { whereSqlMaps } from './fixtures/whereSql';
 
 const maps: FieldMapSet['maps'] = {
   app: {
@@ -119,5 +120,69 @@ describe('toLensWhereSql — a model default reads a to-one relation the lens hi
     expect(() => onMysql(() => toLensWhereSql(narrowing, { columns: defaultColumns }))).toThrow(
       "crosses 'request', a relation the lens hides",
     );
+  });
+});
+
+describe('a to-one relation inside the subquery of another reads only through tables', () => {
+  const affiliation = { map: { maps: whereSqlMaps }, mapName: 'app', model: 'FanUserAffiliation' };
+  const affiliationColumns = {
+    fanUserId: 'a.fan_user_id',
+    'fanUser.id': 'u.id',
+    'fanUser.formId': 'u.form_id',
+    'fanUser.form.id': 'f.id',
+    'fanUser.form.status': 'f.status',
+  };
+  const closedForm: Condition = {
+    field: 'fanUser.form.status',
+    operator: Operator.equals,
+    value: 'closed',
+  };
+
+  it('refuses a hop the subquery has no table for, instead of reading a column it never joins', () => {
+    expect(() =>
+      onMysql(() =>
+        toWhereSql(closedForm, {
+          columns: affiliationColumns,
+          tables: { fanUser: 'fan_users AS u' },
+          ...affiliation,
+        }),
+      ),
+    ).toThrow("'form' inside the subquery over 'fanUser'");
+  });
+
+  it('nests a subquery per hop when tables names each', () => {
+    expect(
+      onMysql(() =>
+        toWhereSql(closedForm, {
+          columns: affiliationColumns,
+          tables: { fanUser: 'fan_users AS u', 'fanUser.form': 'forms AS f' },
+          ...affiliation,
+        }),
+      ),
+    ).toBe(
+      "a.fan_user_id IN (SELECT u.id FROM fan_users AS u WHERE (u.form_id IN (SELECT f.id FROM forms AS f WHERE (f.status = 'closed'))))",
+    );
+  });
+
+  it('toLensWhereSql refuses a hidden hop unless tables names every relation on the path', () => {
+    const narrowing: LensNarrowing = {
+      parent: { maps: whereSqlMaps, mapName: 'app', model: 'FanUser' },
+      root: { relations: { affiliations: {} } },
+      mapDefaults: { app: { models: { FanUserAffiliation: { where: closedForm } } } },
+    };
+    const columns = Object.fromEntries(
+      Object.entries(affiliationColumns).map(([path, sql]) => [`FanUserAffiliation.${path}`, sql]),
+    );
+    const compile = (tables: Record<string, string>) =>
+      onMysql(() => toLensWhereSql(narrowing, { columns, tables }));
+    expect(() => compile({ 'FanUserAffiliation.fanUser': 'fan_users AS u' })).toThrow(
+      "crosses 'fanUser', a relation the lens hides",
+    );
+    expect(
+      compile({
+        'FanUserAffiliation.fanUser': 'fan_users AS u',
+        'FanUserAffiliation.fanUser.form': 'forms AS f',
+      }).mapDefaults.app.models.FanUserAffiliation,
+    ).toContain('u.form_id IN (SELECT f.id FROM forms AS f');
   });
 });

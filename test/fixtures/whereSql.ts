@@ -227,6 +227,8 @@ export const whereSqlRules: Record<string, Condition> = {
   'date notEquals null': { field: 'verifiedAt', operator: Operator.notEquals, value: null },
   'relation exists': { field: 'form', operator: Operator.exists },
   'relation notExists': { field: 'form', operator: Operator.notExists },
+  'relation equals null': eq('form', null),
+  'relation notEquals null': { field: 'form', operator: Operator.notEquals, value: null },
   'through a relation': { field: 'form.status', operator: Operator.equals, value: 'open' },
   'negated through a relation': {
     field: 'form.status',
@@ -431,3 +433,37 @@ export const whereSqlLensTables = {
   ...whereSqlTables,
   'FanUser.affiliations': 'fan_user_affiliations AS a',
 };
+
+/** Lenses whose root `where` reads the to-one `form` with an open-form clamp a layer above:
+ *  read in a subquery (`whereSqlToOneLensTables`), a row the clamp hides fails every test,
+ *  `notExists` and `equals null` included, as check() reads it. */
+const openFormsShown: LensNarrowing = {
+  parent: base,
+  root: { relations: { form: { where: eq('status', 'open') } } },
+};
+const underOpenForms = (where: Condition): LensNarrowing => ({
+  parent: openFormsShown,
+  root: { where },
+});
+export const whereSqlToOneLensCases: Record<string, LensNarrowing> = {
+  'form exists, the open-form clamp a layer above': underOpenForms({
+    field: 'form',
+    operator: Operator.exists,
+  }),
+  'form notExists, the open-form clamp a layer above': underOpenForms({
+    field: 'form',
+    operator: Operator.notExists,
+  }),
+  'form equals null, the open-form clamp a layer above': underOpenForms(eq('form', null)),
+  'form notEquals null, the open-form clamp a layer above': underOpenForms({
+    field: 'form',
+    operator: Operator.notEquals,
+    value: null,
+  }),
+  'form.status notEquals, the open-form clamp a layer above': underOpenForms({
+    field: 'form.status',
+    operator: Operator.notEquals,
+    value: tricky,
+  }),
+};
+export const whereSqlToOneLensTables = { ...whereSqlLensTables, form: 'forms AS f' };

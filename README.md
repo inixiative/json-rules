@@ -994,9 +994,11 @@ toLensWhereSql(lens, { columns, tables });
   reads no column of the row, so a caller that can't correlate one runs it as written. A missing
   row reads as in `check()`: a rule that holds with its field absent (`form.status notIn [x]`,
   `form.deletedAt notExists`) also holds when no row has the key (`form_id IS NULL OR form_id NOT
-  IN (…)`), and a row a clamp hides fails it. `form exists` / `notExists` is whether a kept row
-  has the key. Further hops nest the same way (`tables['<relation>.<relation>']`). A composite key
-  throws.
+  IN (…)`), and a row a clamp hides fails it. `form exists` / `form equals null` read the same
+  way: a kept row must have the key for `exists`, no row at all for `notExists`, and a row a clamp
+  hides fails both. Further hops nest the same way (`tables['<relation>.<relation>']`); a hop
+  inside the subquery that `tables` does not name throws, because the subquery's FROM holds one
+  table. A composite key throws.
 - **Map:** `map` and `model` are required, and `mapName` too when `map` is a `FieldMapSet`. A value is checked against its column's
   kind (as `validateNarrowing` checks it) and an undeclared path is refused, because
   MySQL casts a mistyped literal instead of erroring, so `score = TRUE` would match 1 where
@@ -1024,8 +1026,8 @@ default's (`mapDefaults[map].models[model].where`) under `mapDefaults`, keyed th
 predicate per model however many paths reach it. Each is the `where` as its layer wrote it: a
 parent layer's clamp on a hop is reported at that hop's path, never folded into what a later
 layer wrote through it. A `where` that reads through a relation the lens hides throws, because that
-hop's clamps have no path to report at, and `check()` still carries them — unless the hidden
-relation and every hop before it are to-one and named in `tables`: each is then read in a subquery
+hop's clamps have no path to report at, and `check()` still carries them — unless every
+relation on the field's path, the hidden one included, is to-one and named in `tables`: each is then read in a subquery
 that carries its clamps (see To-one relations in a subquery). A model default in the first
 narrowing may read such a relation (Omni's `fan_users_group` edge reads its segment's `origin`
 before `groups` is joined). A lens that spans maps

@@ -77,6 +77,9 @@ type Context = {
   joined: JoinedRelation | null;
   /** Inside a joined `any`: the relation whose joined row this reads. */
   joinedRow: string | null;
+  /** Inside a to-one relation's subquery: its path. Its FROM holds that table alone, so every
+   *  relation read from here needs a table of its own. */
+  toOneRow: string | null;
   map: LensFieldMap;
   model: string;
 };
@@ -144,6 +147,7 @@ export const whereSql = (
     clamps: 'clamps' in toMany ? toMany.clamps : () => [],
     joined: 'joined' in toMany ? toMany.joined : null,
     joinedRow: null,
+    toOneRow: null,
   });
 };
 
@@ -220,6 +224,7 @@ const buildArray = (rule: ArrayRule, ctx: Context): string => {
     clamps: (path) => ctx.clamps(`${field}.${path}`),
     joined: ctx.joined,
     joinedRow: null,
+    toOneRow: ctx.toOneRow,
   };
   if (ctx.joined) {
     if (HOLDS_ON_NO_ROWS_OPERATORS.includes(operator))
@@ -317,8 +322,13 @@ const toOneRow = (rule: Rule, walk: MapWalkResult, ctx: Context): string | null 
     : walk.kind === 'direct' && fieldShape(walk) === 'relation'
       ? { path: rule.field, from: walk.model, entry: walk.entry }
       : null;
-  if (relation === null || relation.entry.isList === true || !ctx.hasTable(relation.path))
-    return null;
+  if (relation === null || relation.entry.isList === true) return null;
+  if (!ctx.hasTable(relation.path)) {
+    if (ctx.toOneRow === null) return null;
+    throw refuse(
+      `'${relation.path}' inside the subquery over '${ctx.toOneRow}' — name '${ctx.toOneRow}.${relation.path}' in tables too`,
+    );
+  }
   const keys = relationKeys(ctx.map, relation.from, relation.entry);
   if (!keys) throw refuse(`'${relation.path}', whose relation keys the map does not declare`);
   if (keys.length !== 1)
@@ -332,6 +342,7 @@ const toOneRow = (rule: Rule, walk: MapWalkResult, ctx: Context): string | null 
     clamps: (path) => ctx.clamps(`${relation.path}.${path}`),
     joined: null,
     joinedRow: null,
+    toOneRow: ctx.toOneRow === null ? relation.path : `${ctx.toOneRow}.${relation.path}`,
   };
   const [{ here, there }] = keys;
   const key = ctx.column(here);
@@ -346,7 +357,8 @@ const toOneRow = (rule: Rule, walk: MapWalkResult, ctx: Context): string | null 
     `(${key} IS NULL OR ${key} NOT IN ${keysOf([`${related} IS NOT NULL`, ...where])})`;
   if (!hop) {
     if (!isExistenceTest(rule)) return null;
-    return rule.operator === Operator.notExists ? noneOf(clamps) : `${key} IN ${keysOf(clamps)}`;
+    // A row a clamp hides fails both tests, as in check(): absent means no row at all.
+    return holdsWhenAbsent(rule) ? noneOf([]) : `${key} IN ${keysOf(clamps)}`;
   }
   const rest = { ...rule, field: rule.field.slice(relation.path.length + 1) };
   const present = `${key} IN ${keysOf([...clamps, `(${buildField(rest, rows)})`])}`;

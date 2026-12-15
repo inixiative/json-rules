@@ -8,6 +8,7 @@ import { bigIntToNumber, isOrderedValue, orderPair, readOrderedPair, readSet } f
 import { addOffset, offsetAmount } from './offset';
 import { Operator } from './operator';
 import {
+  DATE_RANGE_OPERATORS,
   EQUALITY_OPERATORS,
   type FieldKind,
   HOLDS_ON_ABSENT_OPERATORS,
@@ -20,7 +21,15 @@ import {
 import { readPattern } from './pattern';
 import { readField, readPath, type Scopes } from './scope';
 import { allOf, anyOf } from './traverse';
-import type { Absent, Condition, DateConfig, OrderedRuleValue, Rule, RuleValue } from './types';
+import type {
+  Absent,
+  Condition,
+  DateConfig,
+  DateRule,
+  OrderedRuleValue,
+  Rule,
+  RuleValue,
+} from './types';
 import { hasPath, readValueSource } from './valueSource';
 
 // A value is "empty" iff it is null, undefined, the empty string, or an empty array — as the
@@ -32,14 +41,33 @@ const isEmptyValue = (value: unknown): boolean =>
   value === '' ||
   (Array.isArray(value) && value.length === 0);
 
+const hasNullOffset = (offset: unknown): boolean =>
+  typeof offset === 'object' &&
+  offset !== null &&
+  'value' in offset &&
+  (offset as { value: unknown }).value == null;
+
 /**
  * Nothing to compare against — no row matches on any rail, as SQL's NULL comparison and
- * arithmetic never do: an ordered, string, pattern or set comparison or a range that reads
- * nothing (or a range missing an end), or an offset that moved nothing. `equals` / `notEquals`
- * against a plain null stay the is-null sentinel.
+ * arithmetic never do: a date rule with a missing operand, partial-null range, or null offset; or
+ * a field rule whose ordered, string, pattern, set, or range comparison reads nothing (or a range
+ * missing an end), or whose offset moved nothing. `equals` / `notEquals` against a plain null stay
+ * the is-null sentinel.
  */
-export const hasNoOperand = (rule: Pick<Rule, 'operator' | 'offset'>, value: unknown): boolean => {
+export const hasNoOperand = (
+  rule: (Pick<Rule, 'operator'> | Pick<DateRule, 'dateOperator'>) & { offset?: unknown },
+  value: unknown,
+): boolean => {
   const missing = value === null || value === undefined;
+  if ('dateOperator' in rule) {
+    if (missing || hasNullOffset(rule.offset)) return true;
+    return (
+      DATE_RANGE_OPERATORS.includes(rule.dateOperator) &&
+      Array.isArray(value) &&
+      value.some((end) => end === null || end === undefined)
+    );
+  }
+  if (hasNullOffset(rule.offset)) return true;
   if (missing && (rule.offset !== undefined || OPERAND_OPERATORS.includes(rule.operator)))
     return true;
   if (!RANGE_OPERATORS.includes(rule.operator)) return false;

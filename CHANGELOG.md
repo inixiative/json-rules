@@ -1,7 +1,8 @@
 ## 4.10.0 — compose and traverse condition trees (`andCondition`, `orCondition`, `conditionShape`, `mapCondition`, `mapLeafSources`, `hasNoOperand`)
 
 - **`andCondition(conditions)` / `orCondition(conditions)`**: compose `Condition` arrays while folding `true` / `false` (and plain empty `all` / `any` groups), flattening plain nested groups of the same kind (preserving groups that carry `error`), and dropping structurally duplicate arms in first-seen order — the condition-level twin of `andWhere` / `orWhere`.
-- **`conditionShape(value)` / `mapCondition(condition, opts, scope)` / `mapLeafSources(node, fn)` / `hasNoOperand(rule, value)`**: exported from `src/traverse.ts` and `src/field.ts` so consumers like `@inixiative/permissions` classify, rewrite, substitute leaf value sources, and fold missing operands through the engine's own grammar helpers instead of re-implementing them.
+- **`conditionShape(value)` / `mapCondition(condition, opts, scope)` / `mapLeafSources(node, fn)` / `hasNoOperand(rule, value)`**: exported from `src/traverse.ts` and `src/field.ts` so consumers like `@inixiative/permissions` classify, rewrite, substitute leaf value sources, and fold missing operands (across both field and date rules, including settled null offsets) through the engine's own grammar helpers instead of re-implementing them.
+- **Bugfix (scope-separated positivity):** `validateRule({ positive: true, rowKey })` now keys `exists` and `rowKey` checks by `(depth, path)` instead of stripping `$` prefixes, so an `exists` in one scope (`version` / `$.version`, `id` / `team.id`) cannot satisfy a match or null check in another (`$$.version`, `$$.team.deletedAt`), and `nullCheckWithoutRowKey` names the exact required row-key field.
 
 ## 4.9.4 — reject invalid numeric UTC offsets
 

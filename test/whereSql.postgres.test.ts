@@ -122,10 +122,10 @@ describe('toLensWhereSql (postgres) — a to-many relation read through its clam
   }
 });
 
-describe("toLensWhereSql (postgres) — toMany: 'join' on the caller's LEFT JOIN", () => {
+describe("toLensWhereSql (postgres) — to-many read on the caller's LEFT JOIN (absent from tables)", () => {
   for (const [label, { lens, kept }] of Object.entries(whereSqlJoinCases)) {
     it(label, async () => {
-      const sqlOf = toLensWhereSql(lens, { columns: whereSqlLensColumns, toMany: 'join' });
+      const sqlOf = toLensWhereSql(lens, { columns: whereSqlLensColumns });
       expect(lensKeptIds(lens)).toEqual(kept);
       expect(await ids(joinedQuery(sqlOf))).toEqual(kept);
     });

@@ -18,7 +18,9 @@ modules allowed to implement it, and every exported function must appear in this
 | compile | `toSourceQueries` | Compile a lens's sources to option queries (Prisma and SQL). |
 | execute | `executePrismaPlan` | Run a Prisma query plan's steps and return its final WHERE. |
 | compose | `andWhere`, `orWhere`, `matchAll`, `matchNothing` | AND / OR compiled WHEREs with a consumer's own filters, folding the boolean constants the way the compiler does — Prisma drops `{ OR: [] }` as an AND arm, so a hand-written `AND: [x, { OR: [] }]` is just `x`, not match-nothing. |
+| compose | `andCondition`, `orCondition` | AND / OR conditions, folding `true` / `false` (and plain empty `all` / `any`), flattening plain nested groups of the same kind, and dropping structurally duplicate arms in first-seen order. |
 | classify | `isMatchAll`, `isMatchNothing` | Whether a compiled WHERE is the constant that holds on every row, or on none — the same test `andWhere` / `orWhere` fold by, so a consumer asks the library instead of comparing shapes (a lens source a `false` turned off compiles to match-nothing). |
+| classify | `conditionShape` | Which condition node shape a value is (`all`, `any`, `if`, `field`, `date`, `array`, `aggregate`), or null when it is not a plain object or names more than one. |
 | validate | `validateRule`, `validateRuleInLens`, `validateNarrowing`, `validateFieldMaps` | Return `{ ok, errors: { path, message, code }[] }`. |
 | validate | `validateValue` | A value expression's shape: return `{ ok, errors }` like the rule validators. |
 | validate | `validateDateFormat` | Check whether a date-fns format string is accepted by `formatDate`; return `{ ok, errors }`. |
@@ -37,6 +39,7 @@ modules allowed to implement it, and every exported function must appear in this
 | project | `projectRows` | Rows cut to what a lens shows: hidden columns, relations that are off or omitted, and hidden rows removed. |
 | project | `lensVisit` | One visit as `projectLens` (by path) gives it, at a relation path from the anchor, resolved on demand (nothing enumerated); null when a relation on the path isn't shown. |
 | walk | `walkLensPath` | Resolve a dotted path through a lens, hop by hop; it crosses only relations turned on. |
+| walk | `mapCondition` | Rewrite a condition tree across every grammar slot (`all` / `any`, `if` / `then` / `else`, `condition` / `filter`), pre-order (`rewrite`) and post-order (`after`), without mutating the input. |
 | read | `readLensValue` | One value off a row, as a lens shows it: gated path, clamps checked per row, own properties only. |
 | walk | `getLensRoot` | The base lens a narrowing chain is rooted at. |
 | describe | `describeRule` | A rule's sources, bridge crossings, compile targets and `modelVisits` (`{ mapName, model, path }`) under a lens. |

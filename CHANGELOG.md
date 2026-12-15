@@ -1,3 +1,8 @@
+## 4.10.0 — compose and traverse condition trees (`andCondition`, `orCondition`, `conditionShape`, `mapCondition`)
+
+- **`andCondition(conditions)` / `orCondition(conditions)`**: compose `Condition` arrays while folding `true` / `false` (and plain empty `all` / `any` groups), flattening plain nested groups of the same kind (preserving groups that carry `error`), and dropping structurally duplicate arms in first-seen order — the condition-level twin of `andWhere` / `orWhere`.
+- **`conditionShape(value)` / `mapCondition(condition, opts, scope)`**: exported from `src/traverse.ts` so consumers like `@inixiative/permissions` classify and rewrite condition trees through the engine's own grammar walk instead of hand-rolling `'all' in` / `'any' in` descents.
+
 ## 4.9.4 — reject invalid numeric UTC offsets
 
 - `formatDate`, `check`, `toPrisma` and `toSql` now reject ISO dates with offset hours above 23 or minutes above 59. Previously, `+02:60` silently shifted the instant by three hours.

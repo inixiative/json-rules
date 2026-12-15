@@ -180,10 +180,15 @@ export {
   type WhereSqlOptions,
 } from './src/toSql';
 export {
+  andCondition,
+  type ConditionNode,
   ConditionShape,
   type ConditionShapeKeys,
+  conditionShape,
   getConditionShapeKeys,
   listItems,
+  mapCondition,
+  orCondition,
   type ValueExpressionShape,
   valueExpressionShape,
 } from './src/traverse';

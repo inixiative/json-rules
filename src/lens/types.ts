@@ -111,3 +111,9 @@ export type LensNarrowing = {
    */
   mapDefaults?: Record<string, NarrowingDefaults>;
 };
+
+/** Options for lens rule operations (`validateRuleInLens`, `narrowRule`, `coerceRule`):
+ *  enclosing lenses, outermost first, matching `check()`'s `outerScopes`. */
+export type LensRuleOptions = {
+  outerLenses?: readonly (Lens | LensNarrowing)[];
+};

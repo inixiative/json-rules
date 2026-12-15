@@ -1,5 +1,5 @@
 import { modelOf, own, ownEntry } from '@inixiative/field-map';
-import { type CheckOptions, check } from '../check';
+import { type ClampCheckOptions, check, withoutOuterScopes } from '../check';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { fieldEntry, type MapVisit, relationTargetOf } from '../fieldMap/walk.ts';
@@ -81,7 +81,7 @@ export type LensSelectOptions = Omit<ToPrismaOptions, 'map' | 'mapName' | 'model
 
 /** `keepClampColumns`: keep the columns the lens's `where`s read, though it hides them. The rest is
  *  what each `where` is checked with. */
-export type ProjectRowsOptions = CheckOptions & { keepClampColumns?: boolean };
+export type ProjectRowsOptions = ClampCheckOptions & { keepClampColumns?: boolean };
 
 // The paths a visit must keep, as a tree of segments.
 type PathTree = { [segment: string]: PathTree };
@@ -341,7 +341,7 @@ const cutRow = (
   row: Row,
   extra: PathTree,
   keepClamps: boolean,
-  options: CheckOptions,
+  options: ClampCheckOptions,
   reads: SourceReads,
 ): Row | null => {
   const effect = resolveVisit(policy, at.mapName, at.modelName, at.relPath);
@@ -402,8 +402,9 @@ export const projectRows = (
   const reads = keepClampColumns
     ? sourceReads(policy, sourcePlansWith(policy))
     : new Map<string, string[]>();
+  const clampOptions = withoutOuterScopes(options);
   return inVisitOrder(policy, root, rows).flatMap((row) => {
-    const kept = cutRow(policy, root, row, {}, keepClampColumns, options, reads);
+    const kept = cutRow(policy, root, row, {}, keepClampColumns, clampOptions, reads);
     return kept === null ? [] : [kept];
   });
 };

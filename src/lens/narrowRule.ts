@@ -1,4 +1,5 @@
 import { check } from '../check';
+import type { MapVisit } from '../fieldMap/walk';
 import { ArrayOperator } from '../operator.ts';
 import { parseScopeRef, readScopeRef } from '../scope';
 import {
@@ -18,12 +19,14 @@ import type { Policy } from './policy.ts';
 import {
   clampRefs,
   LensRefusal,
+  lensRootScope,
+  outerLensScopes,
   type RelationHop,
   relationHops,
   resolvePolicy,
   resolveVisit,
 } from './policy.ts';
-import type { Lens, LensNarrowing } from './types.ts';
+import type { Lens, LensNarrowing, LensRuleOptions } from './types.ts';
 
 // Composes a user rule with the lens's narrowing where-clauses, injecting each
 // `where` at its proper anchor in the rule tree (not blindly AND-ing at root).
@@ -130,16 +133,15 @@ export const prefixConditionFields = (
     below: () => false,
   });
 
-type Visit = { mapName: string; modelName: string; relPath: readonly string[] };
-
 // Gathers the (re-rooted) wheres for each traversed relation hop so they can be AND-ed
 // with the rule at the current anchor. To-many hops have no scalar path to AND against —
 // their clamp must be row-scoped via an arrayOperator condition — so reaching one here
 // (a to-many with a clamp but no condition anchor) fails closed rather than dropping it.
 type HopClamp = { prefix: string; clamps: Condition[] };
 
-const hopClamps = (policy: Policy, hops: RelationHop[]): HopClamp[] =>
-  hops.flatMap((hop) => {
+const hopClamps = (policy: Policy | null, hops: RelationHop[]): HopClamp[] => {
+  if (!policy) return [];
+  return hops.flatMap((hop) => {
     const effect = resolveVisit(policy, hop.map, hop.model, hop.relPath);
     if (effect.whereClauses.length === 0) return [];
     if (hop.isList) {
@@ -157,34 +159,43 @@ const hopClamps = (policy: Policy, hops: RelationHop[]): HopClamp[] =>
       },
     ];
   });
+};
 
-const collectHopWheres = (policy: Policy, hops: RelationHop[]): Condition[] =>
+const collectHopWheres = (policy: Policy | null, hops: RelationHop[]): Condition[] =>
   hopClamps(policy, hops).flatMap((hop) => hop.clamps);
 
-// A scope is a visit the walk reached, or null inside a Json value (undeclared: nothing to clamp).
-type Scope = Visit | null;
+// A scope is a visit the walk reached (carrying its own policy), or null inside a Json value.
+type Scope = (MapVisit & { policy: Policy }) | null;
 
 // The relation hops a ref crosses from the scope it names, and the visit it ends on. Clamps
 // re-root under the ref's own scope prefix (`$.` is the node's own scope, so none).
 const hopsAt = (
   ref: string,
-  policy: Policy,
   scopes: readonly Scope[],
-): { hops: RelationHop[]; end: Visit | null } => {
+): { hops: RelationHop[]; end: Scope; policy: Policy | null } => {
   const target = readScopeRef(ref, scopes);
   if ('outOfBounds' in target)
     throw new LensRefusal(`narrowRule: ${target.outOfBounds}`, 'scope_out_of_bounds');
-  if (!target.scope) return { hops: [], end: null };
+  if (!target.scope) return { hops: [], end: null, policy: null };
   const prefix = ref.slice(0, ref.length - target.path.length);
-  return relationHops(policy.lens.maps, target.scope, target.path, prefix === '$.' ? '' : prefix);
+  const walked = relationHops(
+    target.scope.policy.lens.maps,
+    target.scope,
+    target.path,
+    prefix === '$.' ? '' : prefix,
+  );
+  return {
+    hops: walked.hops,
+    end: walked.end ? { ...walked.end, policy: target.scope.policy } : null,
+    policy: target.scope.policy,
+  };
 };
 
-// A value ref's hops. A bare one reads the root row on every rail, so its clamps re-root at the
-// root.
-const refHops = (ref: string, policy: Policy, scopes: readonly Scope[]): RelationHop[] => {
-  if (parseScopeRef(ref)) return hopsAt(ref, policy, scopes).hops;
-  const prefix = scopes.length === 1 ? '' : `${'$'.repeat(scopes.length)}.`;
-  return scopes[0] ? relationHops(policy.lens.maps, scopes[0], ref, prefix).hops : [];
+// A value ref's hop clamps. A bare one reads the outermost scope (`scopes[0]`), equivalent to
+// `${'$'.repeat(scopes.length)}.${ref}`.
+const refHopWheres = (ref: string, scopes: readonly Scope[]): Condition[] => {
+  const walked = hopsAt(parseScopeRef(ref) ? ref : `${'$'.repeat(scopes.length)}.${ref}`, scopes);
+  return collectHopWheres(walked.policy, walked.hops);
 };
 
 // Where a node's field leads: every relation hop it crosses (each may carry a clamp), and the
@@ -192,12 +203,42 @@ const refHops = (ref: string, policy: Policy, scopes: readonly Scope[]): Relatio
 // an open scope for a relation node over a Json array.
 const anchorOf = (
   node: Record<string, unknown>,
-  policy: Policy,
   scopes: readonly Scope[],
-): { hops: RelationHop[]; below: Visit | null } | null => {
+): { hops: RelationHop[]; below: Scope; policy: Policy | null } | null => {
   if (isLogicalNode(node) || typeof node.field !== 'string' || node.field === '') return null;
-  const { hops, end } = hopsAt(node.field, policy, scopes);
-  return { hops, below: end };
+  const { hops, end, policy } = hopsAt(node.field, scopes);
+  return { hops, below: end, policy };
+};
+
+// Re-anchor a lens's root `where` when `narrowRule` runs with `outerLenses`: its root row sits at
+// `scopeDepth` (1 for the inner lens, 2 for the immediate outer, ...) instead of `scopes[0]`.
+// Bare value `{ path }` refs (which read the clamp's own root row), top-level fields of an outer
+// clamp, and `$`-refs targeting the clamp's root shift to `${'$'.repeat(d + scopeDepth)}.`.
+const reanchorRootClamp = (cond: Condition, scopeDepth: number): Condition => {
+  const reanchor = (ref: string, d: number, isField: boolean): string => {
+    const parsed = parseScopeRef(ref);
+    if (!parsed) {
+      if (isField) return d === 0 && scopeDepth > 1 ? `${'$'.repeat(scopeDepth)}.${ref}` : ref;
+      return `${'$'.repeat(d + scopeDepth)}.${ref}`;
+    }
+    return parsed.depth === d + 1 ? `${'$'.repeat(d + scopeDepth)}.${parsed.path}` : ref;
+  };
+  return mapCondition<number>(
+    cond,
+    {
+      rewrite: (node, d) => {
+        if (isLogicalNode(node)) return node;
+        const withSources = mapLeafSources(node, (source) =>
+          hasPath(source) ? { ...source, path: reanchor(source.path, d, false) } : source,
+        );
+        if (typeof withSources.field !== 'string' || withSources.field === '') return withSources;
+        const field = reanchor(withSources.field, d, true);
+        return field === withSources.field ? withSources : { ...withSources, field };
+      },
+      below: (_node, d) => d + 1,
+    },
+    0,
+  );
 };
 
 // Injects each clamp at its anchor. A relation node (array or aggregate) whose field ends on a
@@ -208,34 +249,38 @@ const anchorOf = (
 // on a value-side ref (`path`, an offset, an amount) — is re-rooted under the hop and AND-ed with
 // the node.
 /** A rule's clamps injected at their anchors, the rule read from `root` under `policy`. */
-export const narrowAt = (rule: Condition, policy: Policy, root: Visit): Condition =>
+export const narrowAt = (
+  rule: Condition,
+  policy: Policy,
+  root: MapVisit,
+  outerScopes: readonly Scope[] = [],
+): Condition =>
   mapCondition<readonly Scope[]>(
     rule,
     {
       below: (node, scopes) => {
-        const anchor = anchorOf(node, policy, scopes);
+        const anchor = anchorOf(node, scopes);
         if (!anchor) return false;
         if (anchor.below) return [...scopes, anchor.below];
         return isRelationNode(node) ? [...scopes, null] : false;
       },
       after: (node, scopes) => {
-        const anchor = anchorOf(node, policy, scopes);
+        const anchor = anchorOf(node, scopes);
         if (!anchor) return node as Condition;
-        const valueWheres = collectHopWheres(
-          policy,
-          valueRefs(node).flatMap((ref) => refHops(ref, policy, scopes)),
-        );
+        const valueWheres = valueRefs(node).flatMap((ref) => refHopWheres(ref, scopes));
         const below = anchor.below;
         if (!below || !isRelationNode(node))
           return wrapWithWheres(
-            underHopClamps(node as Condition, hopClamps(policy, anchor.hops)),
+            underHopClamps(node as Condition, hopClamps(anchor.policy, anchor.hops)),
             valueWheres,
           );
         const clamps = [
-          ...resolveVisit(policy, below.mapName, below.modelName, below.relPath).whereClauses,
+          ...resolveVisit(below.policy, below.mapName, below.modelName, below.relPath).whereClauses,
           ...collectHopWheres(
-            policy,
-            elementRefs(node).flatMap((ref) => relationHops(policy.lens.maps, below, ref).hops),
+            below.policy,
+            elementRefs(node).flatMap(
+              (ref) => relationHops(below.policy.lens.maps, below, ref).hops,
+            ),
           ),
         ];
         const filterFirst =
@@ -250,28 +295,39 @@ export const narrowAt = (rule: Condition, policy: Policy, root: Visit): Conditio
           ]);
         else if (clamps.length) out.condition = allOf([...clamps, node.condition as Condition]);
         return wrapWithWheres(
-          underHopClamps(out as Condition, hopClamps(policy, anchor.hops.slice(0, -1))),
+          underHopClamps(out as Condition, hopClamps(anchor.policy, anchor.hops.slice(0, -1))),
           valueWheres,
         );
       },
     },
-    [root],
+    [...outerScopes, { ...root, policy }],
   );
 
-/** A rule with the lens's clamps (`where`s) injected at their anchors: the root's around it, each
- *  relation's where the rule descends into it — under an `all`, into its window `filter`. */
-export const narrowRule = (rule: Condition, lensOrNarrowing: Lens | LensNarrowing): Condition => {
+/** A rule with the lens's clamps (`where`s) injected at their anchors: each outer lens's and the
+ *  inner lens's root clamps around it (re-anchored when `outerLenses` is given), each relation's
+ *  where the rule descends into it — under an `all`, into its window `filter`. */
+export const narrowRule = (
+  rule: Condition,
+  lensOrNarrowing: Lens | LensNarrowing,
+  options?: LensRuleOptions,
+): Condition => {
   const policy = resolvePolicy(lensOrNarrowing);
-  const rootEffect = resolveVisit(policy, policy.lens.mapName, policy.lens.model, []);
+  const root = lensRootScope(policy);
+  const rootEffect = resolveVisit(policy, root.mapName, root.modelName, []);
+  const outerScopes = outerLensScopes(options?.outerLenses);
 
   // First rewrite the rule, injecting where clauses at their anchors.
-  const rewritten = narrowAt(rule, policy, {
-    mapName: policy.lens.mapName,
-    modelName: policy.lens.model,
-    relPath: [],
-  });
+  const rewritten = narrowAt(rule, policy, root, outerScopes);
 
   // Then wrap with root-anchored where clauses (root.where +
-  // mapDefaults[lens.mapName].models[lens.model].where).
-  return wrapWithWheres(rewritten, rootEffect.whereClauses);
+  // mapDefaults[lens.mapName].models[lens.model].where) for every outer lens and the inner lens.
+  if (outerScopes.length === 0) return wrapWithWheres(rewritten, rootEffect.whereClauses);
+  const outerRootWheres = outerScopes.flatMap((outer, index) => {
+    const scopeDepth = outerScopes.length - index + 1;
+    return resolveVisit(outer.policy, outer.mapName, outer.modelName, []).whereClauses.map(
+      (where) => reanchorRootClamp(where, scopeDepth),
+    );
+  });
+  const innerRootWheres = rootEffect.whereClauses.map((where) => reanchorRootClamp(where, 1));
+  return wrapWithWheres(rewritten, [...outerRootWheres, ...innerRootWheres]);
 };

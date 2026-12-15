@@ -138,7 +138,7 @@ export const describeRuleSources = (
     (node, scopes) => {
       if (isLogicalNode(node)) return;
       if (typeof node.field !== 'string' || node.field === '') return;
-      const step = stepIntoField(policy, scopes, node.field);
+      const step = stepIntoField(scopes, node.field);
       if ('issue' in step) return false;
       if (!isRelationNode(node) && step.walked) record(step.walked, node);
       return [...scopes, step.next];

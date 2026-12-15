@@ -2,21 +2,29 @@ import { isRelationEntry } from '../fieldMap/entry.ts';
 import { COERCIBLE_KINDS, type FieldKind } from '../operatorCatalog.ts';
 import { conditionShape, isRelationNode, mapCondition } from '../traverse';
 import type { Condition } from '../types.ts';
-import { lensRootScope, resolvePolicy, stepIntoField, type VisitScope } from './policy.ts';
-import type { Lens, LensNarrowing } from './types.ts';
+import {
+  lensRootScope,
+  outerLensScopes,
+  resolvePolicy,
+  stepIntoField,
+  type VisitScope,
+} from './policy.ts';
+import type { Lens, LensNarrowing, LensRuleOptions } from './types.ts';
 
 /** Stamp `coerceType` onto every field rule from the lens's field map: the rule carries its
  *  coercion; `check()` never infers types from values. A relation node's condition / filter stamp
  *  against the relation's model; below a Json boundary the kind is undeclared, so nothing is
  *  stamped. A date rule, an aggregate comparison (numeric by contract) and a rule that already
- *  names its coercion are left as they are. */
+ *  names its coercion are left as they are. Pass `outerLenses` (outermost first) when evaluating
+ *  with `check()`'s `outerScopes`. */
 export const coerceRule = (
   condition: Condition,
   lensOrNarrowing: Lens | LensNarrowing,
+  options?: LensRuleOptions,
 ): Condition => {
   const policy = resolvePolicy(lensOrNarrowing);
   const step = (field: unknown, scopes: readonly VisitScope[]) =>
-    typeof field === 'string' && field !== '' ? stepIntoField(policy, scopes, field) : null;
+    typeof field === 'string' && field !== '' ? stepIntoField(scopes, field) : null;
   return mapCondition<readonly VisitScope[]>(
     condition,
     {
@@ -38,6 +46,6 @@ export const coerceRule = (
           : false;
       },
     },
-    [lensRootScope(policy)],
+    [...outerLensScopes(options?.outerLenses), lensRootScope(policy)],
   );
 };

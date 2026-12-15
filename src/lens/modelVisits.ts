@@ -84,7 +84,7 @@ export const collectModelVisits = (policy: Policy, condition: Condition): ModelV
 
       let next: VisitScope = scopes[scopes.length - 1];
       if (typeof node.field === 'string' && node.field !== '') {
-        const step = stepIntoField(policy, scopes, node.field);
+        const step = stepIntoField(scopes, node.field);
         if ('issue' in step) return false;
         if (step.walked) {
           if (

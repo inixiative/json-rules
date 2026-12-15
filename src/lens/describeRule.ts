@@ -33,7 +33,7 @@ const visit = (rule: Condition, acc: Acc): void =>
       acc.sources.add(scopes[scopes.length - 1].mapName);
       if (isLogicalNode(node)) return;
       if (typeof node.field !== 'string' || node.field === '') return;
-      const step = stepIntoField(acc.policy, scopes, node.field);
+      const step = stepIntoField(scopes, node.field);
       if ('issue' in step) return false;
       if (step.walked) {
         acc.sources.add(step.walked.mapName);

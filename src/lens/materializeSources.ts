@@ -1,4 +1,4 @@
-import { type CheckOptions, check } from '../check.ts';
+import { type ClampCheckOptions, check, withoutOuterScopes } from '../check.ts';
 import { UsageError } from '../errors';
 import type { SourceOption } from '../fieldMap/types';
 import { type MapVisit, walkMaps } from '../fieldMap/walk';
@@ -99,7 +99,7 @@ const rowsAtPath = (
   policy: Policy,
   rows: readonly Row[],
   path: string,
-  options: CheckOptions | undefined,
+  options: ClampCheckOptions | undefined,
 ): { rows: Row[]; visit: MapVisit } => {
   const relPath = path.split('.').slice(1);
   const levels = visitsOnPath(policy, path);
@@ -150,8 +150,9 @@ const rowsAtPath = (
 export const materializeSources = (
   lensOrNarrowing: Lens | LensNarrowing,
   rows: readonly Row[],
-  options?: CheckOptions,
+  options?: ClampCheckOptions,
 ): SourceValues[] => {
+  const clampOptions = withoutOuterScopes(options);
   const policy = resolvePolicy(lensOrNarrowing);
   return sourcePlansWith(policy).map(({ path, visit, field, from, label, groupBy, rowWhere }) => {
     // A model source offers rows the fetched collection needn't hold (a tag nobody has yet).
@@ -166,10 +167,10 @@ export const materializeSources = (
       ...(groupBy ?? []),
     ];
     const byKey = new Map<string, SourceOption>();
-    const reached = rowsAtPath(policy, rows, path, options);
+    const reached = rowsAtPath(policy, rows, path, clampOptions);
     for (const row of reached.rows) {
       requireReads(policy, reached.visit, row, path, reads);
-      if (check(rowWhere, row, options) !== true) continue;
+      if (check(rowWhere, row, clampOptions) !== true) continue;
       // A dotted label reads through the same nested rows a groupBy axis does; an
       // unreachable axis (null hop) leaves the option ungrouped, never partial.
       accumulateRow(

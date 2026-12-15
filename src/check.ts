@@ -36,14 +36,32 @@ import type {
 import { coerceAggregateValue } from './value/coerceAggregateValue';
 import { applyWindow, picksOne } from './window';
 
-/** `bindings`: the caller's values, read by `{ bind }`. The rest is the clock and zone. */
+/** `bindings`: the caller's values, read by `{ bind }`. `outerScopes`: enclosing scopes, outermost
+ *  first, so `$$.` reads `outerScopes.at(-1)` and bare value `{ path }` reads `outerScopes[0]`. */
 export type CheckOptions = {
   bindings?: Record<string, RuleValue>;
   absent?: Absent;
+  outerScopes?: readonly unknown[];
 } & DateConfig;
 
 /** check()'s options plus the scopes it is at, innermost last. Internal. */
 export type EvalOptions = CheckOptions & { scopes: Scopes };
+
+/** Options for lens clamp checks that evaluate against one row with no outer scope stack. */
+export type ClampCheckOptions = Omit<CheckOptions, 'outerScopes'>;
+
+/** Build `EvalOptions` for `data` with any caller-supplied `outerScopes` outermost first. Internal. */
+export const evalOptionsWith = (data: unknown, options?: CheckOptions): EvalOptions => ({
+  ...options,
+  scopes: options?.outerScopes?.length ? [...options.outerScopes, data] : [data],
+});
+
+/** Strip `outerScopes` before passing shared options into single-row lens clamp checks. Internal. */
+export const withoutOuterScopes = (options?: CheckOptions): ClampCheckOptions => {
+  if (!options || !('outerScopes' in options)) return options ?? {};
+  const { outerScopes: _, ...rest } = options;
+  return rest;
+};
 
 // Over a root array, every leaf is a fieldless array rule, composed with all / any only.
 const validateRootArrayShape = (rule: Condition): void =>
@@ -65,7 +83,7 @@ export const check = <TData extends CheckData>(
   options?: CheckOptions,
 ): boolean | string => {
   if (Array.isArray(data)) validateRootArrayShape(conditions);
-  return evaluate(conditions, data, { ...options, scopes: [data] });
+  return evaluate(conditions, data, evalOptionsWith(data, options));
 };
 
 const evaluate = <TData extends CheckData>(

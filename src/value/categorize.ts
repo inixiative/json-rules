@@ -1,5 +1,4 @@
-import type { CheckOptions } from '../check';
-import { holdsIn } from '../check';
+import { type CheckOptions, evalOptionsWith, holdsIn } from '../check';
 import type { Categorization, Row, ValueExpression } from '../types';
 import { evaluateValue } from './evaluateValue';
 
@@ -17,7 +16,7 @@ export const categorize = (
   row: Row,
   options: CheckOptions = {},
 ): unknown => {
-  const opts = { ...options, scopes: [row] };
+  const opts = evalOptionsWith(row, options);
   const evaluateCase = (expression: ValueExpression) => evaluateValue(expression, row, options);
   const fallback = categorization.default;
 

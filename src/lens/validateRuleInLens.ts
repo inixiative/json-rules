@@ -25,17 +25,18 @@ import {
   type LensWalk,
   lensPathEnd,
   lensRootScope,
+  outerLensScopes,
   resolvePolicy,
   stepIntoField,
   unresolvedIssue,
   type VisitScope,
 } from './policy.ts';
-import type { Lens, LensNarrowing } from './types.ts';
+import type { Lens, LensNarrowing, LensRuleOptions } from './types.ts';
 
 const visit = (
   rule: Condition,
-  policy: Policy,
-  root: VisitScope,
+  initialScopes: readonly VisitScope[],
+  bareRootScope: VisitScope,
   issues: ValidationIssue[],
 ): void =>
   visitCondition<readonly VisitScope[]>(
@@ -69,7 +70,7 @@ const visit = (
       let fieldOk = true;
       let walked: LensWalk | null = null;
       if ('field' in cond && typeof cond.field === 'string' && cond.field !== '') {
-        const step = stepIntoField(policy, scopes, cond.field);
+        const step = stepIntoField(scopes, cond.field);
         if ('issue' in step) {
           issues.push({ path: cond.field, ...step.issue });
           fieldOk = false;
@@ -90,7 +91,8 @@ const visit = (
         typeof aggregate.field === 'string'
           ? aggregate.field
           : null;
-      const compared = pickedColumn === null ? walked : lensPathEnd(policy, next, pickedColumn);
+      const compared =
+        pickedColumn === null ? walked : lensPathEnd(next.policy, next, pickedColumn);
       const terminalFieldName = compared?.terminalFieldName ?? null;
       const terminalIsEnum = compared?.entry.kind === 'enum';
       const terminalEnumType = compared?.entry.type ?? null;
@@ -108,16 +110,14 @@ const visit = (
       // into the JSON value, so there is nothing to resolve — a root ref is still gated. An amount
       // reads a number, and a calendar unit's amount a whole number.
       for (const { ref, role } of valueRefRoles(cond as Record<string, unknown>)) {
-        const target = parseScopeRef(ref)
-          ? scopeFor(ref)
-          : { scope: lensRootScope(policy), field: ref };
+        const target = parseScopeRef(ref) ? scopeFor(ref) : { scope: bareRootScope, field: ref };
         if (!target || target.scope.open) continue;
-        const walked = lensPathEnd(policy, target.scope, target.field);
+        const walked = lensPathEnd(target.scope.policy, target.scope, target.field);
         if (!walked) {
           issues.push({
             path: ref,
             ...unresolvedIssue(
-              policy,
+              target.scope.policy,
               target.scope,
               target.field,
               role === 'value'
@@ -204,7 +204,7 @@ const visit = (
         const isRelationList = terminalEntry !== null && isRelationEntry(terminalEntry);
         const itemWalked =
           isRelationList && !next.open && typeof aggregate.field === 'string'
-            ? lensPathEnd(policy, next, aggregate.field)
+            ? lensPathEnd(next.policy, next, aggregate.field)
             : null;
         if (itemWalked && !isRelationEntry(itemWalked.entry) && itemWalked.entry.isList) {
           issues.push({
@@ -243,11 +243,11 @@ const visit = (
       // The fields a relation node orders or aggregates by read its elements.
       if (!next.open)
         for (const ref of elementRefs(cond as Record<string, unknown>)) {
-          if (ref !== '' && !lensPathEnd(policy, next, ref))
+          if (ref !== '' && !lensPathEnd(next.policy, next, ref))
             issues.push({
               path: ref,
               ...unresolvedIssue(
-                policy,
+                next.policy,
                 next,
                 ref,
                 'an orderBy or aggregate field does not resolve through the narrowed lens',
@@ -279,7 +279,7 @@ const visit = (
 
       return [...scopes, next];
     },
-    [root],
+    initialScopes,
   );
 
 /**
@@ -295,24 +295,40 @@ export const checkConditionAtVisit = (
   mapName: string,
   modelName: string,
   relPath: readonly string[],
+  outerScopes: readonly VisitScope[] = [],
 ): ValidationIssue[] => {
   const issues: ValidationIssue[] = [];
-  visit(cond, policy, { mapName, modelName, relPath, open: false }, issues);
+  visit(
+    cond,
+    [...outerScopes, { mapName, modelName, relPath, open: false, policy }],
+    outerScopes[0] ?? lensRootScope(policy),
+    issues,
+  );
   return issues;
 };
 
 /** Gate a rule against a lens: every field and value-side ref resolves through it, and every
- *  operator, value and amount fits the field it reaches. */
+ *  operator, value and amount fits the field it reaches. Pass `outerLenses` (outermost first) when
+ *  evaluating with `check()`'s `outerScopes`. */
 export const validateRuleInLens = (
   rule: Condition,
   lensOrNarrowing: Lens | LensNarrowing,
+  options?: LensRuleOptions,
 ): ValidationResult => {
   const policy = resolvePolicy(lensOrNarrowing);
+  const outerScopes = outerLensScopes(options?.outerLenses);
   try {
-    const issues = checkConditionAtVisit(rule, policy, policy.lens.mapName, policy.lens.model, []);
+    const issues = checkConditionAtVisit(
+      rule,
+      policy,
+      policy.lens.mapName,
+      policy.lens.model,
+      [],
+      outerScopes,
+    );
     // What the gate admits, narrowRule must be able to narrow: a clamp it can't re-root under a
     // hop the rule crosses is refused here, with its message.
-    if (issues.length === 0) narrowRule(rule, lensOrNarrowing);
+    if (issues.length === 0) narrowRule(rule, lensOrNarrowing, options);
     return validationResult(issues);
   } catch (error) {
     // A clamp the lens refuses to apply on this rule's visits is the rule's refusal too.

@@ -1,3 +1,11 @@
+## 4.11.0
+
+- **`outerScopes` / `outerLenses` support:**
+  - `check(rule, data, { outerScopes })`, `evaluateValue(expr, row, { outerScopes })`, and `categorize(cat, row, { outerScopes })` accept enclosing scopes (outermost first) so rules and value expressions evaluate `$$.` / `$$$.` against caller-supplied enclosing rows without wrapping in a synthetic array rule. Single-row lens clamp helpers (`projectRows`, `readLensValue`, `materializeSources`, `materializeSourceQuery`) omit and strip `outerScopes` so shared options never shift a clamp's root anchor. (Value-expression validators and lens helpers — `validateValue`, `validateCategorization`, `describeValue`, `describeCategorization`, `coerceValue` — do not take `outerScopeCount` / `outerLenses` yet.)
+  - `validateRule(rule, { outerScopeCount })` accepts the enclosing scope count (`0` by default; integer in `0..64`, throwing `UsageError` otherwise) so `$$.` depth checks match `check()`.
+  - `validateRuleInLens(rule, lens, { outerLenses })`, `narrowRule(rule, lens, { outerLenses })`, and `coerceRule(rule, lens, { outerLenses })` validate, clamp, and stamp `coerceType` for enclosing scope refs against their respective lenses (exporting `type LensRuleOptions`). When `outerLenses` is non-empty, `narrowRule` enforces both outer and inner root clamps and re-anchors bare value `{ path }` refs inside root clamps so they keep reading their own lens's root row.
+- **Bugfix (scope-separated positivity):** `validateRule({ positive: true, rowKey })` now keys `exists` and `rowKey` checks by `(depth, path)` instead of stripping scope prefixes, so an `exists` in one scope (`x` / `$.x`) cannot satisfy a match or null check in another (`$$.x`), and `nullCheckWithoutRowKey` names the exact scoped row key (`$$.team.id`).
+
 ## 4.10.0 — compose and traverse condition trees (`andCondition`, `orCondition`, `conditionShape`, `mapCondition`, `mapLeafSources`, `hasNoOperand`)
 
 - **`andCondition(conditions)` / `orCondition(conditions)`**: compose `Condition` arrays while folding `true` / `false` (and plain empty `all` / `any` groups), flattening plain nested groups of the same kind (preserving groups that carry `error`), and dropping structurally duplicate arms in first-seen order — the condition-level twin of `andWhere` / `orWhere`.

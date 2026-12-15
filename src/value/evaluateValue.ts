@@ -1,6 +1,5 @@
 import { resolveExpr } from '../amount';
-import type { CheckOptions, EvalOptions } from '../check';
-import { holdsIn } from '../check';
+import { type CheckOptions, type EvalOptions, evalOptionsWith, holdsIn } from '../check';
 import { clockFloorError } from '../clock';
 import { coerceDateLiteral, coercionZone, resolveDateConfig } from '../date';
 import { isDateExpr, type ResolvedDateConfig, resolveDateExprInstant } from '../dateExpr';
@@ -139,4 +138,4 @@ export const evaluateValue = (
   expression: ValueExpression,
   data: Row,
   options: CheckOptions = {},
-): unknown => evaluateAt(expression, { ...options, scopes: [data] }, '$');
+): unknown => evaluateAt(expression, evalOptionsWith(data, options), '$');

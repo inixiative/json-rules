@@ -8,7 +8,7 @@ modules allowed to implement it, and every exported function must appear in this
 
 | Verb | Name | What it does |
 | --- | --- | --- |
-| evaluate | `check` | Evaluate a rule against data. |
+| evaluate | `check` | Evaluate a rule against data (optionally inside `outerScopes`, outermost first). |
 | evaluate | `evaluateValue` | Compute a value expression from a row, in memory, with check()'s options: a literal (a `{ value, coerceType }` one read as that kind), a date expression (`{ ahead }`, `{ ago }`, `{ this/last/next }` — its start instant — or `{ start/end }`), a path, a binding — each source optionally shifted by `offset` (a rolling date shift or a number) — an aggregate (`count` / `sum` / `avg` / `min` / `max` / `distinct` / `pick` through its window), the branch an `if` picks, a list (experimental). |
 | format | `formatDate` | Format a date (Date, ISO string, naive date string anchored in `timeZone`, or epoch ms) in an IANA time zone with a date-fns format string; defaults to UTC and ISO 8601 (`"yyyy-MM-dd'T'HH:mm:ssXXX"`). |
 | categorize | `categorize` | Put a row in a category: the value of the first case whose rule holds (or, with `match: 'all'`, of every one), else the default. |
@@ -22,7 +22,7 @@ modules allowed to implement it, and every exported function must appear in this
 | classify | `isMatchAll`, `isMatchNothing` | Whether a compiled WHERE is the constant that holds on every row, or on none — the same test `andWhere` / `orWhere` fold by, so a consumer asks the library instead of comparing shapes (a lens source a `false` turned off compiles to match-nothing). |
 | classify | `hasNoOperand` | Whether a field rule's operand or offset reads nothing (null/undefined on an ordered, string, pattern, set, or range operator), so no row matches on any rail. |
 | classify | `conditionShape` | Which condition node shape a value is (`all`, `any`, `if`, `field`, `date`, `array`, `aggregate`), or null when it is not a plain object or names more than one. |
-| validate | `validateRule`, `validateRuleInLens`, `validateNarrowing`, `validateFieldMaps` | Return `{ ok, errors: { path, message, code }[] }`. |
+| validate | `validateRule`, `validateRuleInLens`, `validateNarrowing`, `validateFieldMaps` | Return `{ ok, errors: { path, message, code }[] }` (`validateRule` takes `{ outerScopeCount }`, `validateRuleInLens` takes `{ outerLenses }`). |
 | validate | `validateValue` | A value expression's shape: return `{ ok, errors }` like the rule validators. |
 | validate | `validateDateFormat` | Check whether a date-fns format string is accepted by `formatDate`; return `{ ok, errors }`. |
 | validate | `validateCategorization` | A categorization's shape: its cases' rules and values, `match`, `default`; `{ ok, errors }`. |
@@ -30,11 +30,11 @@ modules allowed to implement it, and every exported function must appear in this
 | bind | `bindRule`, `bindLens` | Substitute supplied bindings into a rule, or a lens's narrowing conditions. |
 | bind | `listBindings`, `listLensBindings` | The bind names a rule or lens reads, sorted (`{ required }` drops `bindOptional`). |
 | list fields | `listFields` | The paths a rule reads from the row it is checked on, sorted: leaf fields and value-side `{ path }`s; a relation node's inner rule is relative to its rows and not listed. |
-| narrow | `narrowRule` | Inject a lens's clamps into a rule at their anchors. |
+| narrow | `narrowRule` | Inject a lens's clamps into a rule at their anchors (and enclosing lenses' clamps when `{ outerLenses }` is given). |
 | re-root | `prefixConditionFields` | Move a condition onto a related record (a parent's where read from the child); refuse shapes it cannot move. |
 | re-root | `conditionForRootRowsWithRelatedRows` | Build a related-rows join-key condition and re-root it onto the lens root, selecting root rows whose relation path reaches any of the given rows (single/composite FKs, multi-hop to-one and to-many, or a terminal joined bridge); null when no row carries non-null join keys. |
 | clamp | `clampLens` | AND clamps into a lens's first narrowing over the base, where they read the whole schema; later layers kept. |
-| coerce | `coerceRule` | Stamp each field rule with its field's `coerceType` from the lens. |
+| coerce | `coerceRule` | Stamp each field rule with its field's `coerceType` from the lens (and enclosing `{ outerLenses }`). |
 | coerce | `coerceValue` | Stamp each `distinct` / `min` / `max` over a DateTime column with `coerceType: 'DateTime'` from the lens, so ISO date strings read as dates. |
 | project | `projectLens` | What a lens exposes: by path along the relations turned on (`by: 'path'`), or flattened into a Lens (`by: 'model'`). |
 | project | `projectRows` | Rows cut to what a lens shows: hidden columns, relations that are off or omitted, and hidden rows removed. |
@@ -89,7 +89,7 @@ tells them apart):
   source a compile can't hold, a link a source's path can't carry. It carries a `code`;
   `validateNarrowing` reports the same refusal as an issue before anything runs.
 - `UsageError` — the caller's input missing or malformed: no `now` for a relative date, an invalid
-  `now`, date value, date format or time zone, a bind that was never bound.
+  `now`, date value, date format, time zone, or `outerScopeCount`, a bind that was never bound.
 
 Any other Error is a rule-shape problem the validators report (`validateRule`).
 

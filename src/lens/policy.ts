@@ -1047,15 +1047,20 @@ export const unresolvedIssue = (
   };
 };
 
-/** Where a rule visit stands: a model reached through the lens, or open inside a Json value. */
-export type VisitScope = MapVisit & { open: boolean };
+/** Where a rule visit stands: a model reached through its lens policy, or open inside a Json value. */
+export type VisitScope = MapVisit & { open: boolean; policy: Policy };
 
 export const lensRootScope = (policy: Policy): VisitScope => ({
   mapName: policy.lens.mapName,
   modelName: policy.lens.model,
   relPath: [],
   open: false,
+  policy,
 });
+
+/** Root scopes for `outerLenses` (outermost first), each carrying its resolved policy. */
+export const outerLensScopes = (outerLenses?: readonly (Lens | LensNarrowing)[]): VisitScope[] =>
+  (outerLenses ?? []).map((outer) => lensRootScope(resolvePolicy(outer)));
 
 export type LensWalk = NonNullable<ReturnType<typeof lensPathEnd>>;
 
@@ -1065,7 +1070,6 @@ export type LensWalk = NonNullable<ReturnType<typeof lensPathEnd>>;
  * field counts scopes up the stack as check() does.
  */
 export const stepIntoField = (
-  policy: Policy,
   scopes: readonly VisitScope[],
   field: string,
 ):
@@ -1080,11 +1084,11 @@ export const stepIntoField = (
   if ('outOfBounds' in target)
     return { issue: { code: 'scope_out_of_bounds', message: target.outOfBounds } };
   if (target.scope.open) return { from: target.scope, next: target.scope, walked: null };
-  const walked = lensPathEnd(policy, target.scope, target.path);
+  const walked = lensPathEnd(target.scope.policy, target.scope, target.path);
   if (!walked)
     return {
       issue: unresolvedIssue(
-        policy,
+        target.scope.policy,
         target.scope,
         target.path,
         'path does not resolve through the narrowed lens',
@@ -1092,8 +1096,13 @@ export const stepIntoField = (
     };
   const open = isJsonEntry(walked.entry);
   const relation = relationTargetOf(walked.entry, walked.mapName);
-  const next = relation
-    ? { ...relation, relPath: [...walked.relPath, walked.terminalFieldName], open }
+  const next: VisitScope = relation
+    ? {
+        ...relation,
+        relPath: [...walked.relPath, walked.terminalFieldName],
+        open,
+        policy: target.scope.policy,
+      }
     : { ...target.scope, open };
   return { from: target.scope, next, walked };
 };

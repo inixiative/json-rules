@@ -1,5 +1,5 @@
 import { own } from '@inixiative/field-map';
-import { type CheckOptions, check } from '../check';
+import { type ClampCheckOptions, check, withoutOuterScopes } from '../check';
 import { isRelationEntry } from '../fieldMap/entry';
 import { toManyHop } from '../fieldMap/walk';
 import { readOwnPath } from '../scope';
@@ -23,8 +23,9 @@ export const readLensValue = (
   lensOrNarrowing: Lens | LensNarrowing,
   row: Row,
   path: string,
-  options: CheckOptions = {},
+  options: ClampCheckOptions = {},
 ): LensValue => {
+  const clampOptions = withoutOuterScopes(options);
   const policy = resolvePolicy(lensOrNarrowing);
   const { resolution } = resolvePolicyPath(policy, lensRootScope(policy), path);
   if (resolution.outcome !== 'resolved') return { ok: false, reason: resolution.outcome };
@@ -36,7 +37,7 @@ export const readLensValue = (
     at !== null &&
     typeof at === 'object' &&
     resolveVisit(policy, visit.mapName, visit.model, visit.relPath).whereClauses.every(
-      (where) => check(where, at as Row, options) === true,
+      (where) => check(where, at as Row, clampOptions) === true,
     );
 
   let at: unknown = admits(hops[0], row) ? row : null;

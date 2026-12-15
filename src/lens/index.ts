@@ -51,6 +51,7 @@ export type {
   EnumNarrowing,
   Lens,
   LensNarrowing,
+  LensRuleOptions,
   ModelDefaultNarrowing,
   ModelNarrowing,
   NarrowingDefaults,

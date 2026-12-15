@@ -1,4 +1,4 @@
-import { type CheckOptions, check } from '../check.ts';
+import { type ClampCheckOptions, check, withoutOuterScopes } from '../check.ts';
 import { UsageError } from '../errors';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { SourceOption } from '../fieldMap/types';
@@ -30,7 +30,7 @@ export type SourceOptionOrder = (typeof SourceOptionOrder)[keyof typeof SourceOp
  *  `lens`: the lens the query was compiled from, required for a query with a `recheck` — it says
  *  what each far side must hold. `order`: see `SourceOptionOrder`. The rest is the clock and
  *  bindings the re-check runs with. */
-export type MaterializeSourceQueryOptions = CheckOptions & {
+export type MaterializeSourceQueryOptions = ClampCheckOptions & {
   rowShape?: SourceRowShape;
   lens?: Lens | LensNarrowing;
   order?: SourceOptionOrder;
@@ -55,7 +55,8 @@ export const materializeSourceQuery = (
   rows: readonly Row[],
   opts: MaterializeSourceQueryOptions = {},
 ): SourceValues => {
-  const { rowShape = 'prisma', lens, order = SourceOptionOrder.value, ...checkOptions } = opts;
+  const { rowShape = 'prisma', lens, order = SourceOptionOrder.value, ...rawCheckOptions } = opts;
+  const checkOptions = withoutOuterScopes(rawCheckOptions);
   const flat = rowShape === 'sql';
   const { recheck } = query;
   let far = (_read: string): boolean => false;

@@ -910,11 +910,13 @@ What follows from that:
 `describeRule` follows the same boundary, so a Json sub-path is never reported
 as an error.
 
-### `narrowRule(rule, narrowing)` — compose with scope
+### `narrowRule(rule, narrowing, options?)` — compose with scope
 
 Once a rule has passed the gate, run it through `narrowRule` to get the
 **composed rule** with all where clauses injected at their proper anchors. Pass
 the result to `check()`, `toPrisma()`, or `toSql()`.
+
+When evaluating a rule against an item inside one or more enclosing rows (`check(rule, item, { outerScopes: [outer] })`), pass `{ outerLenses: [outerLens] }` (outermost first) to `validateRuleInLens`, `narrowRule`, and `coerceRule` (and `{ outerScopeCount: outerLenses.length }` to `validateRule`). `narrowRule` enforces both outer and inner root clamps and re-anchors bare value `{ path }` refs in root clamps so they keep reading their own lens's root row; pass outer rows that retain their clamp columns (`projectRows(..., { keepClampColumns: true })`), since a clamp that holds on a missing value (such as `notEquals` or `notExists`) will otherwise pass on a stripped outer row.
 
 ```ts
 import { check, narrowRule } from '@inixiative/json-rules';

@@ -23,6 +23,7 @@ import {
   invalidCondition,
   noCompiledForm,
   rangeExprRequired,
+  UsageError,
   unknownAggregateMode,
   unknownOperator,
   unknownValueAggregateMode,
@@ -64,7 +65,7 @@ import {
   WINDOW_OPERATORS,
 } from './operatorCatalog';
 import { patternProblem } from './pattern';
-import { parseScopeRef, pathSegments, scopeOutOfBounds } from './scope';
+import { parseScopeRef, pathSegments, type ScopeRef, scopeOutOfBounds } from './scope';
 import { aggregateFieldRequired, aggregateItemError } from './toPrisma/aggregate';
 import { columnCompare, columnCompareError } from './toPrisma/columnRef';
 import { groupPath } from './toPrisma/groupStep';
@@ -130,6 +131,20 @@ export type ValidateRuleOptions = {
   /** Under `positive`, the column every row carries (`id`): a null check is accepted with an
    *  `exists` on its own row's key beside it in an `all`. Without it every null check is refused. */
   rowKey?: string;
+  /** Number of enclosing scopes around the checked row (`1` when `$$.` is in bounds, matching
+   *  `check()`'s `outerScopes.length`). Defaults to `0`. */
+  outerScopeCount?: number;
+};
+
+const MAX_OUTER_SCOPES = 64;
+
+const parseOuterScopeCount = (count: number | undefined): number => {
+  if (count === undefined) return 0;
+  if (!Number.isInteger(count) || count < 0 || count > MAX_OUTER_SCOPES)
+    throw new UsageError(
+      `outerScopeCount must be an integer between 0 and ${MAX_OUTER_SCOPES}, got ${String(count)}`,
+    );
+  return count;
 };
 
 /** A rule's shape checked without data: every node well formed, and runnable on `target`
@@ -138,18 +153,19 @@ export const validateRule = (
   condition: unknown,
   options: ValidateRuleOptions = {},
 ): ValidationResult => {
-  const context = newContext(options);
-  validateCondition(condition, '$', context, 1);
+  const outer = parseOuterScopeCount(options.outerScopeCount);
+  const context = newContext(options, outer);
+  validateCondition(condition, '$', context, 1 + outer);
   if (options.positive) validatePositive(condition, context);
   return validationResult(context.errors);
 };
 
-const newContext = (options: ValidateRuleOptions = {}): ValidationContext => ({
+const newContext = (options: ValidateRuleOptions = {}, outer = 0): ValidationContext => ({
   target: options.target ?? 'check',
   errors: [],
   map: resolveFieldMap(options.map, options.mapName, 'toPrisma'),
-  scopeModels: [options.model],
-  stepScopes: [false],
+  scopeModels: [...Array<undefined>(outer).fill(undefined), options.model],
+  stepScopes: [...Array<boolean>(outer).fill(false), false],
   rowKey: options.rowKey,
 });
 
@@ -242,9 +258,15 @@ const namesMissingValue = (node: Record<string, unknown>): boolean => {
   return false;
 };
 
-// The value a ref reads, as `check()` reads it: `$.a`, `a` and `["a"]` name one value.
-const readKey = (ref: string): string =>
-  pathSegments(parseScopeRef(ref)?.path ?? ref).join('\u0000');
+const fieldScopeRef = (field: string): ScopeRef =>
+  parseScopeRef(field) ?? { depth: 1, path: field };
+
+// The value a ref reads, keyed by `(depth, path)` as `check()` reads it: `$.a`, `a` and `["a"]`
+// name one depth-1 value, while `$$.a` is a distinct depth-2 read.
+const readKey = (ref: string): string => {
+  const { depth, path } = fieldScopeRef(ref);
+  return `${depth}\u0000${pathSegments(path).join('\u0000')}`;
+};
 
 // The field a match compares with another read (a path or a bind): two missing values match, so
 // it needs exists. A comparison with a literal already fails on a missing value.
@@ -258,9 +280,18 @@ const matchedField = (node: Record<string, unknown>): string | null => {
   return matchesARead ? node.field : null;
 };
 
-// The key of the row a field is read on: `org.deletedAt` is read on `org`, whose key is `org.id`.
-const rowKeyBeside = (field: string, rowKey: string): string =>
-  [...pathSegments(parseScopeRef(field)?.path ?? field).slice(0, -1), rowKey].join('\u0000');
+// The key of the row a field is read on, in the same scope depth: `org.deletedAt` needs `org.id`
+// (depth 1), `$$.org.deletedAt` needs `$$.org.id` (depth 2).
+const rowKeyBeside = (field: string, rowKey: string): string => {
+  const { depth, path } = fieldScopeRef(field);
+  return `${depth}\u0000${[...pathSegments(path).slice(0, -1), rowKey].join('\u0000')}`;
+};
+
+const rowKeyFieldBeside = (field: string, rowKey: string): string => {
+  const { depth, path } = fieldScopeRef(field);
+  const prefix = depth > 1 ? `${'$'.repeat(depth)}.` : '';
+  return `${prefix}${[...pathSegments(path).slice(0, -1), rowKey].join('.')}`;
+};
 
 // The fields an `all` makes exist for everything under it: its `exists` conjuncts.
 const existsInAll = (children: Condition[]): string[] =>
@@ -314,7 +345,7 @@ const validateExistsWithMatches = (
       context,
       at,
       'nullCheckWithoutRowKey',
-      `\`${node.field}\` is checked for null, which also holds where its row is missing: put an exists on the row's \`${context.rowKey}\` beside it in an all`,
+      `\`${node.field}\` is checked for null, which also holds where its row is missing: put { field: '${rowKeyFieldBeside(node.field, context.rowKey)}', operator: 'exists' } beside it in an all`,
     );
 };
 

@@ -1,3 +1,4 @@
+import { separatedKey } from '@inixiative/field-map';
 import { isValid } from 'date-fns';
 import { isPlainObject as isPlainObjectLodash } from 'lodash-es';
 import { unitAmountProblem } from './amount';
@@ -249,7 +250,7 @@ const fieldScopeRef = (field: string): ScopeRef =>
 // name one depth-1 value, while `$$.a` is a distinct depth-2 read.
 const readKey = (ref: string): string => {
   const { depth, path } = fieldScopeRef(ref);
-  return `${depth}\u0000${pathSegments(path).join('\u0000')}`;
+  return separatedKey(String(depth), ...pathSegments(path));
 };
 
 // The field a match compares with another read (a path or a bind): two missing values match, so
@@ -268,7 +269,7 @@ const matchedField = (node: Record<string, unknown>): string | null => {
 // (depth 1), `$$.org.deletedAt` needs `$$.org.id` (depth 2).
 const rowKeyBeside = (field: string, rowKey: string): string => {
   const { depth, path } = fieldScopeRef(field);
-  return `${depth}\u0000${[...pathSegments(path).slice(0, -1), rowKey].join('\u0000')}`;
+  return separatedKey(String(depth), ...pathSegments(path).slice(0, -1), rowKey);
 };
 
 const formatPathSegments = (segments: readonly string[]): string =>

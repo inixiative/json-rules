@@ -1,4 +1,4 @@
-import { fieldOf, modelOf, own } from '@inixiative/field-map';
+import { fieldOf, KEY_SEPARATOR, modelOf, own, separatedKey } from '@inixiative/field-map';
 import { toManyHopError } from '../errors';
 import { declaredEnumValues, isJsonEntry, isRelationEntry } from '../fieldMap/entry';
 import { entryKind } from '../fieldMap/shape';
@@ -178,9 +178,6 @@ const idOf = (value: object): number => {
   }
   return id;
 };
-
-// Joins the parts of a memo key: no name holds it.
-const SEP = '\u0000';
 
 // What resolveVisit reads off a model on every visit: its relation fields, and the fields a set of
 // values gates (options, an enum, or `values`).
@@ -544,10 +541,10 @@ const defaultTree = (
 ): DefaultTree => {
   const node = follow(origin.root, spelled.relPath);
   const key = [
-    spelled.relPath.join(SEP),
-    Object.keys(node?.relations ?? {}).join(SEP),
-    (node?.omits ?? []).join(SEP),
-  ].join(`${SEP}${SEP}`);
+    separatedKey(...spelled.relPath),
+    separatedKey(...Object.keys(node?.relations ?? {})),
+    separatedKey(...(node?.omits ?? [])),
+  ].join(`${KEY_SEPARATOR}${KEY_SEPARATOR}`);
   const cached = byNode.get(key);
   if (cached) return cached;
   const tree: DefaultTree = new Map();
@@ -669,7 +666,7 @@ export const resolveVisit = (
   out.relationFields = fields.relations;
   const at = { mapName, modelName, relPath };
   const origin = policy.origin ?? policy.chain[0];
-  const placeKey = `${idOrNone(origin)}${SEP}${mapName}${SEP}${modelName}${SEP}${relPath.join(SEP)}`;
+  const placeKey = separatedKey(idOrNone(origin), mapName, modelName, ...relPath);
   let place = policy.memo?.places.get(placeKey);
   if (!place) {
     const trail = visitTrail(policy, at);
@@ -734,7 +731,10 @@ export const resolveVisit = (
         const check = (): void => {
           const key =
             typeof condition === 'object' && condition !== null
-              ? `${idOf(condition)}${SEP}${visitKey(clampParent, mapName, modelName, relPath)}`
+              ? separatedKey(
+                  String(idOf(condition)),
+                  visitKey(clampParent, mapName, modelName, relPath),
+                )
               : null;
           if (key !== null && clampParent.memo?.vetted.has(key)) return;
           const [issue] = laterClampIssues(condition, clampParent, at);
@@ -810,11 +810,15 @@ const visitKey = (
 ): string => {
   let layers = LAYERS_KEY.get(policy);
   if (layers === undefined) {
-    layers = `${idOrNone(policy.origin)}${SEP}${idOrNone(policy.skipClampsOf)}${SEP}${idOrNone(policy.skipHidingOf)}${SEP}`;
-    for (const layer of policy.chain) layers += `${idOf(layer)},`;
+    layers = separatedKey(
+      idOrNone(policy.origin),
+      idOrNone(policy.skipClampsOf),
+      idOrNone(policy.skipHidingOf),
+      policy.chain.map((layer) => String(idOf(layer))).join(','),
+    );
     LAYERS_KEY.set(policy, layers);
   }
-  return `${layers}${SEP}${mapName}${SEP}${modelName}${SEP}${relPath.join(SEP)}`;
+  return separatedKey(layers, mapName, modelName, ...relPath);
 };
 // A policy's layers part of its visit keys, per policy object (one is never edited once built).
 const LAYERS_KEY = new WeakMap<Policy, string>();

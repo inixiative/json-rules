@@ -1,3 +1,4 @@
+import { separatedKey } from '@inixiative/field-map';
 import { isExistenceTest } from '../field.ts';
 import { bridgeJoinKeys } from '../fieldMap/endpointKey.ts';
 import { isRelationEntry } from '../fieldMap/entry.ts';
@@ -48,7 +49,7 @@ export const collectModelVisits = (policy: Policy, condition: Condition): ModelV
   const found = new Map<string, ModelVisit>();
   const add = (mapName: string, model: string, relPath: readonly string[]): void => {
     const path = relPath.join('.');
-    found.set(`${path}\u0000${mapName}\u0000${model}`, { mapName, model, path });
+    found.set(separatedKey(path, mapName, model), { mapName, model, path });
   };
 
   const recordHops = (hops: readonly LensPathHop[]): void => {

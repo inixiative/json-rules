@@ -1,3 +1,4 @@
+import { separatedKey } from '@inixiative/field-map';
 import { UsageError } from '../errors';
 import { countsInAStep } from '../operatorCatalog';
 import { visitCondition } from '../traverse';
@@ -16,7 +17,7 @@ export const assertPrismaCompilable = (
   on: string,
   counting: boolean,
 ): void => {
-  const key = `${at.mapName}\u0000${at.modelName}`;
+  const key = separatedKey(at.mapName, at.modelName);
   for (const condition of conditions) {
     if (typeof condition === 'boolean') continue;
     const read = policy.memo?.compiles.get(condition) ?? new Map<string, string | null>();

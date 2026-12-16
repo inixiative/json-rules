@@ -38,7 +38,7 @@ export const composeLens = (
         `composeLens: '${at}' carries a parent; a layer composes only through \`parents\``,
       );
     const { id: _id, parents, ...part } = record;
-    if (parents.join('\u0000') !== ids.slice(0, depth).join('\u0000'))
+    if (parents.length !== depth || parents.some((parent, i) => parent !== ids[i]))
       throw new Error(
         `composeLens: '${at}' composes with [${parents.join(', ')}], not [${ids.slice(0, depth).join(', ')}] as '${id}' lists`,
       );

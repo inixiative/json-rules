@@ -216,14 +216,15 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
       all: [intCoercedA, intCoercedB],
     });
 
-    // Booleans under `any` must NOT merge into `in: [true, false]` (Prisma BoolFilter has no `in`).
-    const boolAny = {
-      any: [
-        { field: 'published', operator: Operator.equals, value: true },
-        { field: 'published', operator: Operator.equals, value: false },
-      ],
-    };
-    expect(simplifyCondition(boolAny)).toEqual(boolAny);
+    // Booleans under `any` merge into `in` (toPrisma lowers Boolean `in` to `OR` of `equals`).
+    expect(
+      simplifyCondition({
+        any: [
+          { field: 'published', operator: Operator.equals, value: true },
+          { field: 'published', operator: Operator.equals, value: false },
+        ],
+      }),
+    ).toEqual({ field: 'published', operator: Operator.in, value: [true, false] });
   });
 
   it('merges plain unwindowed same-field arrayOperator arms', () => {
@@ -344,7 +345,7 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
     });
   });
 
-  it('simplifies constant if/then/else and unwindowed constant array rules', () => {
+  it('simplifies constant if/then/else while keeping constant array rules check()-safe on primitives', () => {
     const a: Condition = { field: 'a', operator: Operator.equals, value: 1 };
     const b: Condition = { field: 'b', operator: Operator.equals, value: 2 };
     expect(simplifyCondition({ if: true, then: a, else: b })).toEqual(a);
@@ -352,20 +353,18 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
     expect(simplifyCondition({ if: false, then: a })).toBe(true);
     expect(simplifyCondition({ if: a, then: b, else: b })).toEqual(b);
     expect(simplifyCondition({ if: a, then: true, else: b })).toEqual({ any: [a, b] });
-    expect(
-      simplifyCondition({ field: 'items', arrayOperator: ArrayOperator.any, condition: false }),
-    ).toBe(false);
-    // `none(false)` and `all(true)` stay un-folded so `check()` parity holds on primitive arrays.
+    // Constant array rules stay un-folded so `check()` parity holds on primitive arrays.
+    const anyTrue = { field: 'items', arrayOperator: ArrayOperator.any, condition: true };
     const noneFalse = { field: 'items', arrayOperator: ArrayOperator.none, condition: false };
     const allTrue = { field: 'items', arrayOperator: ArrayOperator.all, condition: true };
+    expect(simplifyCondition(anyTrue)).toEqual(anyTrue);
     expect(simplifyCondition(noneFalse)).toEqual(noneFalse);
     expect(simplifyCondition(allTrue)).toEqual(allTrue);
-    expect(check(simplifyCondition(noneFalse), { items: [1, 2] }) === true).toBe(
-      check(noneFalse, { items: [1, 2] }) === true,
-    );
-    expect(check(simplifyCondition(allTrue), { items: [1, 2] }) === true).toBe(
-      check(allTrue, { items: [1, 2] }) === true,
-    );
+    for (const rule of [anyTrue, noneFalse, allTrue]) {
+      expect(check(simplifyCondition(rule), { items: [1, 2] }) === true).toBe(
+        check(rule, { items: [1, 2] }) === true,
+      );
+    }
   });
 
   it('preserves exact check() parity across rows with NULLs and missing relations', () => {
@@ -471,7 +470,6 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
 
   it('tightens Date, numeric/version, and aggregate balance intervals and catches contradictions', () => {
     const d1 = new Date('2026-01-01T00:00:00Z');
-    const d2 = new Date('2026-03-01T00:00:00Z');
     const d3 = new Date('2026-06-01T00:00:00Z');
 
     // Date closed bounds merge to between; reversed bounds collapse to false.
@@ -496,16 +494,6 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
         ],
       }),
     ).toBe(false);
-
-    // Date OR subsumption drops narrower arm.
-    expect(
-      simplifyCondition({
-        any: [
-          { field: 'createdAt', dateOperator: DateOperator.after, value: d2 },
-          { field: 'createdAt', dateOperator: DateOperator.after, value: d1 },
-        ],
-      }),
-    ).toEqual({ field: 'createdAt', dateOperator: DateOperator.after, value: d1 });
 
     // Numeric interval tightening (schemaless simplify keeps `discrete: false` so float runtime
     // values like 2.5 preserve check() parity even when `coerceType: 'Int'`).
@@ -596,53 +584,7 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
     ).toBe(false);
   });
 
-  it('merges unwindowed array count/presence bounds and prunes dead null arms beside present paths', () => {
-    const published = {
-      field: 'published',
-      operator: Operator.equals,
-      value: true,
-    };
-
-    // atLeast 2 AND atMost 2 → exactly 2.
-    expect(
-      simplifyCondition({
-        all: [
-          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 2, condition: published },
-          { field: 'posts', arrayOperator: ArrayOperator.atMost, count: 2, condition: published },
-        ],
-      }),
-    ).toEqual({
-      field: 'posts',
-      arrayOperator: ArrayOperator.exactly,
-      count: 2,
-      condition: published,
-    });
-
-    // atLeast 5 AND atMost 3 → false.
-    expect(
-      simplifyCondition({
-        all: [
-          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 5, condition: published },
-          { field: 'posts', arrayOperator: ArrayOperator.atMost, count: 3, condition: published },
-        ],
-      }),
-    ).toBe(false);
-
-    // any(C) AND atLeast 2(C) → atLeast 2(C).
-    expect(
-      simplifyCondition({
-        all: [
-          { field: 'posts', arrayOperator: ArrayOperator.any, condition: published },
-          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 2, condition: published },
-        ],
-      }),
-    ).toEqual({
-      field: 'posts',
-      arrayOperator: ArrayOperator.atLeast,
-      count: 2,
-      condition: published,
-    });
-
+  it('prunes dead null arms and respects path/bind/PeriodExpr/holdsForEmpty boundaries', () => {
     // Dead `equals: null` / `notExists` inside sibling `any` pruned when path is guaranteed present.
     const cutoff = new Date('2026-12-31T00:00:00Z');
     expect(
@@ -658,5 +600,60 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
         ],
       }),
     ).toEqual({ field: 'expiresAt', dateOperator: DateOperator.after, value: cutoff });
+
+    // Positive-count array rule guarantees path presence (`holdsForEmpty === false`), dropping `exists`.
+    const twoPosts = {
+      field: 'posts',
+      arrayOperator: ArrayOperator.atLeast,
+      count: 2,
+      condition: true,
+    };
+    expect(
+      simplifyCondition({
+        all: [twoPosts, { field: 'posts', operator: Operator.exists }],
+      }),
+    ).toEqual(twoPosts);
+
+    // `equals` with `path` or `bind` may match `null === null`, so it must NOT guarantee presence.
+    const nullPathEq: Condition = {
+      all: [
+        { field: 'expiresAt', operator: Operator.equals, path: 'otherDate' },
+        { field: 'expiresAt', operator: Operator.notExists },
+      ],
+    };
+    expect(simplifyCondition(nullPathEq)).toEqual(nullPathEq);
+    expect(check(simplifyCondition(nullPathEq), { expiresAt: null, otherDate: null })).toBe(true);
+
+    const bindEq: Condition = {
+      all: [
+        { field: 'name', operator: Operator.equals, bind: 'target' },
+        { field: 'name', operator: Operator.exists },
+      ],
+    };
+    expect(simplifyCondition(bindEq)).toEqual(bindEq);
+
+    // `notBefore` / `notAfter` on a bare `PeriodExpr` must NOT flip to `onOrAfter` / `onOrBefore`.
+    const periodNotBefore: Condition = {
+      all: [
+        { field: 'expiresAt', operator: Operator.exists },
+        { field: 'expiresAt', dateOperator: DateOperator.notBefore, value: { this: 'month' } },
+      ],
+    };
+    const simplifiedPeriod = simplifyCondition(periodNotBefore);
+    expect(simplifiedPeriod).toEqual(periodNotBefore);
+    const now = new Date();
+    expect(check(simplifiedPeriod, { expiresAt: now }, { now }) === true).toBe(
+      check(periodNotBefore, { expiresAt: now }, { now }) === true,
+    );
+
+    // Boolean OR `equals` merges cleanly into `in` (lowered by `toPrisma` to `OR` of `equals`).
+    expect(
+      simplifyCondition({
+        any: [
+          { field: 'published', operator: Operator.equals, value: true },
+          { field: 'published', operator: Operator.equals, value: false },
+        ],
+      }),
+    ).toEqual({ field: 'published', operator: Operator.in, value: [true, false] });
   });
 });

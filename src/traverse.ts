@@ -369,12 +369,10 @@ export const anyOf = (conditions: readonly Condition[]): Condition =>
 
 /** Deterministic structural key for deduplicating condition arms, or null for values that cannot
  *  be keyed without loss (symbols, custom objects other than Date/RegExp, hidden properties).
- *  An optional call-scoped `cache` memoizes object keys so nested walks stay O(N).
- *  An optional `tagObject` lets callers distinguish branded objects (e.g. emitted plan sentinels). */
+ *  An optional call-scoped `keyCache` memoizes object keys so nested walks stay O(N). */
 export const canonicalKey = (
   value: unknown,
-  cache?: WeakMap<object, string | null>,
-  tagObject?: (obj: object) => string | undefined,
+  keyCache?: WeakMap<object, string | null>,
 ): string | null => {
   if (value === null) return 'null';
   if (value === undefined) return 'undefined';
@@ -385,18 +383,17 @@ export const canonicalKey = (
   if (kind === 'bigint') return `bigint:${value.toString()}`;
   if (kind !== 'object') return null;
 
-  const obj = value as object;
-  if (cache) {
-    const cached = cache.get(obj);
+  const objectValue = value as object;
+  if (keyCache) {
+    const cached = keyCache.get(objectValue);
     if (cached !== undefined) return cached;
   }
 
   let result: string | null = null;
-  const tag = tagObject?.(obj);
-  if (tag !== undefined) {
-    result = tag;
-  } else if (value instanceof Date) {
-    result = Number.isNaN(value.getTime()) ? 'date:NaN' : `date:${value.toISOString()}`;
+  if (value instanceof Date) {
+    if (Reflect.ownKeys(value).length === 0) {
+      result = Number.isNaN(value.getTime()) ? 'date:NaN' : `date:${value.toISOString()}`;
+    }
   } else if (value instanceof RegExp) {
     const keys = Reflect.ownKeys(value);
     if (keys.length === 1 && keys[0] === 'lastIndex') {
@@ -406,12 +403,12 @@ export const canonicalKey = (
     const items: string[] = [];
     let ok = true;
     for (let i = 0; i < value.length; i++) {
-      const desc = Object.getOwnPropertyDescriptor(value, i);
-      if (!desc?.enumerable || !('value' in desc)) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, i);
+      if (!descriptor?.enumerable || !('value' in descriptor)) {
         ok = false;
         break;
       }
-      const itemKey = canonicalKey(desc.value, cache, tagObject);
+      const itemKey = canonicalKey(descriptor.value, keyCache);
       if (itemKey === null) {
         ok = false;
         break;
@@ -420,22 +417,22 @@ export const canonicalKey = (
     }
     if (ok && Reflect.ownKeys(value).length === value.length + 1) result = `[${items.join(',')}]`;
   } else {
-    const proto = Object.getPrototypeOf(value);
-    if (proto === Object.prototype || proto === null) {
-      const rec = value as Record<string, unknown>;
-      const keys = Object.keys(rec);
-      if (Reflect.ownKeys(rec).length === keys.length) {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype === Object.prototype || prototype === null) {
+      const record = value as Record<string, unknown>;
+      const keys = Object.keys(record);
+      if (Reflect.ownKeys(record).length === keys.length) {
         keys.sort();
         const entries: string[] = [];
         let ok = true;
         for (let i = 0; i < keys.length; i++) {
           const key = keys[i];
-          const desc = Object.getOwnPropertyDescriptor(rec, key);
-          if (!desc?.enumerable || !('value' in desc)) {
+          const descriptor = Object.getOwnPropertyDescriptor(record, key);
+          if (!descriptor?.enumerable || !('value' in descriptor)) {
             ok = false;
             break;
           }
-          const entryKey = canonicalKey(desc.value, cache, tagObject);
+          const entryKey = canonicalKey(descriptor.value, keyCache);
           if (entryKey === null) {
             ok = false;
             break;
@@ -446,7 +443,7 @@ export const canonicalKey = (
       }
     }
   }
-  if (cache) cache.set(obj, result);
+  keyCache?.set(objectValue, result);
   return result;
 };
 

@@ -10,6 +10,7 @@ import { readOwnPath } from './scope';
 import { allOf, conditionShape } from './traverse';
 import type { AggregateRule, ArrayRule, Condition, OrderBy, WindowFields } from './types';
 import type { ValidationIssue } from './validate';
+import { hasPath } from './valueSource';
 
 /** True when a rule carries any windowing selector (filter/orderBy/take/skip). */
 export const hasWindow = (rule: WindowFields): boolean =>
@@ -72,6 +73,8 @@ const conditionOpAndField = (condition: unknown): { op: string; field: string } 
     shape = conditionShape(c);
   }
   if ((shape !== 'field' && shape !== 'date') || typeof c.field !== 'string') return null;
+  // A per-item `path` varies across items, so max(field) > threshold(maxRow) ≠ ∃row. field > threshold(row).
+  if (hasPath(c)) return null;
   return { op: String(shape === 'date' ? c.dateOperator : c.operator), field: c.field };
 };
 

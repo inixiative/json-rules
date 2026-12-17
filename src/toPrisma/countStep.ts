@@ -1,9 +1,8 @@
 import { conditionRequired, countRequired } from '../errors';
 import type { LensFieldMap } from '../fieldMap/types';
 import { ArrayOperator } from '../operator';
-import { comparatorOf } from '../operatorCatalog';
+import { comparatorOf, holdsForEmpty } from '../operatorCatalog';
 import type { ArrayRule } from '../types';
-import { holdsForEmpty } from './array';
 import { nestedScope } from './columnRef';
 import { groupMembership, groupPath } from './groupStep';
 import { matchAll } from './logical';

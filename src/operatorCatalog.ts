@@ -551,11 +551,26 @@ export const ABSENT_MATCHING_NULL_OPERATORS: readonly string[] = [
   Operator.notExists,
   Operator.isEmpty,
 ];
-/** Array count operators that require at least one matching element when `count >= 1`. */
-export const ARRAY_POSITIVE_COUNT_OPERATORS: readonly string[] = [
-  ArrayOperator.atLeast,
-  ArrayOperator.exactly,
-];
+/** Whether an array rule holds over an empty array (one shared definition across check/simplify/toPrisma). */
+export const holdsForEmpty = (rule: { arrayOperator: ArrayOperator; count?: unknown }): boolean => {
+  switch (rule.arrayOperator) {
+    case ArrayOperator.all:
+    case ArrayOperator.none:
+    case ArrayOperator.empty:
+      return true;
+    case ArrayOperator.any:
+    case ArrayOperator.notEmpty:
+      return false;
+    case ArrayOperator.atMost:
+      return typeof rule.count === 'number' && rule.count >= 0;
+    case ArrayOperator.atLeast:
+      return typeof rule.count === 'number' && rule.count <= 0;
+    case ArrayOperator.exactly:
+      return rule.count === 0;
+    default:
+      return false;
+  }
+};
 
 /** What a `pick` rule asks of the value it picks, as a field holding it is asked: the aggregate
  *  comparisons, membership and containment. */
@@ -805,6 +820,12 @@ export const OPPOSITE_OPERATORS: Readonly<Record<string, string>> = {
   [Operator.greaterThanEquals]: Operator.lessThan,
   [DateOperator.onOrBefore]: DateOperator.after,
   [DateOperator.onOrAfter]: DateOperator.before,
+};
+
+/** Non-null equivalents of negated date boundary operators when the field is guaranteed present. */
+export const NON_NULL_DATE_COMPLEMENTS: Readonly<Record<string, DateOperator>> = {
+  [DateOperator.notBefore]: DateOperator.onOrAfter,
+  [DateOperator.notAfter]: DateOperator.onOrBefore,
 };
 
 /** How a categorization picks its cases (`categorize`): `first` (the default) or `all`. */

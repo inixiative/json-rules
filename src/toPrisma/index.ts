@@ -4,7 +4,6 @@ import { compileWithLens } from '../lens/compileUnderLens';
 import type { Condition } from '../types';
 import { buildCondition } from './condition';
 import { foldRelationFilters } from './foldRelations';
-import { foldGroupBySteps } from './foldSteps';
 import { readRefAt, recordRefs, type SentinelRef } from './sentinels';
 import type {
   GroupByStep,
@@ -74,15 +73,15 @@ const pruneUnreferencedSteps = (
   };
   enqueueFrom(whereStep.where, whereStep.refs);
   while (queue.length > 0) {
-    const idx = queue.pop() as number;
-    const step = groupBySteps[idx];
+    const index = queue.pop() as number;
+    const step = groupBySteps[index];
     if (step) enqueueFrom(step.args, step.refs);
   }
   if (reachable.size === groupBySteps.length) return [...groupBySteps, whereStep];
   const keptIndices = [...reachable].sort((a, b) => a - b);
   const remap = new Map<number, number>();
-  for (let newIdx = 0; newIdx < keptIndices.length; newIdx++) {
-    remap.set(keptIndices[newIdx], newIdx);
+  for (let newIndex = 0; newIndex < keptIndices.length; newIndex++) {
+    remap.set(keptIndices[newIndex], newIndex);
   }
   const renumbered = new WeakSet<object>();
   const renumber = (root: unknown, refs: readonly SentinelRef[] | undefined): void => {
@@ -95,8 +94,8 @@ const pruneUnreferencedSteps = (
       }
     }
   };
-  const keptSteps = keptIndices.map((idx) => {
-    const step = groupBySteps[idx];
+  const keptSteps = keptIndices.map((index) => {
+    const step = groupBySteps[index];
     renumber(step.args, step.refs);
     return step;
   });
@@ -107,12 +106,10 @@ const pruneUnreferencedSteps = (
 const compilePrisma = (condition: Condition, options?: ToPrismaOptions): ToPrismaResult => {
   const state: PrismaBuildState = { steps: [] };
   const normalized = normalizeOptions(options);
-  const built = buildCondition(condition, normalized, state);
   const map = normalized?.map as LensFieldMap | undefined;
   const model = normalized?.model;
-  // Fold relation filters, boolean structure, and scalar/date bounds, then merge compatible groupBy steps.
-  const folded = foldRelationFilters(built, map, model, normalized?.datasource?.provider);
-  const where = foldGroupBySteps(folded, state, map, model);
+  const built = buildCondition(condition, normalized, state);
+  const where = foldRelationFilters(built, map, model);
   // Each step records where its own references sit; nothing else is ever resolved.
   const withRefs = <S extends PrismaStep>(step: S, root: unknown): S => {
     const refs = recordRefs(root);

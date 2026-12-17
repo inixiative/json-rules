@@ -4,7 +4,7 @@ import { toManyHop, walkFieldPath } from '../fieldMap/walk';
 import { canonicalKey } from '../traverse';
 import { notLeaf } from './logical';
 import { relationKeys } from './relationUtils';
-import { emit, isEmitted } from './sentinels';
+import { emit } from './sentinels';
 import type { GroupByStep, PrismaBuildState, PrismaWhere } from './types';
 import { buildNestedFilter } from './utils';
 
@@ -76,13 +76,8 @@ export const groupPath = (
   };
 };
 
-/** Tag emitted `{ __step }` / `{ __field }` sentinels when computing canonical keys. */
-export const tagStepSentinel = (obj: object): string | undefined =>
-  isEmitted(obj) ? `sentinel:${JSON.stringify(obj)}` : undefined;
-
-/** Register a `GroupByStep` in `state` with canonical-key deduplication, returning its index. */
-export const registerGroupStep = (state: PrismaBuildState, step: GroupByStep): number => {
-  const key = canonicalKey(step, undefined, tagStepSentinel);
+const registerGroupStep = (state: PrismaBuildState, step: GroupByStep): number => {
+  const key = canonicalKey(step);
   if (key !== null) {
     state.stepKeys ??= new Map();
     const existing = state.stepKeys.get(key);

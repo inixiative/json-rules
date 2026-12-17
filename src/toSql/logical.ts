@@ -5,30 +5,30 @@ import { buildCondition } from './recurse';
 import type { BuilderState } from './types';
 
 type StateSnapshot = {
-  paramsLen: number;
+  paramsLength: number;
   paramIndex: number;
-  joinsLen: number;
+  joinsLength: number;
   joinCounter: number;
   joinRegistrySize: number;
 };
 
 const snapshotState = (state: BuilderState): StateSnapshot => ({
-  paramsLen: state.params.length,
+  paramsLength: state.params.length,
   paramIndex: state.paramIndex,
-  joinsLen: state.joins?.length ?? 0,
+  joinsLength: state.joins?.length ?? 0,
   joinCounter: state.joinCounter?.n ?? 0,
   joinRegistrySize: state.joinRegistry?.size ?? 0,
 });
 
-const restoreState = (state: BuilderState, snap: StateSnapshot): void => {
-  state.params.length = snap.paramsLen;
-  state.paramIndex = snap.paramIndex;
-  if (state.joins) state.joins.length = snap.joinsLen;
-  if (state.joinCounter) state.joinCounter.n = snap.joinCounter;
-  if (state.joinRegistry && state.joinRegistry.size > snap.joinRegistrySize) {
+const restoreState = (state: BuilderState, snapshot: StateSnapshot): void => {
+  state.params.length = snapshot.paramsLength;
+  state.paramIndex = snapshot.paramIndex;
+  if (state.joins) state.joins.length = snapshot.joinsLength;
+  if (state.joinCounter) state.joinCounter.n = snapshot.joinCounter;
+  if (state.joinRegistry && state.joinRegistry.size > snapshot.joinRegistrySize) {
     let index = 0;
     for (const key of state.joinRegistry.keys()) {
-      if (index >= snap.joinRegistrySize) state.joinRegistry.delete(key);
+      if (index >= snapshot.joinRegistrySize) state.joinRegistry.delete(key);
       index += 1;
     }
   }
@@ -37,11 +37,11 @@ const restoreState = (state: BuilderState, snap: StateSnapshot): void => {
 /** Deduplicate structurally identical condition arms in first-seen order before compiling. */
 const uniqueArms = (arms: readonly Condition[], state: BuilderState): Condition[] => {
   if (arms.length <= 1) return arms as Condition[];
-  state.keys ??= new WeakMap();
+  state.keyCache ??= new WeakMap();
   const seen = new Set<string>();
   const out: Condition[] = [];
   for (const arm of arms) {
-    const key = canonicalKey(arm, state.keys);
+    const key = canonicalKey(arm, state.keyCache);
     if (key !== null) {
       if (seen.has(key)) continue;
       seen.add(key);
@@ -87,11 +87,11 @@ export const buildAll = (all: All, state: BuilderState): string =>
 export const buildAny = (any: Any, state: BuilderState): string =>
   buildLogicalGroup(any.any, 'FALSE', 'TRUE', ' OR ', state);
 
-/** Compile a condition purely to surface validation/refusal errors, then roll back state. */
-const validateDiscarded = (condition: Condition, state: BuilderState): void => {
-  const snap = snapshotState(state);
+/** Compile a discarded branch purely to surface validation/refusal errors, then roll back state. */
+const compileAndRollbackBranch = (condition: Condition, state: BuilderState): void => {
+  const snapshot = snapshotState(state);
   buildCondition(condition, state);
-  restoreState(state, snap);
+  restoreState(state, snapshot);
 };
 
 export const buildIfThenElse = (cond: IfThenElse, state: BuilderState): string => {
@@ -108,12 +108,12 @@ export const buildIfThenElse = (cond: IfThenElse, state: BuilderState): string =
 
   if (ifClause === 'TRUE') {
     restoreState(state, beforeAll);
-    if (cond.else !== undefined) validateDiscarded(cond.else, state);
+    if (cond.else !== undefined) compileAndRollbackBranch(cond.else, state);
     return buildCondition(cond.then, state);
   }
   if (ifClause === 'FALSE') {
     restoreState(state, beforeAll);
-    validateDiscarded(cond.then, state);
+    compileAndRollbackBranch(cond.then, state);
     return cond.else !== undefined ? buildCondition(cond.else, state) : 'TRUE';
   }
 
@@ -125,7 +125,7 @@ export const buildIfThenElse = (cond: IfThenElse, state: BuilderState): string =
   const elseClause = cond.else !== undefined ? buildCondition(cond.else, state) : undefined;
   if (elseClause === 'TRUE' || elseClause === 'FALSE') restoreState(state, beforeElse);
 
-  // Constant or identical branches that no longer depend on `ifClause`: roll back `ifClause` too.
+  // Constant branches that no longer depend on `ifClause`: roll back `ifClause` too.
   if (thenClause === 'TRUE' && (elseClause === undefined || elseClause === 'TRUE')) {
     restoreState(state, beforeAll);
     return 'TRUE';
@@ -133,10 +133,6 @@ export const buildIfThenElse = (cond: IfThenElse, state: BuilderState): string =
   if (thenClause === 'FALSE' && elseClause === 'FALSE') {
     restoreState(state, beforeAll);
     return 'FALSE';
-  }
-  if (elseClause !== undefined && thenClause === elseClause) {
-    restoreState(state, beforeAll);
-    return buildCondition(cond.then, state);
   }
 
   // if → then is: (if IS NOT TRUE) OR then — an `if` that is NULL (a NULL field) is false, as in

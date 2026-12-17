@@ -82,26 +82,26 @@ const negateLeaf = (node: Node, settle: Settle, depth: number): Condition => {
       : (opposite as Condition);
   }
   if (typeof leaf.dateOperator === 'string') {
-    const col = sameRowColumn(leaf);
+    const column = sameRowColumn(leaf);
     const flip = own(COMPLEMENT_DATE_OPERATORS, leaf.dateOperator);
     if (flip) {
       const flipped = { ...leaf, dateOperator: flip } as Condition;
-      if (!col) return flipped;
+      if (!column) return flipped;
       // Against a same-row column, NULL rhs makes BOTH positive and negated date operators false:
-      // negating positive (`before`/`after`) keeps NULL rhs (`absent(col)`), while negating
+      // negating positive (`before`/`after`) keeps NULL rhs (`absent(column)`), while negating
       // complement (`notBefore`/`notAfter`) keeps `(lhs present AND rhs NULL)`.
       if (NEGATED_OPERATORS.includes(leaf.dateOperator)) {
         return anyOf([
           flipped,
-          allOf([{ field: leaf.field, operator: 'exists' } as Condition, absent(col)]),
+          allOf([{ field: leaf.field, operator: 'exists' } as Condition, absent(column)]),
         ]);
       }
-      return anyOf([flipped, absent(col)]);
+      return anyOf([flipped, absent(column)]);
     }
     return anyOf([
       { ...leaf, dateOperator: own(OPPOSITE_OPERATORS, leaf.dateOperator) } as Condition,
       absent(leaf.field),
-      ...(col ? [absent(col)] : []),
+      ...(column ? [absent(column)] : []),
     ]);
   }
   if (typeof leaf.arrayOperator === 'string') {
@@ -139,11 +139,11 @@ const negateLeaf = (node: Node, settle: Settle, depth: number): Condition => {
   const flip = own(COMPLEMENT_OPERATORS, leaf.operator as string);
   if (flip) return { ...leaf, operator: flip } as Condition;
   // Against a column of the same row, the comparison is false where either side is NULL.
-  const col = sameRowColumn(leaf);
+  const column = sameRowColumn(leaf);
   return anyOf([
     { ...leaf, operator: own(OPPOSITE_OPERATORS, leaf.operator as string) } as Condition,
     absent(leaf.field),
-    ...(col ? [absent(col)] : []),
+    ...(column ? [absent(column)] : []),
   ]);
 };
 

@@ -19,7 +19,7 @@ modules allowed to implement it, and every exported function must appear in this
 | execute | `executePrismaPlan` | Run a Prisma query plan's steps and return its final WHERE. |
 | compose | `andWhere`, `orWhere`, `matchAll`, `matchNothing` | AND / OR compiled WHEREs with a consumer's own filters, flattening plain nested groups and folding the boolean constants the way the compiler does — Prisma drops `{ OR: [] }` as an AND arm, so a hand-written `AND: [x, { OR: [] }]` is just `x`, not match-nothing. |
 | compose | `andCondition`, `orCondition` | AND / OR conditions, folding `true` / `false` (and plain empty `all` / `any`), flattening plain nested groups of the same kind, and dropping structurally duplicate arms in first-seen order. |
-| simplify | `simplifyCondition` | Algebraically simplify a condition for evaluation or compilation: folds constants, flattens and deduplicates groups, absorbs redundant clauses, drops subsumed `exists` checks, merges/intersects same-field `equals` / `in` literals, merges plain same-field `arrayOperator` arms, and factors common conjuncts out of `any`. |
+| simplify | `simplifyCondition` | Algebraically simplify a condition for evaluation or compilation (`check`, `toSql`, `toPrisma`): folds constants and `if`/`then`/`else`, flattens and deduplicates groups, absorbs redundant clauses, prunes dead null / negated-date / `exists` checks, merges/intersects same-field `equals` / `in` literals, tightens ordered numeric/Date/`sum`/`avg` intervals, merges plain same-field `arrayOperator` arms, and factors common conjuncts out of `any`. Not for authoring UIs. |
 | classify | `isMatchAll`, `isMatchNothing` | Whether a compiled WHERE is the constant that holds on every row, or on none — the same test `andWhere` / `orWhere` fold by, so a consumer asks the library instead of comparing shapes (a lens source a `false` turned off compiles to match-nothing). |
 | classify | `hasNoOperand` | Whether a field or date rule's operand or offset reads nothing (null/undefined on a date rule, an ordered, string, pattern, set, or range operator, or a null offset), so no row matches on any rail. |
 | classify | `conditionShape` | Which condition node shape a value is (`all`, `any`, `if`, `field`, `date`, `array`, `aggregate`), or null when it is not a plain object or names more than one. |
@@ -98,7 +98,7 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 
 | Verb | Owner | Rule (`test/verbs.test.ts`) |
 | --- | --- | --- |
-| traverse a condition tree | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
+| traverse a condition tree / structural key | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`, `canonicalKey`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
 | read a path, a row by key | `src/scope.ts` (`readOwnPath`, `readPath`) | No lodash `get` / `has` / `keyBy` / `groupBy` / `property` anywhere: they read `Object.prototype`. |
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |
@@ -117,8 +117,8 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | re-export a module | — | No `export * from`: every public name is listed. |
 | compare (SQL) | `src/toSql/compare.ts` | — |
 | offset | `src/offset.ts`, one module per rail | — |
-| normalize boolean arms / scalar sets | `src/algebra.ts` (`normalizeBooleanArms`, `factorCommonConjuncts`, `unionScalarValues`, `intersectScalarValues`) | Shared by `traverse.ts`, `simplify.ts`, and `toPrisma/foldRelations.ts` / `scalarFold.ts`. |
-| tighten ordered intervals | `src/interval.ts` (`intersectIntervalAtoms`, `subsumedDisjunctionIndices`) | Shared by `simplify.ts`, `toPrisma/scalarFold.ts`, and `toPrisma/foldSteps.ts`. |
-| fold Prisma where & groupBy plans | `src/toPrisma/wherePredicates.ts`, `scalarFold.ts`, `foldRelations.ts`, `foldSteps.ts` | Schema-aware relation, scalar/date, and `groupBy` step optimization. |
+| normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`) | Shared by `traverse.ts`, `simplify.ts`, and `toPrisma/logical.ts`. |
+| tighten ordered intervals | `src/interval.ts` (`intersectIntervalAtoms`, `intervalNumberOf`) | Used by `simplify.ts`. |
+| fold Prisma relation filters | `src/toPrisma/foldRelations.ts` | Post-compile Prisma to-one/to-many and absent-hop folding. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

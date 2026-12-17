@@ -20,7 +20,7 @@ export type BuilderState = {
   // Registry: "parentAlias.fieldName" → assigned alias (prevents duplicate JOINs)
   joinRegistry?: Map<string, string>;
   // Call-scoped memo for canonicalKey during sibling arm deduplication
-  keys?: WeakMap<object, string | null>;
+  keyCache?: WeakMap<object, string | null>;
 };
 
 export type ToSqlOptions = CompileOptions & {

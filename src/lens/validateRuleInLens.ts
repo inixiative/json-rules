@@ -303,7 +303,7 @@ export const checkConditionAtVisit = (
 
 /** Gate and narrow a rule in one policy pass so callers (compileUnderLens) reuse the narrowed rule
  *  and CallMemo instead of resolving the policy and narrowing twice. */
-export const gateAndNarrowRule = (
+export const validateAndNarrowRule = (
   rule: Condition,
   lensOrNarrowing: Lens | LensNarrowing,
 ): { gate: ValidationResult; narrowed?: Condition } => {
@@ -328,4 +328,4 @@ export const gateAndNarrowRule = (
 export const validateRuleInLens = (
   rule: Condition,
   lensOrNarrowing: Lens | LensNarrowing,
-): ValidationResult => gateAndNarrowRule(rule, lensOrNarrowing).gate;
+): ValidationResult => validateAndNarrowRule(rule, lensOrNarrowing).gate;

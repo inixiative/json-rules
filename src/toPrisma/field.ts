@@ -235,15 +235,13 @@ export const buildFieldRule = (
   if (isExistenceTest(rule)) {
     const present = presenceOfRequired();
     if (present) {
+      const missing = present === MATCH_ALL ? matchNothing() : notLeaf(present);
       const emptyString = acceptsEmptyString(rule.coerceType, entry);
       const empties = emptyValues(shape, emptyString);
-      if (rule.operator === Operator.isEmpty) {
-        const missing = present === MATCH_ALL ? matchNothing() : notLeaf(present);
-        return orWhere([missing, ...empties.map(at)]);
-      }
+      if (rule.operator === Operator.isEmpty) return orWhere([missing, ...empties.map(at)]);
       if (rule.operator === Operator.notEmpty)
         return andWhere([present, ...empties.map((value) => at(notEmpty(value)))]);
-      return byPresence(rule.operator) as PrismaWhere;
+      return ABSENT_MATCHING_NULL_OPERATORS.includes(rule.operator) ? missing : present;
     }
   }
 
@@ -341,13 +339,17 @@ export const buildFieldRule = (
   // carries the absent arms.
   if (SET_OPERATORS.includes(rule.operator)) {
     const { values, hasNull } = splitNull(value);
-    // Json has no `in`: one `equals` per value.
+    // Json and Boolean filters have no `in` in Prisma: expand to one `equals`/`not` per value.
     const ci = queryMode(rule, options, shape, values);
-    const listed = isJson(shape)
-      ? rule.operator === Operator.in
-        ? orWhere(values.map((v) => at(equalityFilter('equals', v, ci, shape))))
-        : andWhere(values.map((v) => at(equalityFilter('not', v, ci, shape))))
-      : at({ [rule.operator]: values, ...ci });
+    const isBoolean =
+      (entry?.kind === 'scalar' && entry.type === 'Boolean') ||
+      (!entry && values.length > 0 && values.every((v) => typeof v === 'boolean'));
+    const listed =
+      isJson(shape) || isBoolean
+        ? rule.operator === Operator.in
+          ? orWhere(values.map((v) => at(equalityFilter('equals', v, ci, shape))))
+          : andWhere(values.map((v) => at(equalityFilter('not', v, ci, shape))))
+        : at({ [rule.operator]: values, ...ci });
     if (rule.operator === Operator.in) return hasNull ? orWhere([listed, ...arms()]) : listed;
     return hasNull
       ? andWhere([listed, presenceOfRequired() ?? at({ not: nullOf(shape) })])

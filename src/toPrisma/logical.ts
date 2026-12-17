@@ -1,4 +1,4 @@
-import { isPlainObject } from 'lodash-es';
+import { normalizeBooleanArms } from '../algebra';
 import type { LensFieldMap } from '../fieldMap/types';
 import { conditionTouchesBridge } from '../fieldMap/walk';
 import { negate } from '../negate';
@@ -50,66 +50,28 @@ export const isPlainWhereGroup = (
   return keys.length === 1 && keys[0] === key && Array.isArray(where[key]);
 };
 
-/** AND of arms: match-nothing absorbs, match-all drops, plain nested ANDs flatten, one arm stands alone. */
-export const andWhere = (arms: PrismaWhere[]): PrismaWhere => {
-  const rest: PrismaWhere[] = [];
-  const push = (arm: PrismaWhere): boolean => {
-    if (isMatchNothing(arm)) return true;
-    if (isMatchAll(arm)) return false;
-    if (isPlainWhereGroup(arm, 'AND')) {
-      for (const child of arm.AND) {
-        if (push(child)) return true;
-      }
-      return false;
-    }
-    rest.push(arm);
-    return false;
-  };
-  for (const arm of arms) if (push(arm)) return matchNothing();
-  if (rest.length === 0) return matchAll();
-  return rest.length === 1 ? rest[0] : { AND: rest };
+const foldWhere = (kind: 'AND' | 'OR', arms: PrismaWhere[]): PrismaWhere => {
+  const isAnd = kind === 'AND';
+  const normalized = normalizeBooleanArms(arms, {
+    isAbsorber: isAnd ? isMatchNothing : isMatchAll,
+    isIdentity: isAnd ? isMatchAll : isMatchNothing,
+    sameKindChildren: (arm) => (isPlainWhereGroup(arm, kind) ? arm[kind] : null),
+  });
+  if (normalized === 'absorbed') return isAnd ? matchNothing() : matchAll();
+  if (normalized.arms.length === 0) return isAnd ? matchAll() : matchNothing();
+  return normalized.arms.length === 1 ? normalized.arms[0] : { [kind]: normalized.arms };
 };
 
+/** AND of arms: match-nothing absorbs, match-all drops, plain nested ANDs flatten, one arm stands alone. */
+export const andWhere = (arms: PrismaWhere[]): PrismaWhere => foldWhere('AND', arms);
+
 /** OR of arms: match-all absorbs, match-nothing drops, plain nested ORs flatten, one arm stands alone. */
-export const orWhere = (arms: PrismaWhere[]): PrismaWhere => {
-  const rest: PrismaWhere[] = [];
-  const push = (arm: PrismaWhere): boolean => {
-    if (isMatchAll(arm)) return true;
-    if (isMatchNothing(arm)) return false;
-    if (isPlainWhereGroup(arm, 'OR')) {
-      for (const child of arm.OR) {
-        if (push(child)) return true;
-      }
-      return false;
-    }
-    rest.push(arm);
-    return false;
-  };
-  for (const arm of arms) if (push(arm)) return matchAll();
-  if (rest.length === 0) return matchNothing();
-  return rest.length === 1 ? rest[0] : { OR: rest };
-};
+export const orWhere = (arms: PrismaWhere[]): PrismaWhere => foldWhere('OR', arms);
 
 /** A leaf filter's complement. A bridged leaf compiles to the over-fetch sentinel `{}` —
  *  unknown, not true — and its complement stays unknown; Prisma reads `NOT: {}` as match-all too. */
 export const notLeaf = (where: PrismaWhere): PrismaWhere =>
   isMatchAll(where) ? where : { NOT: where };
-
-/** Fold a `NOT` filter whose child(ren) already simplified to a constant (`matchAll` ↔ `matchNothing`). */
-export const foldNotWhere = (inner: unknown, original: PrismaWhere): PrismaWhere => {
-  if (isPlainObject(inner)) {
-    const w = inner as PrismaWhere;
-    if (isMatchAll(w)) return matchNothing();
-    if (isMatchNothing(w)) return matchAll();
-  } else if (Array.isArray(inner)) {
-    if (inner.some((arm) => isPlainObject(arm) && isMatchNothing(arm as PrismaWhere)))
-      return matchAll();
-    const kept = inner.filter((arm) => !(isPlainObject(arm) && isMatchAll(arm as PrismaWhere)));
-    if (kept.length === 0) return matchNothing();
-    if (kept.length !== inner.length) return { NOT: kept };
-  }
-  return original;
-};
 
 export const buildAll = (
   all: All,

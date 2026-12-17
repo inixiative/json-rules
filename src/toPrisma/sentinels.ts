@@ -16,10 +16,6 @@ export const emit = <T extends object>(sentinel: T): T => {
   return sentinel;
 };
 
-/** Whether `value` is a sentinel object emitted by this compiler (`{ __step }` or `{ __field }`). */
-export const isEmitted = (value: unknown): boolean =>
-  value !== null && typeof value === 'object' && EMITTED.has(value);
-
 const isPlain = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== 'object') return false;
   const proto = Object.getPrototypeOf(value);

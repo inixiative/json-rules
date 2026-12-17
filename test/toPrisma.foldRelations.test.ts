@@ -8,6 +8,7 @@ import {
   executePrismaPlan,
   type LensNarrowing,
   Operator,
+  simplifyCondition,
   toPrisma,
 } from '../index';
 import { foldRelationFilters } from '../src/toPrisma/foldRelations';
@@ -134,7 +135,7 @@ describe('foldRelationFilters — siblings on one to-one relation share one filt
           { tags: { some: { name: { equals: 'b' } } } },
         ],
       }),
-    ).toEqual({ tags: { some: { name: { in: ['a', 'b'] } } } });
+    ).toEqual({ tags: { some: { OR: [{ name: { equals: 'a' } }, { name: { equals: 'b' } }] } } });
     expect(
       fold({
         AND: [
@@ -142,7 +143,7 @@ describe('foldRelationFilters — siblings on one to-one relation share one filt
           { tags: { none: { name: { equals: 'b' } } } },
         ],
       }),
-    ).toEqual({ tags: { none: { name: { in: ['a', 'b'] } } } });
+    ).toEqual({ tags: { none: { OR: [{ name: { equals: 'a' } }, { name: { equals: 'b' } }] } } });
   });
 
   it('leaves `isNot` and a bare `{}` sibling alone, and collapses an `is: null` contradiction to match-nothing', () => {
@@ -338,13 +339,6 @@ describe('foldRelationFilters — the same rows on a real database', () => {
         { posts: { none: { views: { gt: 10 } } } },
       ],
     },
-    // Common-factor extraction + scalar `equals`→`in` merge under OR
-    {
-      OR: [
-        { AND: [{ org: { plan: { equals: 'pro' } } }, { name: { equals: 'Alice' } }] },
-        { AND: [{ org: { plan: { equals: 'pro' } } }, { name: { equals: 'Bob' } }] },
-      ],
-    },
   ];
 
   it('folds each where, and each fold returns the same users', async () => {
@@ -376,17 +370,17 @@ describe('foldRelationFilters — the same rows on a real database', () => {
     }
   });
 
-  it('date, discrete Int, balance groupBy merges, and filtered extremal windows agree on a real DB', async () => {
+  it('date, numeric, balance groupBy merges, and filtered extremal windows agree on a real DB', async () => {
     const d1 = new Date('2024-01-01T00:00:00Z');
     const d2 = new Date('2025-01-01T00:00:00Z');
     const d3 = new Date('2026-01-01T00:00:00Z');
 
     const scalarRules: Condition[] = [
-      // Discrete Int bounds (`age > 24 AND age < 26` → `equals: 25`)
+      // Numeric bounds (`age >= 25 AND age <= 25` → `equals: 25`)
       {
         all: [
-          { field: 'age', operator: Operator.greaterThan, value: 24 },
-          { field: 'age', operator: Operator.lessThan, value: 26 },
+          { field: 'age', operator: Operator.greaterThanEquals, value: 25 },
+          { field: 'age', operator: Operator.lessThanEquals, value: 25 },
         ],
       },
       // DateTime range narrowed against NOT BETWEEN + dead null arm pruned
@@ -399,19 +393,21 @@ describe('foldRelationFilters — the same rows on a real database', () => {
       },
     ];
     for (const rule of scalarRules) {
-      const result = await rails.run(rule);
-      expect(result).toEqual(agree(result.check as number[]));
+      for (const variant of [rule, simplifyCondition(rule)]) {
+        const result = await rails.run(variant);
+        expect(result).toEqual(agree(result.check as number[]));
+      }
     }
 
     const relationRules: Condition[] = [
-      // Merged count range (atLeast 1 AND atMost 2 → 1 groupBy step!)
+      // Count range (`atLeast 1 AND atMost 2`)
       {
         all: [
           { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 1, condition: true },
           { field: 'posts', arrayOperator: ArrayOperator.atMost, count: 2, condition: true },
         ],
       },
-      // Merged sum + count on same relation (both positive → 1 groupBy step!)
+      // Sum + count on same relation
       {
         all: [
           {
@@ -440,7 +436,7 @@ describe('foldRelationFilters — the same rows on a real database', () => {
           },
         ],
       },
-      // Contradictory sum bounds (0 groupBy steps → empty set)
+      // Contradictory sum bounds (collapses to 0 groupBy steps under simplifyCondition)
       {
         all: [
           {
@@ -460,8 +456,10 @@ describe('foldRelationFilters — the same rows on a real database', () => {
     ];
 
     for (const rule of relationRules) {
-      const result = await rails.run(rule);
-      expect(result.prisma).toEqual(result.check);
+      for (const variant of [rule, simplifyCondition(rule)]) {
+        const result = await rails.run(variant);
+        expect(result.prisma).toEqual(result.check);
+      }
     }
 
     // Filtered aligned extremal windows (`any`, `none`, `all`) — Prisma vs check() parity on real DB.

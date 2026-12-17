@@ -15,6 +15,7 @@ import {
   ARRAY_COUNT_OPERATORS,
   ARRAY_MONOTONE_OPERATORS,
   countPresenceOperator,
+  holdsForEmpty,
 } from '../operatorCatalog';
 import type { ArrayRule } from '../types';
 import { hasWindow, windowRewrite } from '../window';
@@ -42,27 +43,6 @@ export const buildArrayRule = (
   return rule.field && holdsForEmpty(rule) && !isValueArrayShape(shape)
     ? orWhere([where, ...hopArms(rule.field, options, walk)])
     : where;
-};
-
-/** Whether an array rule holds over an empty array. */
-export const holdsForEmpty = (rule: ArrayRule): boolean => {
-  switch (rule.arrayOperator) {
-    case ArrayOperator.all:
-    case ArrayOperator.none:
-    case ArrayOperator.empty:
-      return true;
-    case ArrayOperator.any:
-    case ArrayOperator.notEmpty:
-      return false;
-    case ArrayOperator.atMost:
-      return typeof rule.count === 'number' && rule.count >= 0;
-    case ArrayOperator.atLeast:
-      return typeof rule.count === 'number' && rule.count <= 0;
-    case ArrayOperator.exactly:
-      return rule.count === 0;
-    default:
-      return false;
-  }
 };
 
 const countPresence = (rule: ArrayRule): ArrayRule | null => {
@@ -193,9 +173,9 @@ const childOptionsFor = (
   walk?: MapWalkResult,
 ): ToPrismaOptions | undefined => {
   if (!options?.map || !options?.model || !rule.field)
-    return options && nestedScope({ ...options });
+    return options && nestedScope({ ...options }, options);
   const target = walk?.kind === 'direct' && walk.entry.kind === 'object' ? walk.entry.type : null;
-  return nestedScope(target ? { ...options, model: target } : { ...options });
+  return nestedScope(target ? { ...options, model: target } : { ...options }, options);
 };
 
 const buildArrayLeafFilter = (

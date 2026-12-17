@@ -55,13 +55,13 @@ export const buildJsonComparison = (
    *  exactly. */
   const equal = (v: unknown): string =>
     ci && typeof v === 'string'
-      ? `(${type} = 'string' AND LOWER(${text}) = LOWER(${nextParam(state, v)}))`
+      ? `(${type} = 'string' AND LOWER(${text}) = ${nextParam(state, v.toLowerCase())})`
       : ci && Array.isArray(v)
         ? `(${type} = 'array' AND LOWER(${j}::text)::jsonb = ${lowered(v)})`
         : `${j} = ${json(v)}`;
   /** A string operator reads a string: `pattern` is a LIKE pattern. */
   const like = (pattern: string): string =>
-    `(${type} = 'string' AND ${lc(text)} LIKE ${lc(nextParam(state, pattern))})`;
+    `(${type} = 'string' AND ${lc(text)} LIKE ${nextParam(state, ci ? pattern.toLowerCase() : pattern)})`;
   // An array member equal to `v`: `@>` reads an object or a list partially, and a string under
   // the flag compares lowered, so those compare element by element.
   const member = (v: unknown): string => {
@@ -69,7 +69,7 @@ export const buildJsonComparison = (
       `(CASE WHEN ${type} = 'array' THEN EXISTS (SELECT 1 FROM jsonb_array_elements(${j}) AS e WHERE ${match}) ELSE FALSE END)`;
     if (ci && typeof v === 'string')
       return element(
-        `jsonb_typeof(e) = 'string' AND LOWER(e #>> '{}') = LOWER(${nextParam(state, v)})`,
+        `jsonb_typeof(e) = 'string' AND LOWER(e #>> '{}') = ${nextParam(state, v.toLowerCase())}`,
       );
     if (ci && Array.isArray(v)) return element(`LOWER(e::text)::jsonb = ${lowered(v)}`);
     return typeof v === 'object' && v !== null
@@ -88,9 +88,21 @@ export const buildJsonComparison = (
     case Operator.in:
     case Operator.notIn: {
       const { values, hasNull } = splitNull(value);
-      const anyOf = values.length ? `(${values.map(equal).join(' OR ')})` : 'FALSE';
+      let anyOf: string;
+      if (values.length === 0) {
+        anyOf = 'FALSE';
+      } else if (values.length > 1 && !ci) {
+        anyOf = `${j} = ANY(${nextParam(
+          state,
+          values.map((v) => JSON.stringify(v)),
+        )}::jsonb[])`;
+      } else if (values.length > 1 && ci && values.every((v) => typeof v === 'string')) {
+        anyOf = `(${type} = 'string' AND LOWER(${text}) = ANY(${nextParam(state, lowerStrings(values))}))`;
+      } else {
+        anyOf = `(${values.map(equal).join(' OR ')})`;
+      }
       if (rule.operator === Operator.in) return hasNull ? `(${anyOf} OR ${j} IS NULL)` : anyOf;
-      return hasNull ? `(NOT ${anyOf} AND ${j} IS NOT NULL)` : not(anyOf);
+      return hasNull ? `(NOT (${anyOf}) AND ${j} IS NOT NULL)` : not(anyOf);
     }
     case Operator.between:
     case Operator.notBetween: {

@@ -540,6 +540,22 @@ export const VALUE_READING_AGGREGATE_MODES = VALUE_AGGREGATE_MODES.filter(
 export const EQUALITY_OPERATORS = withShape('scalar');
 /** Membership in a list: `in` / `notIn`. */
 export const SET_OPERATORS = withShape('array');
+/** Positive exact equality or set membership: `equals` / `in`. */
+export const POSITIVE_MEMBERSHIP_OPERATORS: readonly string[] = [Operator.equals, Operator.in];
+/** Existence operators that strictly require a non-null value: `exists` / `notEmpty`. */
+export const NON_NULL_EXISTENCE_OPERATORS: readonly string[] = [Operator.exists, Operator.notEmpty];
+/** Operators whose null-operand or presence test holds when the field is null/absent
+ *  (for `equals`, callers must check `value === null`). */
+export const ABSENT_MATCHING_NULL_OPERATORS: readonly string[] = [
+  Operator.equals,
+  Operator.notExists,
+  Operator.isEmpty,
+];
+/** Array count operators that require at least one matching element when `count >= 1`. */
+export const ARRAY_POSITIVE_COUNT_OPERATORS: readonly string[] = [
+  ArrayOperator.atLeast,
+  ArrayOperator.exactly,
+];
 
 /** What a `pick` rule asks of the value it picks, as a field holding it is asked: the aggregate
  *  comparisons, membership and containment. */

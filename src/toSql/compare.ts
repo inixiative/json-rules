@@ -45,10 +45,11 @@ export const compareSql = (
   rhs: ResolvedRhs,
   negated: boolean,
   state: BuilderState,
+  nullable = true,
 ): string => {
-  if (isMissing(rhs)) return noOperandSql(field, negated);
+  if (isMissing(rhs)) return noOperandSql(field, negated, nullable);
   const comparison = `${field} ${symbol} ${operandSql(rhs, state)}`;
-  return negated ? orNull(field, comparison) : comparison;
+  return negated && nullable ? orNull(field, comparison) : comparison;
 };
 
 /** `field BETWEEN a AND b`. Ends known now arrive sorted; ends read per row sort in SQL

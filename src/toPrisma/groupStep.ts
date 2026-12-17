@@ -1,9 +1,10 @@
 import { modelOf } from '@inixiative/field-map';
 import type { LensFieldMap } from '../fieldMap/types';
 import { toManyHop, walkFieldPath } from '../fieldMap/walk';
+import { canonicalKey } from '../traverse';
 import { notLeaf } from './logical';
 import { relationKeys } from './relationUtils';
-import { emit } from './sentinels';
+import { emit, isEmitted } from './sentinels';
 import type { GroupByStep, PrismaBuildState, PrismaWhere } from './types';
 import { buildNestedFilter } from './utils';
 
@@ -94,8 +95,25 @@ export const groupMembership = (
     args: { by: [path.targetKey], where, ...(having && { having }) },
     extract: path.targetKey,
   };
-  const ref = emit({ __step: state.steps.length });
-  state.steps.push(step);
+  const key = canonicalKey(step, undefined, (obj) =>
+    isEmitted(obj) ? `sentinel:${JSON.stringify(obj)}` : undefined,
+  );
+  let stepIndex: number;
+  if (key !== null) {
+    state.stepKeys ??= new Map();
+    const existing = state.stepKeys.get(key);
+    if (existing !== undefined) {
+      stepIndex = existing;
+    } else {
+      stepIndex = state.steps.length;
+      state.steps.push(step);
+      state.stepKeys.set(key, stepIndex);
+    }
+  } else {
+    stepIndex = state.steps.length;
+    state.steps.push(step);
+  }
+  const ref = emit({ __step: stepIndex });
   const membership = { [path.parentKey]: { in: ref } };
   const selected = complement ? notLeaf(membership) : membership;
   return path.through ? buildNestedFilter(path.through, selected) : selected;

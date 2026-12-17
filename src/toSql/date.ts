@@ -10,6 +10,7 @@ import {
 } from '../dateExpr';
 import { noCompiledForm, rangeExprRequired, unknownOperator } from '../errors';
 import type { FieldShape } from '../fieldMap/shape';
+import type { MapWalkResult } from '../fieldMap/walk';
 import { orderPair, readPair } from '../number';
 import { DateOperator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
@@ -60,9 +61,19 @@ const sides = (
     : { lhs: field.sql, ends };
 };
 
-export const buildDateRule = (rule: DateRule, state: BuilderState): string => {
-  const field = resolveField(rule.field, state);
+export const buildDateRule = (
+  rule: DateRule,
+  state: BuilderState,
+  walk?: MapWalkResult,
+): string => {
+  const field = resolveField(rule.field, state, { walk });
   if (!readsDate(field.shape)) throw notADate(rule.field);
+  const nullable = !(
+    walk?.kind === 'direct' &&
+    walk.hops.length === 0 &&
+    walk.entry.isRequired === true &&
+    field.shape === 'instant'
+  );
   const operand = resolveSource(rule, state);
   if (operand.type === 'column' && !readsDate(operand.shape))
     throw notADate(String(rule.path ?? rule.field));
@@ -76,13 +87,13 @@ export const buildDateRule = (rule: DateRule, state: BuilderState): string => {
   const ordered = orderedSql(rule.dateOperator, 'date');
   if (ordered) {
     const { lhs, ends } = sides(field, [resolvePoint(rule, state)], state);
-    return compareSql(lhs, ordered.symbol, ends[0], ordered.negated, state);
+    return compareSql(lhs, ordered.symbol, ends[0], ordered.negated, state, nullable);
   }
 
   const range = (pair: [ResolvedRhs, ResolvedRhs] | null, negated: boolean): string => {
-    if (!pair) return rangeSql(field.sql, null, negated, state);
+    if (!pair) return rangeSql(field.sql, null, negated, state, nullable);
     const { lhs, ends } = sides(field, pair, state);
-    return rangeSql(lhs, ends as [ResolvedRhs, ResolvedRhs], negated, state);
+    return rangeSql(lhs, ends as [ResolvedRhs, ResolvedRhs], negated, state, nullable);
   };
 
   switch (rule.dateOperator) {
@@ -101,13 +112,12 @@ export const buildDateRule = (rule: DateRule, state: BuilderState): string => {
       if (source.type === 'column')
         throw noCompiledForm('toSql', `A weekday list read from the row ('${rule.path}')`);
       const numbers = dayNumbers(source.value);
-      if (numbers === null) return noOperandSql(field.sql, negated);
+      if (numbers === null) return noOperandSql(field.sql, negated, nullable);
       const zone = nextParam(state, dateConfigOf(state).timeZone);
       const days = nextParam(state, numbers);
       const dow = `EXTRACT(DOW FROM (${asInstant(field, state)} AT TIME ZONE ${zone}))`;
-      return rule.dateOperator === DateOperator.dayIn
-        ? `${dow} = ANY(${days})`
-        : orNull(field.sql, `${dow} <> ALL(${days})`);
+      if (rule.dateOperator === DateOperator.dayIn) return `${dow} = ANY(${days})`;
+      return nullable ? orNull(field.sql, `${dow} <> ALL(${days})`) : `${dow} <> ALL(${days})`;
     }
 
     default:

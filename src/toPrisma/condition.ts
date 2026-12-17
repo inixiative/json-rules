@@ -1,6 +1,7 @@
 import { unrecognizedCondition } from '../errors';
 import { refuseRelationsValue } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
+import { walkWith } from '../fieldMap/walk';
 import { rejectScopedField } from '../scope';
 import { conditionShape } from '../traverse';
 import type { Condition } from '../types';
@@ -26,12 +27,6 @@ export const buildCondition = (
   const shape = conditionShape(condition);
   if (!shape) throw unrecognizedCondition(condition);
   rejectScopedField(condition, 'toPrisma');
-  if (shape === 'field' || shape === 'date')
-    refuseRelationsValue(
-      (condition as { field: string }).field,
-      options?.map as LensFieldMap | undefined,
-      options?.model,
-    );
   const node = condition as never;
   switch (shape) {
     case 'all':
@@ -44,10 +39,18 @@ export const buildCondition = (
       return buildArrayRule(node, options, state);
     case 'aggregate':
       return buildAggregateRule(node, options, state);
-    case 'date':
-      return buildDateRule(node, options);
-    case 'field':
-      return buildFieldRule(node, options);
+    case 'date': {
+      const field = (condition as { field: string }).field;
+      const walk = walkWith(field, options?.map as LensFieldMap | undefined, options?.model);
+      refuseRelationsValue(field, walk);
+      return buildDateRule(node, options, walk);
+    }
+    case 'field': {
+      const field = (condition as { field: string }).field;
+      const walk = walkWith(field, options?.map as LensFieldMap | undefined, options?.model);
+      refuseRelationsValue(field, walk);
+      return buildFieldRule(node, options, walk);
+    }
     default:
       throw unrecognizedCondition(condition);
   }

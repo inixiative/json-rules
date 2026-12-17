@@ -98,11 +98,11 @@ describe('toPrisma / toSql with { lens }', () => {
     };
     const inherited = Object.assign(Object.create(base), {
       parent: tenant,
-      root: { where: { field: 'id', operator: 'equals', value: 2 } },
+      root: { where: { field: 'name', operator: 'equals', value: 'Alice' } },
     }) as LensNarrowing;
     const where = JSON.stringify(toPrisma(true, { lens: inherited }));
     expect(where).toContain('1');
-    expect(where).toContain('2');
+    expect(where).toContain('Alice');
   });
 
   test('a narrowing carrying a base lens key is refused, never read as the base', () => {

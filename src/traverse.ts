@@ -310,17 +310,36 @@ export const getConditionShapeKeys = (shape: ConditionShape): ConditionShapeKeys
 /** What a condition node is — exactly one of the grammar's node kinds — or null when it is not
  *  an object or its keys name more than one (a node every rail would read differently). */
 export const conditionShape = (value: unknown): ConditionShape | null => {
-  if (!isPlainObject(value)) return null;
+  if (typeof value !== 'object' || value === null) return null;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return null;
   const node = value as Record<string, unknown>;
-  const shapes = new Set<ConditionShape>();
-  if ('all' in node) shapes.add('all');
-  if ('any' in node) shapes.add('any');
-  if (isIfNode(node)) shapes.add('if');
-  if ('arrayOperator' in node) shapes.add('array');
-  if ('dateOperator' in node) shapes.add('date');
-  if ('aggregate' in node) shapes.add('aggregate');
-  else if ('operator' in node) shapes.add('field');
-  return shapes.size === 1 ? [...shapes][0] : null;
+  let shape: ConditionShape | null = null;
+  if ('all' in node) shape = 'all';
+  if ('any' in node) {
+    if (shape !== null) return null;
+    shape = 'any';
+  }
+  if (isIfNode(node)) {
+    if (shape !== null) return null;
+    shape = 'if';
+  }
+  if ('arrayOperator' in node) {
+    if (shape !== null) return null;
+    shape = 'array';
+  }
+  if ('dateOperator' in node) {
+    if (shape !== null) return null;
+    shape = 'date';
+  }
+  if ('aggregate' in node) {
+    if (shape !== null) return null;
+    shape = 'aggregate';
+  } else if ('operator' in node) {
+    if (shape !== null) return null;
+    shape = 'field';
+  }
+  return shape;
 };
 
 /** Internal raw builders (non-folding, non-deduplicating): callers like `valueReads` and
@@ -348,43 +367,80 @@ export const anyOf = (conditions: readonly Condition[]): Condition =>
       : { any: [...conditions] };
 
 /** Deterministic structural key for deduplicating condition arms, or null for values that cannot
- *  be keyed without loss (symbols, custom objects other than Date/RegExp, hidden properties). */
-const canonicalKey = (value: unknown): string | null => {
+ *  be keyed without loss (symbols, custom objects other than Date/RegExp, hidden properties).
+ *  An optional call-scoped `cache` memoizes object keys so nested walks stay O(N).
+ *  An optional `tagObject` lets callers distinguish branded objects (e.g. emitted plan sentinels). */
+export const canonicalKey = (
+  value: unknown,
+  cache?: WeakMap<object, string | null>,
+  tagObject?: (obj: object) => string | undefined,
+): string | null => {
   if (value === null) return 'null';
   if (value === undefined) return 'undefined';
-  if (value instanceof Date)
-    return Number.isNaN(value.getTime()) ? 'date:NaN' : `date:${value.toISOString()}`;
-  if (value instanceof RegExp) return `regex:${JSON.stringify(value.source)}:${value.flags}`;
   const kind = typeof value;
-  if (kind === 'string' || kind === 'boolean') return `${kind}:${JSON.stringify(value)}`;
+  if (kind === 'string') return `string:${JSON.stringify(value)}`;
+  if (kind === 'boolean') return value ? 'boolean:true' : 'boolean:false';
   if (kind === 'number') return `number:${Object.is(value, -0) ? '-0' : String(value)}`;
   if (kind === 'bigint') return `bigint:${value.toString()}`;
-  if (Array.isArray(value)) {
+  if (kind !== 'object') return null;
+
+  const obj = value as object;
+  if (cache) {
+    const cached = cache.get(obj);
+    if (cached !== undefined) return cached;
+  }
+
+  let result: string | null = null;
+  const tag = tagObject?.(obj);
+  if (tag !== undefined) {
+    result = tag;
+  } else if (value instanceof Date) {
+    result = Number.isNaN(value.getTime()) ? 'date:NaN' : `date:${value.toISOString()}`;
+  } else if (value instanceof RegExp) {
+    result = `regex:${JSON.stringify(value.source)}:${value.flags}`;
+  } else if (Array.isArray(value)) {
     const items: string[] = [];
+    let ok = true;
     for (let i = 0; i < value.length; i++) {
-      if (!(i in value)) return null;
-      const itemKey = canonicalKey(value[i]);
-      if (itemKey === null) return null;
+      if (!(i in value)) {
+        ok = false;
+        break;
+      }
+      const itemKey = canonicalKey(value[i], cache, tagObject);
+      if (itemKey === null) {
+        ok = false;
+        break;
+      }
       items.push(itemKey);
     }
-    return `[${items.join(',')}]`;
-  }
-  if (isPlainObject(value)) {
-    const obj = value as Record<string, unknown>;
-    const keys = Object.keys(obj);
-    if (Reflect.ownKeys(obj).length !== keys.length) return null;
-    const entries: string[] = [];
-    for (const key of keys.sort()) {
-      const entryKey = canonicalKey(obj[key]);
-      if (entryKey === null) return null;
-      entries.push(`${JSON.stringify(key)}:${entryKey}`);
+    if (ok) result = `[${items.join(',')}]`;
+  } else {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const rec = value as Record<string, unknown>;
+      const keys = Object.keys(rec);
+      if (Reflect.ownKeys(rec).length === keys.length) {
+        keys.sort();
+        const entries: string[] = [];
+        let ok = true;
+        for (let i = 0; i < keys.length; i++) {
+          const key = keys[i];
+          const entryKey = canonicalKey(rec[key], cache, tagObject);
+          if (entryKey === null) {
+            ok = false;
+            break;
+          }
+          entries.push(`${JSON.stringify(key)}:${entryKey}`);
+        }
+        if (ok) result = `{${entries.join(',')}}`;
+      }
     }
-    return `{${entries.join(',')}}`;
   }
-  return null;
+  if (cache) cache.set(obj, result);
+  return result;
 };
 
-const isPlainGroup = (
+export const isPlainGroup = (
   arm: Condition,
   kind: 'all' | 'any',
 ): arm is Record<'all' | 'any', Condition[]> =>

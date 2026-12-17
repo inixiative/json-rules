@@ -22,6 +22,7 @@ import {
   buildAll,
   buildArray,
   buildToOneSubquery,
+  type FieldRead,
   fieldRead,
   readColumn,
   refuse,
@@ -70,6 +71,8 @@ export type RelationReads = {
 
 export type WhereSqlContext = {
   build: (condition: Condition, ctx: WhereSqlContext) => string;
+  buildFieldRead: (read: FieldRead, ctx: WhereSqlContext) => string;
+  dialect: SqlDialect;
   column: (path: string, hint?: string) => string;
   tables: Record<string, RelationTable>;
   /** Key prefix in `tables` (e.g. `''`, `'FanUsersGroup.'`, `'fanUser.'`). */
@@ -119,7 +122,7 @@ export const whereSql = (
   prefix: string,
   reads: RelationReads = BARE_READS,
 ): string => {
-  sqlDialect();
+  const dialect = sqlDialect();
   const { columns, tables = {}, map: schema, mapName, model } = options ?? ({} as WhereSqlOptions);
   if (typeof columns !== 'object' || columns === null)
     throw new UsageError('toWhereSql: `columns` maps each field path to its SQL');
@@ -135,6 +138,8 @@ export const whereSql = (
   if (!modelOf(map, model)) throw new UsageError(`toWhereSql: the map has no model '${model}'`);
   return buildWhere(condition, {
     build: buildWhere,
+    buildFieldRead,
+    dialect,
     map,
     model,
     column: (field, hint) => readColumn(columns, 'columns', `${prefix}${field}`, hint),
@@ -174,8 +179,10 @@ const buildWhere = (condition: Condition, ctx: WhereSqlContext): string => {
   }
 };
 
-const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
-  const { walk, hops, hit } = fieldRead(rule, ctx);
+const buildField = (rule: Rule, ctx: WhereSqlContext): string =>
+  buildFieldRead(fieldRead(rule, ctx), ctx);
+
+const buildFieldRead = ({ rule, walk, hops, hit }: FieldRead, ctx: WhereSqlContext): string => {
   const subqueriedHop = vetToOnePrefix(rule.field, hops, hit, ctx);
   if (subqueriedHop)
     return buildToOneSubquery(
@@ -196,7 +203,7 @@ const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
   const value = compileFieldLiteral(rule, rule.value, walk, 'toWhereSql', () => DEFAULT_ZONE);
   if (hasNoOperand(rule, value))
     return noOperandSql(field, NEGATED_OPERATORS.includes(rule.operator));
-  const lit = (v: unknown): string => literal(v, rule.field);
+  const lit = (v: unknown): string => literal(v, rule.field, ctx.dialect);
 
   switch (rule.operator) {
     case Operator.equals:
@@ -247,10 +254,10 @@ const columnOf = (rule: Rule, walk: MapWalkResult, ctx: WhereSqlContext): string
 
 /** A value as a SQL literal in the engine's `sql.dialect`. A string doubles `'` everywhere;
  *  MySQL's default mode also reads a backslash as an escape, so it is doubled there. */
-const literal = (value: unknown, field: string): string => {
+const literal = (value: unknown, field: string, dialect: SqlDialect): string => {
   if (typeof value === 'string') {
     const quoted = value.replace(/'/g, "''");
-    return `'${sqlDialect() === SqlDialect.mysql ? quoted.replace(/\\/g, '\\\\') : quoted}'`;
+    return `'${dialect === SqlDialect.mysql ? quoted.replace(/\\/g, '\\\\') : quoted}'`;
   }
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value === 'bigint') return String(value);

@@ -193,7 +193,8 @@ describe('toPrisma scalar operators', () => {
     });
     expect(getWhere(result)).toEqual({
       AND: [
-        { AND: [{ email: { not: null } }, { email: { not: '' } }] },
+        { email: { not: null } },
+        { email: { not: '' } },
         { OR: [{ deletedAt: { equals: null } }, { deletedAt: { equals: '' } }] },
       ],
     });

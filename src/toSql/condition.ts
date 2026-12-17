@@ -1,6 +1,6 @@
 import { unrecognizedCondition } from '../errors';
 import { refuseRelationsValue } from '../fieldMap/shape';
-import { hitsBridge } from '../fieldMap/walk';
+import { walkWith } from '../fieldMap/walk';
 import { rejectScopedField } from '../scope';
 import { conditionShape } from '../traverse';
 import type { Condition } from '../types';
@@ -20,18 +20,17 @@ export const buildCondition = (condition: Condition, state: BuilderState): strin
   if (!shape) throw unrecognizedCondition(condition);
   rejectScopedField(condition, 'toSql');
 
-  if (
-    'field' in condition &&
-    typeof condition.field === 'string' &&
-    state.map &&
-    state.currentModel &&
-    hitsBridge(condition.field, state.map, state.currentModel)
-  ) {
-    return 'TRUE';
-  }
+  const field =
+    'field' in condition && typeof condition.field === 'string' ? condition.field : undefined;
+  const walk =
+    field !== undefined && state.map && state.currentModel
+      ? walkWith(field, state.map, state.currentModel)
+      : undefined;
+  if (walk?.kind === 'bridge') return 'TRUE';
 
-  if (shape === 'field' || shape === 'date')
-    refuseRelationsValue((condition as { field: string }).field, state.map, state.currentModel);
+  if ((shape === 'field' || shape === 'date') && field !== undefined)
+    refuseRelationsValue(field, walk);
+
   const node = condition as never;
   switch (shape) {
     case 'all':
@@ -41,13 +40,13 @@ export const buildCondition = (condition: Condition, state: BuilderState): strin
     case 'if':
       return buildIfThenElse(node, state);
     case 'array':
-      return buildArrayRule(node, state);
+      return buildArrayRule(node, state, walk);
     case 'aggregate':
-      return buildAggregateRule(node, state);
+      return buildAggregateRule(node, state, walk);
     case 'date':
-      return buildDateRule(node, state);
+      return buildDateRule(node, state, walk);
     case 'field':
-      return buildFieldRule(node, state);
+      return buildFieldRule(node, state, undefined, false, walk);
     default:
       throw unrecognizedCondition(condition);
   }

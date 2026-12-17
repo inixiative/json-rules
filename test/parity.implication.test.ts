@@ -60,7 +60,7 @@ describe('an implication with a NULL antecedent', () => {
         } as never),
       ),
     ).toEqual({
-      OR: [{ OR: [{ age: { not: 30 } }, { age: { equals: null } }] }, { name: { equals: 'Zed' } }],
+      OR: [{ age: { not: 30 } }, { age: { equals: null } }, { name: { equals: 'Zed' } }],
     });
   });
 });

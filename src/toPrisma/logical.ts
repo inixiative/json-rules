@@ -23,10 +23,9 @@ import { settleLeaf } from './valueSource';
  * over-fetch sentinel (a bridge under `any` now over-fetches the disjunction instead of being
  * dropped by Prisma and under-fetching).
  *
- * Every arm is compiled exactly once, in order, BEFORE folding. Count operators push a
- * groupBy step into `state` as they compile, so an arm that then folds away leaves its step
- * behind — harmless (an unreferenced step is executed and ignored) and necessary: step refs
- * are positional, so nothing may be rebuilt or renumbered.
+ * Every arm is compiled in order before folding so validation and refusal errors still surface.
+ * If an arm with a count or aggregate operator later folds away, `pruneUnreferencedSteps` drops
+ * its unreachable `groupBy` step and compacts the remaining `{ __step }` indices.
  */
 /** A consumer composing a compiled where with its own filters (a scope, a floor, a clamp) goes
  *  through andWhere / orWhere, never a hand-written `AND: [...]` — the same fold, so a compiled
@@ -42,18 +41,50 @@ export const isMatchNothing = (where: PrismaWhere): boolean => {
   return keys.length === 1 && keys[0] === 'OR' && Array.isArray(where.OR) && where.OR.length === 0;
 };
 
-/** AND of arms: match-nothing absorbs, match-all drops, one arm stands alone. */
+export const isPlainWhereGroup = (
+  where: PrismaWhere,
+  key: 'AND' | 'OR',
+): where is Record<'AND' | 'OR', PrismaWhere[]> => {
+  const keys = Object.keys(where);
+  return keys.length === 1 && keys[0] === key && Array.isArray(where[key]);
+};
+
+/** AND of arms: match-nothing absorbs, match-all drops, plain nested ANDs flatten, one arm stands alone. */
 export const andWhere = (arms: PrismaWhere[]): PrismaWhere => {
-  if (arms.some(isMatchNothing)) return matchNothing();
-  const rest = arms.filter((arm) => !isMatchAll(arm));
+  const rest: PrismaWhere[] = [];
+  const push = (arm: PrismaWhere): boolean => {
+    if (isMatchNothing(arm)) return true;
+    if (isMatchAll(arm)) return false;
+    if (isPlainWhereGroup(arm, 'AND')) {
+      for (const child of arm.AND) {
+        if (push(child)) return true;
+      }
+      return false;
+    }
+    rest.push(arm);
+    return false;
+  };
+  for (const arm of arms) if (push(arm)) return matchNothing();
   if (rest.length === 0) return matchAll();
   return rest.length === 1 ? rest[0] : { AND: rest };
 };
 
-/** OR of arms: match-all absorbs, match-nothing drops, one arm stands alone. */
+/** OR of arms: match-all absorbs, match-nothing drops, plain nested ORs flatten, one arm stands alone. */
 export const orWhere = (arms: PrismaWhere[]): PrismaWhere => {
-  if (arms.some(isMatchAll)) return matchAll();
-  const rest = arms.filter((arm) => !isMatchNothing(arm));
+  const rest: PrismaWhere[] = [];
+  const push = (arm: PrismaWhere): boolean => {
+    if (isMatchAll(arm)) return true;
+    if (isMatchNothing(arm)) return false;
+    if (isPlainWhereGroup(arm, 'OR')) {
+      for (const child of arm.OR) {
+        if (push(child)) return true;
+      }
+      return false;
+    }
+    rest.push(arm);
+    return false;
+  };
+  for (const arm of arms) if (push(arm)) return matchAll();
   if (rest.length === 0) return matchNothing();
   return rest.length === 1 ? rest[0] : { OR: rest };
 };
@@ -62,6 +93,23 @@ export const orWhere = (arms: PrismaWhere[]): PrismaWhere => {
  *  unknown, not true — and its complement stays unknown; Prisma reads `NOT: {}` as match-all too. */
 export const notLeaf = (where: PrismaWhere): PrismaWhere =>
   isMatchAll(where) ? where : { NOT: where };
+
+/** Fold a `NOT` filter whose child(ren) already simplified to a constant (`matchAll` ↔ `matchNothing`). */
+export const foldNotWhere = (inner: unknown, original: PrismaWhere): PrismaWhere => {
+  if (typeof inner === 'object' && inner !== null && !Array.isArray(inner)) {
+    const w = inner as PrismaWhere;
+    if (isMatchAll(w)) return matchNothing();
+    if (isMatchNothing(w)) return matchAll();
+  } else if (Array.isArray(inner)) {
+    const isObj = (v: unknown): v is PrismaWhere =>
+      typeof v === 'object' && v !== null && !Array.isArray(v);
+    if (inner.some((arm) => isObj(arm) && isMatchNothing(arm))) return matchAll();
+    const kept = inner.filter((arm) => !(isObj(arm) && isMatchAll(arm)));
+    if (kept.length === 0) return matchNothing();
+    if (kept.length !== inner.length) return { NOT: kept };
+  }
+  return original;
+};
 
 export const buildAll = (
   all: All,
@@ -100,12 +148,10 @@ export const buildIfThenElse = (
     return overFetch();
   }
 
-  // Each clause is built exactly once: a count-based array operator in `if` pushes a
-  // GroupByStep as it compiles, and the same clause is reused in both conjuncts below.
-  // Boolean branches (`then: true`, `else: false`, …) are compiled like any other
-  // condition and folded by orWhere/andWhere/notWhere so no constant lands under OR/NOT.
-  // Prisma's NOT drops a row whose `if` is NULL (a NULL field) that check() reads as false, so
-  // the implication compiles the complement of `if` instead of negating it.
+  // Boolean branches (`then: true`, `else: false`, …) are compiled like any other condition and
+  // folded by orWhere/andWhere so no constant lands under OR/NOT. Prisma's NOT drops a row whose
+  // `if` is NULL (a NULL field) that check() reads as false, so the implication compiles the
+  // complement of `if` instead of negating it.
   const notIf = buildCondition(negate(cond.if, settleLeaf(options)), options, state);
   const thenClause = buildCondition(cond.then, options, state);
   const implication = orWhere([notIf, thenClause]);

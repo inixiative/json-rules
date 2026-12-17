@@ -17,7 +17,7 @@ import { type ValidationIssue, type ValidationResult, validationResult } from '.
 import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
 import { arrayFitViolation, leafFitViolations, ruleLiterals } from './fieldFit.ts';
-import { narrowRule } from './narrowRule.ts';
+import { narrowRuleWithPolicy } from './narrowRule.ts';
 import type { Policy } from './policy.ts';
 import {
   allowedEnumValues,
@@ -301,22 +301,31 @@ export const checkConditionAtVisit = (
   return issues;
 };
 
-/** Gate a rule against a lens: every field and value-side ref resolves through it, and every
- *  operator, value and amount fits the field it reaches. */
-export const validateRuleInLens = (
+/** Gate and narrow a rule in one policy pass so callers (compileUnderLens) reuse the narrowed rule
+ *  and CallMemo instead of resolving the policy and narrowing twice. */
+export const gateAndNarrowRule = (
   rule: Condition,
   lensOrNarrowing: Lens | LensNarrowing,
-): ValidationResult => {
+): { gate: ValidationResult; narrowed?: Condition } => {
   const policy = resolvePolicy(lensOrNarrowing);
   try {
     const issues = checkConditionAtVisit(rule, policy, policy.lens.mapName, policy.lens.model, []);
     // What the gate admits, narrowRule must be able to narrow: a clamp it can't re-root under a
     // hop the rule crosses is refused here, with its message.
-    if (issues.length === 0) narrowRule(rule, lensOrNarrowing);
-    return validationResult(issues);
+    const narrowed = issues.length === 0 ? narrowRuleWithPolicy(rule, policy) : undefined;
+    return { gate: validationResult(issues), narrowed };
   } catch (error) {
     // A clamp the lens refuses to apply on this rule's visits is the rule's refusal too.
     if (!(error instanceof LensRefusal)) throw error;
-    return validationResult([{ path: '', code: error.code, message: error.message }]);
+    return {
+      gate: validationResult([{ path: '', code: error.code, message: error.message }]),
+    };
   }
 };
+
+/** Gate a rule against a lens: every field and value-side ref resolves through it, and every
+ *  operator, value and amount fits the field it reaches. */
+export const validateRuleInLens = (
+  rule: Condition,
+  lensOrNarrowing: Lens | LensNarrowing,
+): ValidationResult => gateAndNarrowRule(rule, lensOrNarrowing).gate;

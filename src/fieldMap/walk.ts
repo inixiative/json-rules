@@ -91,16 +91,20 @@ export const walkFieldPath = (
 ): MapWalkResult => {
   const parts = pathSegments(field);
   const hops: MapHop[] = [];
-  const from = { mapName: '', modelName: rootModel, relPath: [] };
-  for (const { index: i, field: column, at, entry } of walkMaps({ '': map }, from, field)) {
-    const model = at.modelName;
+  let model = rootModel;
+  let prefix = '';
+  for (let i = 0; i < parts.length; i++) {
+    const column = parts[i];
+    const entry = fieldOf(map, model, column);
     if (!entry) return { kind: 'fallback', hops };
     if (entry.kind === 'bridge') return { kind: 'bridge', hops };
     const last = i === parts.length - 1;
     if (entry.kind === 'object') {
       if (!modelOf(map, entry.type)) return { kind: 'fallback', hops };
       if (last) return { kind: 'direct', hops, entry, model, column };
-      hops.push({ field: column, prefix: parts.slice(0, i + 1).join('.'), entry, from: model });
+      prefix = prefix ? `${prefix}.${column}` : column;
+      hops.push({ field: column, prefix, entry, from: model });
+      model = entry.type;
       continue;
     }
     if (last) return { kind: 'direct', hops, entry, model, column };
@@ -137,14 +141,18 @@ export const fieldEntry = (
 };
 
 /**
- * The dotted prefixes of `field` that end on an OPTIONAL to-one relation, outermost first —
- * every hop at which the path can be absent as a whole. Same licensing authority as
- * `isRequired` on a column.
+ * The dotted prefixes of an already-computed walk that end on an OPTIONAL to-one relation,
+ * outermost first — every hop at which the path can be absent as a whole. Same licensing
+ * authority as `isRequired` on a column.
  */
-export const optionalToOneHops = (field: string, map: LensFieldMap, rootModel: string): string[] =>
-  walkFieldPath(field, map, rootModel)
-    .hops.filter((hop) => !hop.entry.isList && hop.entry.isRequired === false)
-    .map((hop) => hop.prefix);
+export const optionalToOneHops = (walk: MapWalkResult): string[] => {
+  if (walk.hops.length === 0) return [];
+  const out: string[] = [];
+  for (const hop of walk.hops) {
+    if (!hop.entry.isList && hop.entry.isRequired === false) out.push(hop.prefix);
+  }
+  return out;
+};
 
 /** The model a path of relations leads to; null when a segment isn't a declared relation. */
 export const relationTarget = (field: string, map: LensFieldMap, model: string): string | null => {

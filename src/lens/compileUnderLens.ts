@@ -1,9 +1,8 @@
 import { UsageError } from '../errors';
 import type { CompileOptions, Condition } from '../types.ts';
 import { getLensRoot } from './chain.ts';
-import { narrowRule } from './narrowRule.ts';
 import { LensRefusal } from './policy.ts';
-import { validateRuleInLens } from './validateRuleInLens.ts';
+import { gateAndNarrowRule } from './validateRuleInLens.ts';
 
 /**
  * A compile under `lens`, or without one: `compile` run on the rule and options with `lens`
@@ -52,14 +51,14 @@ export const compileUnderLens = <O extends CompileOptions>(
     throw new UsageError(
       `${rail}: pass \`lens\` or \`map\` / \`mapName\` / \`model\`, not both — the lens names its own`,
     );
-  const gate = validateRuleInLens(condition, lens);
+  const { gate, narrowed } = gateAndNarrowRule(condition, lens);
   if (!gate.ok)
     throw new Error(
       `${rail}: the rule leaves the lens — ${gate.errors.map((e) => `${e.path}: ${e.message}`).join('; ')}`,
     );
   const root = getLensRoot(lens);
   return {
-    condition: narrowRule(condition, lens),
+    condition: narrowed as Condition,
     options: { ...options, lens: undefined, map: root, mapName: root.mapName, model: root.model },
   };
 };

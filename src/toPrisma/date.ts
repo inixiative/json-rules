@@ -4,9 +4,9 @@ import { coerceDateLiteral } from '../date';
 import { isDateExpr, resolveDateExprRange, resolvePointForOperator } from '../dateExpr';
 import { noCompiledForm, rangeExprRequired, unknownOperator } from '../errors';
 import { isRelationEntry } from '../fieldMap/entry';
-import { entryKind, ruleShape } from '../fieldMap/shape';
+import { entryKind, fieldShape } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
-import { fieldEntry } from '../fieldMap/walk';
+import { type MapWalkResult, walkWith } from '../fieldMap/walk';
 import { orderPair, readPair } from '../number';
 import { DateOperator } from '../operator';
 import {
@@ -25,30 +25,37 @@ import { dateConfigOf, prismaRead, readSource } from './valueSource';
 // Negated date operators keep NULL rows, as the scalar negations in ./field.ts do. A range
 // complement is a WHERE-level NOT: a field-level `not` over `{ gte, lte }` distributes over both
 // keys and matches nothing.
-export const buildDateRule = (rule: DateRule, options?: ToPrismaOptions): PrismaWhere => {
+export const buildDateRule = (
+  rule: DateRule,
+  options?: ToPrismaOptions,
+  walk?: MapWalkResult,
+): PrismaWhere => {
   // Prisma filters a date only on a DateTime column: Json and String compare text, a number a
   // number.
   const map = options?.map as LensFieldMap | undefined;
-  const shape = ruleShape({ field: rule.field }, map, options?.model);
+  const resolvedWalk = walk ?? walkWith(rule.field, map, options?.model);
+  const shape = fieldShape(resolvedWalk);
   if (shape === 'json' || shape === 'json-path')
     throw noCompiledForm(
       'toPrisma',
       `A date rule on the Json value '${rule.field}'`,
       'Prisma compares Json text',
     );
-  const entry = fieldEntry(rule.field, map, options?.model);
+  const entry = resolvedWalk?.kind === 'direct' ? resolvedWalk.entry : undefined;
   if (entry && !isRelationEntry(entry) && entryKind(entry) !== FieldKind.DateTime)
     throw noCompiledForm(
       'toPrisma',
       `A date rule on the ${entry.type} field '${rule.field}'`,
       `Prisma compares it as ${entry.type}, not as an instant`,
     );
-  const arms = NEGATED_OPERATORS.includes(rule.dateOperator) ? absentArms(rule, options) : [];
+  const arms = NEGATED_OPERATORS.includes(rule.dateOperator)
+    ? absentArms(rule, options, resolvedWalk)
+    : [];
   const filter = buildDateLeafFilter(rule, options);
   // Nothing to compare against — a null path, bind, offset or magnitude: no row matches, and a
   // negation keeps the absent rows only, as on the other rails.
   if (filter === null) return orWhere(arms);
-  const positive = buildMapAwareFilter(rule.field, filter, options);
+  const positive = buildMapAwareFilter(rule.field, filter, options, resolvedWalk);
   const nested = NEGATED_RANGE_OPERATORS.includes(rule.dateOperator) ? notLeaf(positive) : positive;
   return orWhere([nested, ...arms]);
 };

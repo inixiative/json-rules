@@ -4,8 +4,15 @@ import { compileWithLens } from '../lens/compileUnderLens';
 import type { Condition } from '../types';
 import { buildCondition } from './condition';
 import { foldRelationFilters } from './foldRelations';
-import { recordRefs } from './sentinels';
-import type { PrismaBuildState, PrismaStep, ToPrismaOptions, ToPrismaResult } from './types';
+import { emittedSequence, readRefAt, recordRefs, type SentinelRef } from './sentinels';
+import type {
+  GroupByStep,
+  PrismaBuildState,
+  PrismaStep,
+  ToPrismaOptions,
+  ToPrismaResult,
+  WhereStep,
+} from './types';
 
 const normalizeOptions = (options?: ToPrismaOptions): ToPrismaOptions | undefined =>
   options?.map
@@ -46,24 +53,77 @@ export type {
 export const toPrisma = (rule: Condition, compileOptions?: ToPrismaOptions): ToPrismaResult =>
   compileWithLens(rule, compileOptions, 'toPrisma', compilePrisma);
 
+/** Drop groupBy steps unreachable from the final `where` (e.g. from folded-away arms) and compact
+ *  surviving `{ __step }` indices in-place on freshly emitted sentinels. */
+const pruneUnreferencedSteps = (
+  groupBySteps: (GroupByStep & { refs?: SentinelRef[] })[],
+  whereStep: WhereStep & { refs?: SentinelRef[] },
+): PrismaStep[] => {
+  if (groupBySteps.length === 0) return [whereStep];
+  const reachable = new Set<number>();
+  const queue: number[] = [];
+  const enqueueFrom = (root: unknown, refs: readonly SentinelRef[] | undefined): void => {
+    for (const { path } of refs ?? []) {
+      const ref = readRefAt(root, path) as { __step?: unknown } | undefined;
+      if (ref && typeof ref.__step === 'number' && !reachable.has(ref.__step)) {
+        reachable.add(ref.__step);
+        queue.push(ref.__step);
+      }
+    }
+  };
+  enqueueFrom(whereStep.where, whereStep.refs);
+  while (queue.length > 0) {
+    const idx = queue.pop() as number;
+    const step = groupBySteps[idx];
+    if (step) enqueueFrom(step.args, step.refs);
+  }
+  if (reachable.size === groupBySteps.length) return [...groupBySteps, whereStep];
+  const keptIndices = [...reachable].sort((a, b) => a - b);
+  const remap = new Map<number, number>();
+  for (let newIdx = 0; newIdx < keptIndices.length; newIdx++) {
+    remap.set(keptIndices[newIdx], newIdx);
+  }
+  const renumbered = new WeakSet<object>();
+  const renumber = (root: unknown, refs: readonly SentinelRef[] | undefined): void => {
+    for (const { path } of refs ?? []) {
+      const ref = readRefAt(root, path) as { __step?: number } | undefined;
+      if (ref && typeof ref.__step === 'number' && !renumbered.has(ref)) {
+        renumbered.add(ref);
+        const mapped = remap.get(ref.__step);
+        if (mapped !== undefined) ref.__step = mapped;
+      }
+    }
+  };
+  const keptSteps = keptIndices.map((idx) => {
+    const step = groupBySteps[idx];
+    renumber(step.args, step.refs);
+    return step;
+  });
+  renumber(whereStep.where, whereStep.refs);
+  return [...keptSteps, whereStep];
+};
+
 const compilePrisma = (condition: Condition, options?: ToPrismaOptions): ToPrismaResult => {
   const state: PrismaBuildState = { steps: [] };
   const normalized = normalizeOptions(options);
-  // One relation filter per to-one hop: Prisma joins once per filter object.
+  const emittedBefore = emittedSequence();
+  const built = buildCondition(condition, normalized, state);
+  const hasSentinels = emittedSequence() !== emittedBefore;
+  // Fold relation filters, boolean structure, and redundant clauses across the compiled tree.
   const where = foldRelationFilters(
-    buildCondition(condition, normalized, state),
+    built,
     normalized?.map as LensFieldMap | undefined,
     normalized?.model,
   );
+  if (!hasSentinels) {
+    return { steps: [{ operation: 'where' as const, where }] };
+  }
   // Each step records where its own references sit; nothing else is ever resolved.
   const withRefs = <S extends PrismaStep>(step: S, root: unknown): S => {
     const refs = recordRefs(root);
     return refs.length ? { ...step, refs } : step;
   };
-  return {
-    steps: [
-      ...state.steps.map((step) => withRefs(step, step.args)),
-      withRefs({ operation: 'where' as const, where }, where),
-    ],
-  };
+  const groupBySteps = state.steps.map((step) => withRefs(step, step.args));
+  const whereStep = withRefs({ operation: 'where' as const, where }, where);
+  return { steps: pruneUnreferencedSteps(groupBySteps, whereStep) };
 };

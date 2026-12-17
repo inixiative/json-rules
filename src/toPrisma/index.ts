@@ -4,7 +4,8 @@ import { compileWithLens } from '../lens/compileUnderLens';
 import type { Condition } from '../types';
 import { buildCondition } from './condition';
 import { foldRelationFilters } from './foldRelations';
-import { emittedSequence, readRefAt, recordRefs, type SentinelRef } from './sentinels';
+import { foldGroupBySteps } from './foldSteps';
+import { readRefAt, recordRefs, type SentinelRef } from './sentinels';
 import type {
   GroupByStep,
   PrismaBuildState,
@@ -106,24 +107,19 @@ const pruneUnreferencedSteps = (
 const compilePrisma = (condition: Condition, options?: ToPrismaOptions): ToPrismaResult => {
   const state: PrismaBuildState = { steps: [] };
   const normalized = normalizeOptions(options);
-  const emittedBefore = emittedSequence();
   const built = buildCondition(condition, normalized, state);
-  const hasSentinels = emittedSequence() !== emittedBefore;
-  // Fold relation filters, boolean structure, and redundant clauses across the compiled tree.
-  const where = foldRelationFilters(
-    built,
-    normalized?.map as LensFieldMap | undefined,
-    normalized?.model,
-  );
-  if (!hasSentinels) {
-    return { steps: [{ operation: 'where' as const, where }] };
-  }
+  const map = normalized?.map as LensFieldMap | undefined;
+  const model = normalized?.model;
+  // Fold relation filters, boolean structure, and scalar/date bounds, then merge compatible groupBy steps.
+  const folded = foldRelationFilters(built, map, model, normalized?.datasource?.provider);
+  const where = foldGroupBySteps(folded, state, map, model);
   // Each step records where its own references sit; nothing else is ever resolved.
   const withRefs = <S extends PrismaStep>(step: S, root: unknown): S => {
     const refs = recordRefs(root);
     return refs.length ? { ...step, refs } : step;
   };
-  const groupBySteps = state.steps.map((step) => withRefs(step, step.args));
   const whereStep = withRefs({ operation: 'where' as const, where }, where);
+  if (state.steps.length === 0) return { steps: [whereStep] };
+  const groupBySteps = state.steps.map((step) => withRefs(step, step.args));
   return { steps: pruneUnreferencedSteps(groupBySteps, whereStep) };
 };

@@ -113,8 +113,14 @@ export const buildDateRule = (
         throw noCompiledForm('toSql', `A weekday list read from the row ('${rule.path}')`);
       const numbers = dayNumbers(source.value);
       if (numbers === null) return noOperandSql(field.sql, negated, nullable);
+      const unique = [...new Set(numbers)];
+      if (unique.length === 0) return negated ? 'TRUE' : 'FALSE';
+      if (unique.length === 7) {
+        if (negated) return nullable ? `${field.sql} IS NULL` : 'FALSE';
+        return nullable ? `${field.sql} IS NOT NULL` : 'TRUE';
+      }
       const zone = nextParam(state, dateConfigOf(state).timeZone);
-      const days = nextParam(state, numbers);
+      const days = nextParam(state, unique);
       const dow = `EXTRACT(DOW FROM (${asInstant(field, state)} AT TIME ZONE ${zone}))`;
       if (rule.dateOperator === DateOperator.dayIn) return `${dow} = ANY(${days})`;
       return nullable ? orNull(field.sql, `${dow} <> ALL(${days})`) : `${dow} <> ALL(${days})`;

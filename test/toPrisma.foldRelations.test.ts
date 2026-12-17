@@ -1,5 +1,15 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { type Condition, createLens, type LensNarrowing, Operator, toPrisma } from '../index';
+import {
+  ArrayOperator,
+  type Condition,
+  check,
+  createLens,
+  DateOperator,
+  executePrismaPlan,
+  type LensNarrowing,
+  Operator,
+  toPrisma,
+} from '../index';
 import { foldRelationFilters } from '../src/toPrisma/foldRelations';
 import { getWhere } from './fixtures/helpers';
 import { agree, openRails, map as railsMap } from './rails/harness';
@@ -363,6 +373,135 @@ describe('foldRelationFilters — the same rows on a real database', () => {
     for (const rule of rules) {
       const result = await rails.run(rule, { lens });
       expect(result).toEqual(agree(result.check as number[]));
+    }
+  });
+
+  it('date, discrete Int, balance groupBy merges, and filtered extremal windows agree on a real DB', async () => {
+    const d1 = new Date('2024-01-01T00:00:00Z');
+    const d2 = new Date('2025-01-01T00:00:00Z');
+    const d3 = new Date('2026-01-01T00:00:00Z');
+
+    const scalarRules: Condition[] = [
+      // Discrete Int bounds (`age > 24 AND age < 26` → `equals: 25`)
+      {
+        all: [
+          { field: 'age', operator: Operator.greaterThan, value: 24 },
+          { field: 'age', operator: Operator.lessThan, value: 26 },
+        ],
+      },
+      // DateTime range narrowed against NOT BETWEEN + dead null arm pruned
+      {
+        all: [
+          { field: 'createdAt', operator: Operator.exists },
+          { field: 'createdAt', dateOperator: DateOperator.notAfter, value: d3 },
+          { field: 'createdAt', dateOperator: DateOperator.notBetween, value: [d1, d2] },
+        ],
+      },
+    ];
+    for (const rule of scalarRules) {
+      const result = await rails.run(rule);
+      expect(result).toEqual(agree(result.check as number[]));
+    }
+
+    const relationRules: Condition[] = [
+      // Merged count range (atLeast 1 AND atMost 2 → 1 groupBy step!)
+      {
+        all: [
+          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 1, condition: true },
+          { field: 'posts', arrayOperator: ArrayOperator.atMost, count: 2, condition: true },
+        ],
+      },
+      // Merged sum + count on same relation (both positive → 1 groupBy step!)
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.greaterThanEquals,
+            value: 5,
+          },
+          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 1, condition: true },
+        ],
+      },
+      // Nullable views: sum >= 5 AND sum <= 50 (safe complement — must agree on all-NULL rows!)
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.greaterThanEquals,
+            value: 5,
+          },
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.lessThanEquals,
+            value: 50,
+          },
+        ],
+      },
+      // Contradictory sum bounds (0 groupBy steps → empty set)
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.greaterThanEquals,
+            value: 100,
+          },
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.lessThanEquals,
+            value: 10,
+          },
+        ],
+      },
+    ];
+
+    for (const rule of relationRules) {
+      const result = await rails.run(rule);
+      expect(result.prisma).toEqual(result.check);
+    }
+
+    // Filtered aligned extremal windows (`any`, `none`, `all`) — Prisma vs check() parity on real DB.
+    const extremalRules: Condition[] = [
+      {
+        field: 'posts',
+        filter: { field: 'title', operator: Operator.exists },
+        orderBy: [{ field: 'views', dir: 'desc' }],
+        take: 1,
+        arrayOperator: ArrayOperator.any,
+        condition: { field: 'views', operator: Operator.greaterThan, value: 10 },
+      },
+      {
+        field: 'posts',
+        filter: { field: 'title', operator: Operator.exists },
+        orderBy: [{ field: 'views', dir: 'desc' }],
+        take: 1,
+        arrayOperator: ArrayOperator.none,
+        condition: { field: 'views', operator: Operator.greaterThan, value: 10 },
+      },
+      {
+        field: 'posts',
+        filter: { field: 'title', operator: Operator.exists },
+        orderBy: [{ field: 'views', dir: 'desc' }],
+        take: 1,
+        arrayOperator: ArrayOperator.all,
+        condition: { field: 'views', operator: Operator.lessThan, value: 20 },
+      },
+    ];
+    for (const rule of extremalRules) {
+      const plan = toPrisma(rule, { map: railsMap, model: 'User' });
+      const where = await executePrismaPlan(plan, rails.prisma as never);
+      const prismaIds = (
+        await rails.prisma.user.findMany({ where: where as never, orderBy: { id: 'asc' } })
+      ).map((u) => u.id);
+      const checkIds = rails.rows
+        .filter((r) => check(rule, r) === true)
+        .map((r) => r.id as number)
+        .sort((a, b) => a - b);
+      expect(prismaIds).toEqual(checkIds);
     }
   });
 });

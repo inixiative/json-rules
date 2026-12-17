@@ -40,6 +40,7 @@ import {
   AGGREGATE_MODES,
   CONTAINS_OPERATORS,
   catalogEntry,
+  comparatorOf,
   countsInAStep,
   DAY_NAMES,
   EQUALITY_OPERATORS,
@@ -67,7 +68,7 @@ import {
 import { patternProblem } from './pattern';
 import { parseScopeRef, pathSegments, type ScopeRef, scopeOutOfBounds } from './scope';
 import { aggregateFieldRequired, aggregateItemProblem } from './toPrisma/aggregate';
-import { columnCompare, columnCompareError } from './toPrisma/columnRef';
+import { columnCompare, columnCompareError, dateColumnCompare } from './toPrisma/columnRef';
 import { groupPath } from './toPrisma/groupStep';
 import { conditionShape, conjuncts, leafSources, valueRefs, visitCondition } from './traverse';
 import type {
@@ -75,6 +76,7 @@ import type {
   ArrayRule,
   Condition,
   DateExpr,
+  DateRule,
   Rule,
   ValueAggregateMode,
   WindowFields,
@@ -1302,8 +1304,25 @@ const validateDateRule = (
     return;
   }
 
-  if (validateSource(rule, path, context, depth) === null) return;
+  const allowDateColumnCompare = comparatorOf(operator, 'date') !== undefined;
+  if (validateSource(rule, path, context, depth, allowDateColumnCompare) === null) return;
   rejectSqlRowRange(rule, operator, path, context);
+  if (context.target === 'toPrisma' && typeof rule.path === 'string' && allowDateColumnCompare) {
+    const compare = dateColumnCompare(
+      rule as unknown as DateRule,
+      context.map,
+      context.scopeModels[depth - 1],
+      depth > 1,
+      context.stepScopes[depth - 1] === true,
+    );
+    if ('problem' in compare)
+      pushIssue(
+        context,
+        `${path}.path`,
+        'unsupported_prisma_path',
+        columnCompareError(rule.path, compare.problem).message,
+      );
+  }
   if (typeof rule.path === 'string' || typeof rule.bind === 'string') return;
 
   // Structured date expressions: ago/ahead, this/last/next, start/end.
@@ -1511,7 +1530,12 @@ const validateWindow = (
   }
 
   if ('filter' in rule && rule.filter !== undefined) {
-    enterScope(context, depth, rule.field);
+    enterScope(
+      context,
+      depth,
+      rule.field,
+      'aggregate' in rule || countsInAStep(rule as unknown as ArrayRule),
+    );
     validateCondition(rule.filter, `${path}.filter`, context, depth + 1);
   }
 

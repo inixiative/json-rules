@@ -9,16 +9,10 @@
 export type SentinelRef = { path: (string | number)[] };
 
 const EMITTED = new WeakSet<object>();
-let emittedCounter = 0;
-
-/** Monotonic count of references emitted so far; callers snapshot before/after a compile to skip
- *  walking trees that emitted zero sentinels. */
-export const emittedSequence = (): number => emittedCounter;
 
 /** A reference this compile emits. */
 export const emit = <T extends object>(sentinel: T): T => {
   EMITTED.add(sentinel);
-  emittedCounter += 1;
   return sentinel;
 };
 

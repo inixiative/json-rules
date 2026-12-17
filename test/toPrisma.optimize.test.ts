@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'bun:test';
-import { ArrayOperator, executePrismaPlan, Operator, toPrisma } from '../index';
+import {
+  ArrayOperator,
+  check,
+  DateOperator,
+  executePrismaPlan,
+  Operator,
+  toPrisma,
+  validateRule,
+} from '../index';
 import type { LensFieldMap } from '../src/fieldMap/types';
+import { negate } from '../src/negate';
 import { foldRelationFilters } from '../src/toPrisma/foldRelations';
 import type { GroupByStep } from '../src/toPrisma/types';
 import { getWhere } from './fixtures/helpers';
@@ -12,6 +21,8 @@ const map: LensFieldMap = {
         id: { kind: 'scalar', type: 'String', isRequired: true },
         status: { kind: 'scalar', type: 'String', isRequired: true },
         active: { kind: 'scalar', type: 'Boolean', isRequired: true },
+        version: { kind: 'scalar', type: 'Int', isRequired: true },
+        createdAt: { kind: 'scalar', type: 'DateTime', isRequired: true },
         expiresAt: { kind: 'scalar', type: 'DateTime', isRequired: false },
         meta: { kind: 'scalar', type: 'Json', isRequired: false },
         org: { kind: 'object', type: 'Org', isRequired: false },
@@ -32,6 +43,7 @@ const map: LensFieldMap = {
         id: { kind: 'scalar', type: 'String', isRequired: true },
         authorId: { kind: 'scalar', type: 'String', isRequired: true },
         views: { kind: 'scalar', type: 'Int', isRequired: false },
+        amount: { kind: 'scalar', type: 'Int', isRequired: true },
         published: { kind: 'scalar', type: 'Boolean', isRequired: true },
         author: {
           kind: 'object',
@@ -269,5 +281,453 @@ describe('toPrisma plan optimizations', () => {
         'User',
       ),
     ).toEqual({ expiresAt: { gt: now } });
+  });
+
+  it('tightens DateTime & discrete Int bounds, prunes dead null arms, and narrows range complements', () => {
+    const d1 = new Date('2026-01-01T00:00:00Z');
+    const d2 = new Date('2026-02-01T00:00:00Z');
+    const d3 = new Date('2026-03-01T00:00:00Z');
+
+    // DateTime interval merge + contradiction.
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'expiresAt', dateOperator: DateOperator.onOrAfter, value: d1 },
+              { field: 'expiresAt', dateOperator: DateOperator.before, value: d3 },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ expiresAt: { gte: d1, lt: d3 } });
+
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'expiresAt', dateOperator: DateOperator.after, value: d3 },
+              { field: 'expiresAt', dateOperator: DateOperator.before, value: d1 },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ OR: [] });
+
+    // exists(expiresAt) AND notAfter(expiresAt, d2) prunes `{ equals: null }` and `{ not: null }`.
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'expiresAt', operator: Operator.exists },
+              { field: 'expiresAt', dateOperator: DateOperator.notAfter, value: d2 },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ expiresAt: { lte: d2 } });
+
+    // Range complement narrowed by an overlapping lower bound: >= d2 AND NOT [d1, d3] → > d3.
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'createdAt', dateOperator: DateOperator.onOrAfter, value: d2 },
+              { field: 'createdAt', dateOperator: DateOperator.notBetween, value: [d1, d3] },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ createdAt: { gt: d3 } });
+
+    // Range complement completely enclosing a positive interval collapses to matchNothing.
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'createdAt', dateOperator: DateOperator.between, value: [d1, d2] },
+              { field: 'createdAt', dateOperator: DateOperator.notBetween, value: [d1, d3] },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ OR: [] });
+
+    // Discrete Int bounds: > 2 AND < 4 → equals 3; > 2 AND < 3 → matchNothing.
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'version', operator: Operator.greaterThan, value: 2 },
+              { field: 'version', operator: Operator.lessThan, value: 4 },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ version: { equals: 3 } });
+
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'version', operator: Operator.greaterThan, value: 2 },
+              { field: 'version', operator: Operator.lessThan, value: 3 },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ OR: [] });
+
+    // MySQL collation safety: case-only String contradiction is NOT collapsed under mysql.
+    const mysqlFold = foldRelationFilters(
+      { AND: [{ status: { equals: 'Admin' } }, { status: { equals: 'admin' } }] },
+      map,
+      'User',
+      'mysql',
+    );
+    expect(mysqlFold).not.toEqual({ OR: [] });
+    expect(
+      foldRelationFilters(
+        { AND: [{ status: { equals: 'Admin' } }, { status: { equals: 'other' } }] },
+        map,
+        'User',
+        'mysql',
+      ),
+    ).toEqual({ OR: [] });
+  });
+
+  it('compiles same-model DateTime column comparisons via prisma.fields in toPrisma & validateRule', async () => {
+    const rule = {
+      field: 'expiresAt',
+      dateOperator: DateOperator.notBefore,
+      path: 'createdAt',
+    };
+    expect(validateRule(rule, { target: 'toPrisma', map, model: 'User' }).ok).toBe(true);
+    const plan = toPrisma(rule, opts);
+    expect(groupBySteps(plan)).toHaveLength(0);
+    const fieldRef = { __col: 'createdAt' };
+    const where = await executePrismaPlan(plan, {
+      user: { fields: { createdAt: fieldRef } },
+    });
+    expect(where).toEqual({
+      OR: [{ expiresAt: { gte: fieldRef } }, { expiresAt: { equals: null } }],
+    });
+
+    // Positive DateTime column comparison needs no null arm.
+    const afterRule = {
+      field: 'expiresAt',
+      dateOperator: DateOperator.after,
+      path: 'createdAt',
+    };
+    expect(validateRule(afterRule, { target: 'toPrisma', map, model: 'User' }).ok).toBe(true);
+    const afterWhere = await executePrismaPlan(toPrisma(afterRule, opts), {
+      user: { fields: { createdAt: fieldRef } },
+    });
+    expect(afterWhere).toEqual({ expiresAt: { gt: fieldRef } });
+  });
+
+  it('merges compatible groupBy steps, tightens balance having bounds, and guards nullable SUM', () => {
+    const published = { field: 'published', operator: Operator.equals, value: true };
+
+    // Balance range on required `amount`: sum >= 100 AND sum <= 500 merges into 1 groupBy step!
+    const balanceRange = toPrisma(
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'amount' },
+            condition: published,
+            operator: Operator.greaterThanEquals,
+            value: 100,
+          },
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'amount' },
+            condition: published,
+            operator: Operator.lessThanEquals,
+            value: 500,
+          },
+        ],
+      },
+      opts,
+    );
+    expect(groupBySteps(balanceRange)).toHaveLength(1);
+    expect(groupBySteps(balanceRange)[0].args.having).toEqual({
+      amount: { _sum: { gte: 100, lte: 500 } },
+    });
+
+    // Contradictory balance bounds collapse to matchNothing with 0 groupBy steps!
+    const balanceImpossible = toPrisma(
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'amount' },
+            condition: published,
+            operator: Operator.greaterThanEquals,
+            value: 500,
+          },
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'amount' },
+            condition: published,
+            operator: Operator.lessThanEquals,
+            value: 100,
+          },
+        ],
+      },
+      opts,
+    );
+    expect(groupBySteps(balanceImpossible)).toHaveLength(0);
+    expect(getWhere(balanceImpossible)).toEqual({ OR: [] });
+
+    // Multi-aggregate merge: sum(amount) >= 100 AND atLeast 3 published posts → 1 groupBy step!
+    const sumAndCount = toPrisma(
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'amount' },
+            condition: published,
+            operator: Operator.greaterThanEquals,
+            value: 100,
+          },
+          {
+            field: 'posts',
+            arrayOperator: ArrayOperator.atLeast,
+            count: 3,
+            condition: published,
+          },
+        ],
+      },
+      opts,
+    );
+    expect(groupBySteps(sumAndCount)).toHaveLength(1);
+    expect(groupBySteps(sumAndCount)[0].args.having).toEqual({
+      AND: [{ amount: { _sum: { gte: 100 } } }, { authorId: { _count: { gte: 3 } } }],
+    });
+
+    // Redundant `posts: { some: {} }` drops beside a positive groupBy step on `posts`.
+    const sumAndNotEmpty = toPrisma(
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'amount' },
+            operator: Operator.greaterThanEquals,
+            value: 100,
+          },
+          { field: 'posts', arrayOperator: ArrayOperator.notEmpty },
+        ],
+      },
+      opts,
+    );
+    expect(groupBySteps(sumAndNotEmpty)).toHaveLength(1);
+    expect(getWhere(sumAndNotEmpty)).toEqual({ id: { in: { __step: 0 } } });
+
+    // Nullable `views` `sum <= 50` (NOT-IN complement) must NOT merge with a positive step
+    // because SQL SUM over all-NULL rows returns NULL rather than 0.
+    const nullableComplement = toPrisma(
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.greaterThanEquals,
+            value: 10,
+          },
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.lessThanEquals,
+            value: 50,
+          },
+        ],
+      },
+      opts,
+    );
+    // `views` is nullable: positive step stays IN and complement step stays NOT-IN (2 steps).
+    expect(groupBySteps(nullableComplement)).toHaveLength(2);
+  });
+
+  it('supports filtered aligned extremal windows (any, none, all) with exact check() parity', () => {
+    const filteredNone = {
+      field: 'posts',
+      filter: { field: 'published', operator: Operator.equals, value: true },
+      orderBy: [{ field: 'amount', dir: 'desc' as const }],
+      take: 1,
+      arrayOperator: ArrayOperator.none,
+      condition: { field: 'amount', operator: Operator.greaterThan, value: 100 },
+    };
+    expect(validateRule(filteredNone, { target: 'toPrisma', map, model: 'User' }).ok).toBe(true);
+    expect(getWhere(toPrisma(filteredNone, opts))).toEqual({
+      posts: {
+        none: { AND: [{ published: { equals: true } }, { amount: { gt: 100 } }] },
+      },
+    });
+
+    // Verify check() semantics on empty, all-filtered-out, and matching latest rows.
+    const rows = [
+      { posts: [] },
+      { posts: [{ published: false, amount: 500 }] },
+      {
+        posts: [
+          { published: true, amount: 50 },
+          { published: false, amount: 999 },
+        ],
+      },
+      {
+        posts: [
+          { published: true, amount: 50 },
+          { published: true, amount: 150 },
+        ],
+      },
+    ];
+    expect(rows.map((r) => check(filteredNone, r) === true)).toEqual([true, true, true, false]);
+  });
+
+  it('reconciles mode:insensitive LIKE escaping between equals and in, drops reversed OR ranges, and chains NOT ranges', () => {
+    // AND: insensitive `equals` ('a\\_b') ∩ `in` (['a_b', 'other']) must match 'a_b' (escaped).
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'status', operator: Operator.equals, value: 'a_b', caseInsensitive: true },
+              {
+                field: 'status',
+                operator: Operator.in,
+                value: ['a_b', 'other'],
+                caseInsensitive: true,
+              },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ status: { equals: 'a\\_b', mode: 'insensitive' } });
+
+    // OR: insensitive `equals` + `equals` with LIKE metacharacters must emit unescaped `in`.
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            any: [
+              { field: 'status', operator: Operator.equals, value: 'a_b', caseInsensitive: true },
+              { field: 'status', operator: Operator.equals, value: 'c%d', caseInsensitive: true },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ status: { in: ['a_b', 'c%d'], mode: 'insensitive' } });
+
+    // AND: insensitive `in` ∩ `in` narrowing to 1 value must escape LIKE metacharacters for `equals`.
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              {
+                field: 'status',
+                operator: Operator.in,
+                value: ['a_b', 'c%d'],
+                caseInsensitive: true,
+              },
+              {
+                field: 'status',
+                operator: Operator.in,
+                value: ['a_b', 'x'],
+                caseInsensitive: true,
+              },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ status: { equals: 'a\\_b', mode: 'insensitive' } });
+
+    // Reversed `{ gte: 10, lte: 5 }` in OR is dead and must NOT swallow sibling `{ equals: 7 }`.
+    expect(
+      foldRelationFilters(
+        { OR: [{ version: { gte: 10, lte: 5 } }, { version: { equals: 7 } }] },
+        map,
+        'User',
+      ),
+    ).toEqual({ version: { equals: 7 } });
+
+    // Multiple overlapping `NOT` ranges chain cleanly against an outer bound.
+    expect(
+      foldRelationFilters(
+        {
+          AND: [
+            { version: { gte: 1 } },
+            { NOT: { version: { gte: 0, lte: 5 } } },
+            { NOT: { version: { gte: 4, lte: 8 } } },
+          ],
+        },
+        map,
+        'User',
+      ),
+    ).toEqual({ version: { gte: 9 } });
+  });
+
+  it('supports DateTime columnCompare inside if/then and preserves 3VL negate() parity on NULL rhs', () => {
+    const cond = {
+      if: { field: 'expiresAt', dateOperator: DateOperator.before, path: 'createdAt' },
+      then: { field: 'status', operator: Operator.equals, value: 'expired' },
+    };
+    expect(validateRule(cond, { target: 'toPrisma', map, model: 'User' }).ok).toBe(true);
+    expect(() => toPrisma(cond, opts)).not.toThrow();
+
+    // Exhaustive 4-quadrant 3VL parity for negate() across all 6 ordered date column-compare ops.
+    const d1 = new Date('2026-01-01T00:00:00Z');
+    const d2 = new Date('2026-06-01T00:00:00Z');
+    const rows = [
+      { expiresAt: null, createdAt: null },
+      { expiresAt: null, createdAt: d1 },
+      { expiresAt: d1, createdAt: null },
+      { expiresAt: d1, createdAt: d2 },
+      { expiresAt: d1, createdAt: d1 },
+      { expiresAt: d2, createdAt: d1 },
+    ];
+    for (const dateOperator of [
+      DateOperator.before,
+      DateOperator.after,
+      DateOperator.onOrBefore,
+      DateOperator.onOrAfter,
+      DateOperator.notBefore,
+      DateOperator.notAfter,
+    ]) {
+      const rule = { field: 'expiresAt', dateOperator, path: 'createdAt' };
+      const neg = negate(rule);
+      for (const row of rows) {
+        expect(check(neg, row) === true).toBe(check(rule, row) !== true);
+      }
+    }
+
+    // validateRule rejects same-model path inside `filter` of an AggregateRule / counting ArrayRule.
+    const badAggFilter = {
+      field: 'posts',
+      filter: { field: 'views', operator: Operator.greaterThan, path: '$.amount' },
+      aggregate: { mode: 'sum' as const, field: 'amount' },
+      operator: Operator.greaterThanEquals,
+      value: 100,
+    };
+    expect(validateRule(badAggFilter, { target: 'toPrisma', map, model: 'User' }).ok).toBe(false);
+    expect(() => toPrisma(badAggFilter, opts)).toThrow();
   });
 });

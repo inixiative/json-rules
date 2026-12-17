@@ -468,4 +468,195 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
       }
     }
   });
+
+  it('tightens Date, numeric/version, and aggregate balance intervals and catches contradictions', () => {
+    const d1 = new Date('2026-01-01T00:00:00Z');
+    const d2 = new Date('2026-03-01T00:00:00Z');
+    const d3 = new Date('2026-06-01T00:00:00Z');
+
+    // Date closed bounds merge to between; reversed bounds collapse to false.
+    expect(
+      simplifyCondition({
+        all: [
+          { field: 'createdAt', dateOperator: DateOperator.onOrAfter, value: d1 },
+          { field: 'createdAt', dateOperator: DateOperator.onOrBefore, value: d3 },
+        ],
+      }),
+    ).toEqual({
+      field: 'createdAt',
+      dateOperator: DateOperator.between,
+      value: [d1, d3],
+    });
+
+    expect(
+      simplifyCondition({
+        all: [
+          { field: 'createdAt', dateOperator: DateOperator.after, value: d3 },
+          { field: 'createdAt', dateOperator: DateOperator.before, value: d1 },
+        ],
+      }),
+    ).toBe(false);
+
+    // Date OR subsumption drops narrower arm.
+    expect(
+      simplifyCondition({
+        any: [
+          { field: 'createdAt', dateOperator: DateOperator.after, value: d2 },
+          { field: 'createdAt', dateOperator: DateOperator.after, value: d1 },
+        ],
+      }),
+    ).toEqual({ field: 'createdAt', dateOperator: DateOperator.after, value: d1 });
+
+    // Numeric interval tightening (schemaless simplify keeps `discrete: false` so float runtime
+    // values like 2.5 preserve check() parity even when `coerceType: 'Int'`).
+    expect(
+      simplifyCondition({
+        all: [
+          { field: 'version', operator: Operator.greaterThanEquals, value: 3, coerceType: 'Int' },
+          { field: 'version', operator: Operator.lessThanEquals, value: 3, coerceType: 'Int' },
+        ],
+      }),
+    ).toEqual({ field: 'version', operator: Operator.equals, value: 3, coerceType: 'Int' });
+
+    const floatSafe = {
+      all: [
+        { field: 'version', operator: Operator.greaterThan, value: 2, coerceType: 'Int' as const },
+        { field: 'version', operator: Operator.lessThan, value: 3, coerceType: 'Int' as const },
+      ],
+    };
+    expect(simplifyCondition(floatSafe)).toEqual(floatSafe);
+    expect(check(floatSafe, { version: 2.5 })).toBe(true);
+
+    // `coerceType: 'String'` compares lexicographically ('2' > '10' && '2' < '5'), never numerically.
+    const stringCoerced = {
+      all: [
+        { field: 'code', operator: Operator.greaterThan, value: 10, coerceType: 'String' as const },
+        { field: 'code', operator: Operator.lessThan, value: 5, coerceType: 'String' as const },
+      ],
+    };
+    expect(simplifyCondition(stringCoerced)).toEqual(stringCoerced);
+    expect(check(stringCoerced, { code: '2' })).toBe(true);
+
+    const pickStringCoerced = {
+      all: [
+        {
+          field: 'items',
+          aggregate: { mode: 'pick' as const, field: 'code' },
+          orderBy: [{ field: 'code', dir: 'asc' as const }],
+          take: 1,
+          operator: Operator.greaterThan,
+          value: 10,
+          coerceType: 'String' as const,
+        },
+        {
+          field: 'items',
+          aggregate: { mode: 'pick' as const, field: 'code' },
+          orderBy: [{ field: 'code', dir: 'asc' as const }],
+          take: 1,
+          operator: Operator.lessThan,
+          value: 5,
+          coerceType: 'String' as const,
+        },
+      ],
+    };
+    expect(simplifyCondition(pickStringCoerced)).toEqual(pickStringCoerced);
+    expect(check(pickStringCoerced, { items: [{ code: '2' }] })).toBe(true);
+
+    // Numeric `in` intersected with lower bound drops out-of-range literals.
+    expect(
+      simplifyCondition({
+        all: [
+          { field: 'version', operator: Operator.in, value: [1, 2, 5, 8], coerceType: 'Int' },
+          { field: 'version', operator: Operator.greaterThanEquals, value: 3, coerceType: 'Int' },
+        ],
+      }),
+    ).toEqual({ field: 'version', operator: Operator.in, value: [5, 8], coerceType: 'Int' });
+
+    // Balance aggregate tightening: sum >= 100 AND sum <= 500 → between [100, 500]; empty → false.
+    const aggBase = {
+      field: 'entries',
+      aggregate: { mode: 'sum' as const, field: 'amount' },
+    };
+    expect(
+      simplifyCondition({
+        all: [
+          { ...aggBase, operator: Operator.greaterThanEquals, value: 100 },
+          { ...aggBase, operator: Operator.lessThanEquals, value: 500 },
+        ],
+      }),
+    ).toEqual({ ...aggBase, operator: Operator.between, value: [100, 500] });
+
+    expect(
+      simplifyCondition({
+        all: [
+          { ...aggBase, operator: Operator.greaterThanEquals, value: 500 },
+          { ...aggBase, operator: Operator.lessThan, value: 100 },
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it('merges unwindowed array count/presence bounds and prunes dead null arms beside present paths', () => {
+    const published = {
+      field: 'published',
+      operator: Operator.equals,
+      value: true,
+    };
+
+    // atLeast 2 AND atMost 2 → exactly 2.
+    expect(
+      simplifyCondition({
+        all: [
+          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 2, condition: published },
+          { field: 'posts', arrayOperator: ArrayOperator.atMost, count: 2, condition: published },
+        ],
+      }),
+    ).toEqual({
+      field: 'posts',
+      arrayOperator: ArrayOperator.exactly,
+      count: 2,
+      condition: published,
+    });
+
+    // atLeast 5 AND atMost 3 → false.
+    expect(
+      simplifyCondition({
+        all: [
+          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 5, condition: published },
+          { field: 'posts', arrayOperator: ArrayOperator.atMost, count: 3, condition: published },
+        ],
+      }),
+    ).toBe(false);
+
+    // any(C) AND atLeast 2(C) → atLeast 2(C).
+    expect(
+      simplifyCondition({
+        all: [
+          { field: 'posts', arrayOperator: ArrayOperator.any, condition: published },
+          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 2, condition: published },
+        ],
+      }),
+    ).toEqual({
+      field: 'posts',
+      arrayOperator: ArrayOperator.atLeast,
+      count: 2,
+      condition: published,
+    });
+
+    // Dead `equals: null` / `notExists` inside sibling `any` pruned when path is guaranteed present.
+    const cutoff = new Date('2026-12-31T00:00:00Z');
+    expect(
+      simplifyCondition({
+        all: [
+          { field: 'expiresAt', operator: Operator.exists },
+          {
+            any: [
+              { field: 'expiresAt', operator: Operator.equals, value: null },
+              { field: 'expiresAt', dateOperator: DateOperator.after, value: cutoff },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({ field: 'expiresAt', dateOperator: DateOperator.after, value: cutoff });
+  });
 });

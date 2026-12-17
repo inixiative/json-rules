@@ -56,8 +56,21 @@ export const isNullOverNoValues = (
 
 const conditionOpAndField = (condition: unknown): { op: string; field: string } | null => {
   if (typeof condition !== 'object' || condition === null) return null;
-  const c = condition as Record<string, unknown>;
-  const shape = conditionShape(c);
+  let c = condition as Record<string, unknown>;
+  let shape = conditionShape(c);
+  // Unwrap trivial single-arm logical wrappers (e.g. from `andCondition` / `orCondition`).
+  while ((shape === 'all' || shape === 'any') && c.error === undefined) {
+    const list = c[shape];
+    if (
+      !Array.isArray(list) ||
+      list.length !== 1 ||
+      typeof list[0] !== 'object' ||
+      list[0] === null
+    )
+      return null;
+    c = list[0] as Record<string, unknown>;
+    shape = conditionShape(c);
+  }
   if ((shape !== 'field' && shape !== 'date') || typeof c.field !== 'string') return null;
   return { op: String(shape === 'date' ? c.dateOperator : c.operator), field: c.field };
 };
@@ -67,25 +80,26 @@ const conditionOpAndField = (condition: unknown): { op: string; field: string } 
  *
  * When `take: 1` selects the extremal element (max via desc / min via asc; NULLs sort last, so
  * it is the extreme non-null value when there is one) and the condition compares that same
- * ordered field with a monotonic operator, the windowed predicate collapses to un-windowed
- * array rules:
- *   - any + (desc & lower-bound) | (asc & upper-bound)  ⟺  some element satisfies it
- *   - all + (desc & upper-bound) | (asc & lower-bound)  ⟺  the array is empty, or some element
- *     has a value and every element with one satisfies it
+ * ordered field with a monotonic positive operator, the windowed predicate collapses to un-windowed
+ * array rules (preserving any `filter`, e.g. lens soft-delete/tenant clamps):
+ *   - any  + (desc & lower-bound) | (asc & upper-bound)  ⟺  some filtered element satisfies it
+ *   - none + (desc & lower-bound) | (asc & upper-bound)  ⟺  no filtered element satisfies it
+ *   - all  + (desc & upper-bound) | (asc & lower-bound)  ⟺  no filtered element exists, or some
+ *     filtered element has a value and every filtered element with one satisfies it
  * `atLeast: 1` is treated as `any`. Returns the de-windowed condition, or null when the
  * rule is windowed but not extremal-eligible (caller throws "unsupported").
  */
 const extremalRewrite = (rule: ArrayRule): Condition | null => {
-  if (rule.filter !== undefined) return null;
   if (rule.skip !== undefined && rule.skip !== 0) return null;
   if (rule.take !== 1) return null;
   if (rule.orderBy?.length !== 1) return null;
   const { field: orderField, dir } = rule.orderBy[0];
   if (dir !== 'asc' && dir !== 'desc') return null;
 
-  let kind: 'all' | 'any' | null = null;
+  let kind: 'all' | 'any' | 'none' | null = null;
   if (rule.arrayOperator === ArrayOperator.all) kind = 'all';
   else if (rule.arrayOperator === ArrayOperator.any) kind = 'any';
+  else if (rule.arrayOperator === ArrayOperator.none) kind = 'none';
   else if (rule.arrayOperator === ArrayOperator.atLeast && rule.count === 1) kind = 'any';
   if (!kind) return null;
 
@@ -100,19 +114,32 @@ const extremalRewrite = (rule: ArrayRule): Condition | null => {
     kind === 'all' ? (max && isUpper) || (!max && isLower) : (max && isLower) || (!max && isUpper);
   if (!aligned) return null;
 
-  const { orderBy, take, skip, count, ...rest } = rule;
-  if (kind === 'any') return { ...rest, arrayOperator: ArrayOperator.any } as ArrayRule;
+  const { filter, orderBy, take, skip, count, ...rest } = rule;
+  const withFilter = (cond: Condition): Condition =>
+    filter !== undefined ? allOf([filter, cond]) : cond;
+  if (kind === 'any' || kind === 'none') {
+    return {
+      ...rest,
+      arrayOperator: kind === 'any' ? ArrayOperator.any : ArrayOperator.none,
+      condition: withFilter(rule.condition as Condition),
+    } as ArrayRule;
+  }
   const present = { field: orderField, operator: Operator.exists } as Condition;
+  const presentFiltered = withFilter(present);
+  const emptyBranch: Condition =
+    filter !== undefined
+      ? ({ field: rule.field, arrayOperator: ArrayOperator.none, condition: filter } as ArrayRule)
+      : ({ field: rule.field, arrayOperator: ArrayOperator.empty } as ArrayRule);
   return {
     any: [
-      { field: rule.field, arrayOperator: ArrayOperator.empty },
+      emptyBranch,
       {
         all: [
-          { field: rule.field, arrayOperator: ArrayOperator.any, condition: present },
+          { field: rule.field, arrayOperator: ArrayOperator.any, condition: presentFiltered },
           {
             ...rest,
             arrayOperator: ArrayOperator.all,
-            condition: { if: present, then: rule.condition },
+            condition: { if: presentFiltered, then: rule.condition },
           },
         ],
       },
@@ -174,7 +201,8 @@ const compareNullsLast = (a: unknown, b: unknown, dir: 'asc' | 'desc'): number =
  * A windowed array or aggregate rule as one Prisma can compile, or null when it can't. A filter
  * alone selects the elements a rule reads, so it folds into the rule: into the condition of any /
  * none / a count / an aggregate, as the antecedent of `all`, and as the condition of `none` / `any`
- * for `empty` / `notEmpty`. An unfiltered extremal window rewrites as `extremalRewrite` does.
+ * for `empty` / `notEmpty`. An extremal window (with or without a pre-window filter) rewrites as
+ * `extremalRewrite` does.
  */
 export const windowRewrite = (rule: ArrayRule | AggregateRule): Condition | null => {
   if (!hasWindow(rule)) return rule as Condition;
@@ -203,5 +231,5 @@ export const windowRewrite = (rule: ArrayRule | AggregateRule): Condition | null
         } as Condition;
     }
   }
-  return 'aggregate' in rule || rule.filter !== undefined ? null : extremalRewrite(rule);
+  return 'aggregate' in rule ? null : extremalRewrite(rule);
 };

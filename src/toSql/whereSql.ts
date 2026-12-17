@@ -22,7 +22,6 @@ import {
   buildAll,
   buildArray,
   buildToOneSubquery,
-  type FieldRead,
   fieldRead,
   readColumn,
   refuse,
@@ -71,7 +70,6 @@ export type RelationReads = {
 
 export type WhereSqlContext = {
   build: (condition: Condition, ctx: WhereSqlContext) => string;
-  buildFieldRead: (read: FieldRead, ctx: WhereSqlContext) => string;
   dialect: SqlDialect;
   column: (path: string, hint?: string) => string;
   tables: Record<string, RelationTable>;
@@ -138,7 +136,6 @@ export const whereSql = (
   if (!modelOf(map, model)) throw new UsageError(`toWhereSql: the map has no model '${model}'`);
   return buildWhere(condition, {
     build: buildWhere,
-    buildFieldRead,
     dialect,
     map,
     model,
@@ -179,10 +176,8 @@ const buildWhere = (condition: Condition, ctx: WhereSqlContext): string => {
   }
 };
 
-const buildField = (rule: Rule, ctx: WhereSqlContext): string =>
-  buildFieldRead(fieldRead(rule, ctx), ctx);
-
-const buildFieldRead = ({ rule, walk, hops, hit }: FieldRead, ctx: WhereSqlContext): string => {
+const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
+  const { walk, hops, hit } = fieldRead(rule, ctx);
   const subqueriedHop = vetToOnePrefix(rule.field, hops, hit, ctx);
   if (subqueriedHop)
     return buildToOneSubquery(

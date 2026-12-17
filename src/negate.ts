@@ -52,6 +52,12 @@ const presence = (leaf: Node, operator: 'exists' | 'notExists'): Condition =>
     operator,
   }) as Condition;
 
+const sameRowColumn = (leaf: Node): string | null => {
+  if (typeof leaf.path !== 'string' || leaf.path === '') return null;
+  const ref = parseScopeRef(leaf.path) ?? { depth: 1, path: leaf.path };
+  return ref.depth === 1 ? ref.path : null;
+};
+
 const negateLeaf = (node: Node, settle: Settle, depth: number): Condition => {
   const leaf = settle(node, depth);
   // Read per item: check()'s own if / then is the complement there.
@@ -76,11 +82,26 @@ const negateLeaf = (node: Node, settle: Settle, depth: number): Condition => {
       : (opposite as Condition);
   }
   if (typeof leaf.dateOperator === 'string') {
+    const col = sameRowColumn(leaf);
     const flip = own(COMPLEMENT_DATE_OPERATORS, leaf.dateOperator);
-    if (flip) return { ...leaf, dateOperator: flip } as Condition;
+    if (flip) {
+      const flipped = { ...leaf, dateOperator: flip } as Condition;
+      if (!col) return flipped;
+      // Against a same-row column, NULL rhs makes BOTH positive and negated date operators false:
+      // negating positive (`before`/`after`) keeps NULL rhs (`absent(col)`), while negating
+      // complement (`notBefore`/`notAfter`) keeps `(lhs present AND rhs NULL)`.
+      if (NEGATED_OPERATORS.includes(leaf.dateOperator)) {
+        return anyOf([
+          flipped,
+          allOf([{ field: leaf.field, operator: 'exists' } as Condition, absent(col)]),
+        ]);
+      }
+      return anyOf([flipped, absent(col)]);
+    }
     return anyOf([
       { ...leaf, dateOperator: own(OPPOSITE_OPERATORS, leaf.dateOperator) } as Condition,
       absent(leaf.field),
+      ...(col ? [absent(col)] : []),
     ]);
   }
   if (typeof leaf.arrayOperator === 'string') {
@@ -118,14 +139,11 @@ const negateLeaf = (node: Node, settle: Settle, depth: number): Condition => {
   const flip = own(COMPLEMENT_OPERATORS, leaf.operator as string);
   if (flip) return { ...leaf, operator: flip } as Condition;
   // Against a column of the same row, the comparison is false where either side is NULL.
-  const column =
-    typeof leaf.path === 'string' && leaf.path !== ''
-      ? (parseScopeRef(leaf.path) ?? { depth: 1, path: leaf.path })
-      : null;
+  const col = sameRowColumn(leaf);
   return anyOf([
     { ...leaf, operator: own(OPPOSITE_OPERATORS, leaf.operator as string) } as Condition,
     absent(leaf.field),
-    ...(column && column.depth === 1 ? [absent(column.path)] : []),
+    ...(col ? [absent(col)] : []),
   ]);
 };
 

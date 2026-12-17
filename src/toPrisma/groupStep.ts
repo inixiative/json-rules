@@ -76,6 +76,27 @@ export const groupPath = (
   };
 };
 
+/** Tag emitted `{ __step }` / `{ __field }` sentinels when computing canonical keys. */
+export const tagStepSentinel = (obj: object): string | undefined =>
+  isEmitted(obj) ? `sentinel:${JSON.stringify(obj)}` : undefined;
+
+/** Register a `GroupByStep` in `state` with canonical-key deduplication, returning its index. */
+export const registerGroupStep = (state: PrismaBuildState, step: GroupByStep): number => {
+  const key = canonicalKey(step, undefined, tagStepSentinel);
+  if (key !== null) {
+    state.stepKeys ??= new Map();
+    const existing = state.stepKeys.get(key);
+    if (existing !== undefined) return existing;
+    const index = state.steps.length;
+    state.steps.push(step);
+    state.stepKeys.set(key, index);
+    return index;
+  }
+  const index = state.steps.length;
+  state.steps.push(step);
+  return index;
+};
+
 /**
  * Push a groupBy step and return the parents it selects — or, with `complement`, the parents it
  * doesn't. A groupBy only yields groups with at least one row, so a parent with no (matching)
@@ -95,24 +116,7 @@ export const groupMembership = (
     args: { by: [path.targetKey], where, ...(having && { having }) },
     extract: path.targetKey,
   };
-  const key = canonicalKey(step, undefined, (obj) =>
-    isEmitted(obj) ? `sentinel:${JSON.stringify(obj)}` : undefined,
-  );
-  let stepIndex: number;
-  if (key !== null) {
-    state.stepKeys ??= new Map();
-    const existing = state.stepKeys.get(key);
-    if (existing !== undefined) {
-      stepIndex = existing;
-    } else {
-      stepIndex = state.steps.length;
-      state.steps.push(step);
-      state.stepKeys.set(key, stepIndex);
-    }
-  } else {
-    stepIndex = state.steps.length;
-    state.steps.push(step);
-  }
+  const stepIndex = registerGroupStep(state, step);
   const ref = emit({ __step: stepIndex });
   const membership = { [path.parentKey]: { in: ref } };
   const selected = complement ? notLeaf(membership) : membership;

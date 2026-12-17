@@ -31,8 +31,8 @@ describe('Windowing — compilers reject windowed rules (no silent miscompile)',
   });
 });
 
-describe('Windowing — pre-window filter is check-only', () => {
-  const filtered = {
+describe('Windowing — pre-window filter with ordering', () => {
+  const filteredExtremal = {
     field: 'fanMissions',
     filter: { field: 'status', operator: Operator.equals, value: 'completed' },
     orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
@@ -44,22 +44,29 @@ describe('Windowing — pre-window filter is check-only', () => {
       value: { ago: { days: 30 } },
     },
   };
+  const filteredNonExtremal = { ...filteredExtremal, take: 2 };
 
-  test('toPrisma throws for a filtered window (extremal rewrite bails on filter)', () => {
-    expect(() => toPrisma(filtered, { now: new Date('2026-06-11T00:00:00Z') })).toThrow(
+  test('toPrisma compiles an aligned filtered extremal window (take:1)', () => {
+    const plan = toPrisma(filteredExtremal, { now: new Date('2026-06-11T00:00:00Z') });
+    expect(plan.steps).toHaveLength(1);
+    expect(validateRule(filteredExtremal, { target: 'toPrisma' }).ok).toBe(true);
+  });
+
+  test('toPrisma throws for a non-extremal filtered window (take:2)', () => {
+    expect(() => toPrisma(filteredNonExtremal, { now: new Date('2026-06-11T00:00:00Z') })).toThrow(
       /window|filter|check/i,
     );
   });
 
   test('toSql throws for a filtered window', () => {
-    expect(() => toSql(filtered, { now: new Date('2026-06-11T00:00:00Z') })).toThrow(
+    expect(() => toSql(filteredExtremal, { now: new Date('2026-06-11T00:00:00Z') })).toThrow(
       /window|filter|check/i,
     );
   });
 
-  test('validateRule flags a filtered window for toPrisma but allows it for check', () => {
-    expect(validateRule(filtered, { target: 'toPrisma' }).ok).toBe(false);
-    expect(validateRule(filtered, { target: 'check' }).ok).toBe(true);
+  test('validateRule flags a non-extremal filtered window for toPrisma but allows it for check', () => {
+    expect(validateRule(filteredNonExtremal, { target: 'toPrisma' }).ok).toBe(false);
+    expect(validateRule(filteredNonExtremal, { target: 'check' }).ok).toBe(true);
   });
 });
 

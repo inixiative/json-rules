@@ -49,7 +49,10 @@ export const settleLeaf = (options?: ToPrismaOptions): Settle => {
   const settle = settleWith((source) => readSource(source));
   return (leaf, depth) => {
     // A column compared with a column stays one: its complement compiles to a field reference.
-    if (typeof leaf.operator === 'string' && hasPath(leaf as ValueSourceFields<unknown>))
+    if (
+      (typeof leaf.operator === 'string' || typeof leaf.dateOperator === 'string') &&
+      hasPath(leaf as ValueSourceFields<unknown>)
+    )
       return leaf;
     // The complement of an ordered comparison keeps the values of other types, which Prisma's
     // Json filters can't test for.

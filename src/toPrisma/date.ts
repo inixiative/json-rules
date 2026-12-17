@@ -16,6 +16,8 @@ import {
   NEGATED_RANGE_OPERATORS,
 } from '../operatorCatalog';
 import type { DateRule } from '../types';
+import { hasPath } from '../valueSource';
+import { columnCompareError, dateColumnCompare, isNestedScope, isStepScope } from './columnRef';
 import { absentArms, buildMapAwareFilter } from './field';
 import { notLeaf, orWhere } from './logical';
 import { offsetDate } from './offset';
@@ -51,6 +53,24 @@ export const buildDateRule = (
   const arms = NEGATED_OPERATORS.includes(rule.dateOperator)
     ? absentArms(rule, options, resolvedWalk)
     : [];
+  // Same-model DateTime-to-DateTime column comparison via Prisma field reference (`fields.<col>`).
+  if (hasPath(rule)) {
+    const compare = dateColumnCompare(
+      rule,
+      map,
+      options?.model,
+      isNestedScope(options),
+      isStepScope(options),
+    );
+    if ('problem' in compare) throw columnCompareError(rule.path, compare.problem);
+    const positive = buildMapAwareFilter(
+      rule.field,
+      { [compare.key]: compare.ref },
+      options,
+      resolvedWalk,
+    );
+    return orWhere([positive, ...arms]);
+  }
   const filter = buildDateLeafFilter(rule, options);
   // Nothing to compare against — a null path, bind, offset or magnitude: no row matches, and a
   // negation keeps the absent rows only, as on the other rails.

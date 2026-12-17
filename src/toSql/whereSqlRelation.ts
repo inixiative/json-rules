@@ -375,7 +375,6 @@ export const buildAll = (whole: Condition, ctx: WhereSqlContext): string => {
   if (!flat.length) return 'TRUE';
   type Slot =
     | { kind: 'other'; condition: Condition }
-    | { kind: 'field'; read: FieldRead }
     | { kind: 'toOne'; path: string; reads: FieldRead[] };
   const slots: Slot[] = [];
   const byHop = new Map<string, Extract<Slot, { kind: 'toOne' }>>();
@@ -394,15 +393,12 @@ export const buildAll = (whole: Condition, ctx: WhereSqlContext): string => {
         group.reads.push(read);
         continue;
       }
-      slots.push({ kind: 'field', read });
-      continue;
     }
     slots.push({ kind: 'other', condition: arm });
   }
 
   const parts = slots.map((slot) => {
     if (slot.kind === 'other') return ctx.build(slot.condition, ctx);
-    if (slot.kind === 'field') return ctx.buildFieldRead(slot.read, ctx);
     const [{ rule, hops, hit }] = slot.reads;
     const hop = vetToOnePrefix(rule.field, hops, hit, ctx) as ToOneHop;
     const innerArms = slot.reads.map((r) => toOneInnerArm(r.rule, r.hops[r.hit]));

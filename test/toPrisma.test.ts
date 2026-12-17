@@ -425,8 +425,8 @@ describe('toPrisma multi-step count operators', () => {
     ).toThrow();
   });
 
-  it('multiple count conditions → sequential step refs', () => {
-    const result = toPrisma(
+  it('multiple count conditions → merged when sharing where, sequential step refs when distinct', () => {
+    const merged = toPrisma(
       {
         all: [
           {
@@ -445,12 +445,44 @@ describe('toPrisma multi-step count operators', () => {
       },
       { map: blogMap, model: 'User' },
     );
-    expect(result.steps).toHaveLength(3);
-    expect(result.steps[0].operation).toBe('groupBy');
-    expect(result.steps[1].operation).toBe('groupBy');
-    expect(result.steps[2].operation).toBe('where');
+    expect(merged.steps).toHaveLength(2);
+    expect(merged.steps[0]).toEqual({
+      operation: 'groupBy',
+      model: 'Post',
+      args: {
+        by: ['authorId'],
+        where: { published: { equals: true } },
+        having: { authorId: { _count: { gte: 2, lte: 10 } } },
+      },
+      extract: 'authorId',
+    });
+    expect((merged.steps[1] as WhereStep).where).toEqual({ id: { in: { __step: 0 } } });
 
-    const w = result.steps[2] as WhereStep;
+    const distinct = toPrisma(
+      {
+        all: [
+          {
+            field: 'posts',
+            arrayOperator: ArrayOperator.atLeast,
+            count: 2,
+            condition: { field: 'published', operator: Operator.equals, value: true },
+          },
+          {
+            field: 'posts',
+            arrayOperator: ArrayOperator.atMost,
+            count: 10,
+            condition: { field: 'published', operator: Operator.equals, value: false },
+          },
+        ],
+      },
+      { map: blogMap, model: 'User' },
+    );
+    expect(distinct.steps).toHaveLength(3);
+    expect(distinct.steps[0].operation).toBe('groupBy');
+    expect(distinct.steps[1].operation).toBe('groupBy');
+    expect(distinct.steps[2].operation).toBe('where');
+
+    const w = distinct.steps[2] as WhereStep;
     expect(w.where).toEqual({
       AND: [{ id: { in: { __step: 0 } } }, { NOT: { id: { in: { __step: 1 } } } }],
     });

@@ -1,3 +1,4 @@
+import { isPlainObject } from 'lodash-es';
 import type { LensFieldMap } from '../fieldMap/types';
 import { conditionTouchesBridge } from '../fieldMap/walk';
 import { negate } from '../negate';
@@ -96,15 +97,14 @@ export const notLeaf = (where: PrismaWhere): PrismaWhere =>
 
 /** Fold a `NOT` filter whose child(ren) already simplified to a constant (`matchAll` ↔ `matchNothing`). */
 export const foldNotWhere = (inner: unknown, original: PrismaWhere): PrismaWhere => {
-  if (typeof inner === 'object' && inner !== null && !Array.isArray(inner)) {
+  if (isPlainObject(inner)) {
     const w = inner as PrismaWhere;
     if (isMatchAll(w)) return matchNothing();
     if (isMatchNothing(w)) return matchAll();
   } else if (Array.isArray(inner)) {
-    const isObj = (v: unknown): v is PrismaWhere =>
-      typeof v === 'object' && v !== null && !Array.isArray(v);
-    if (inner.some((arm) => isObj(arm) && isMatchNothing(arm))) return matchAll();
-    const kept = inner.filter((arm) => !(isObj(arm) && isMatchAll(arm)));
+    if (inner.some((arm) => isPlainObject(arm) && isMatchNothing(arm as PrismaWhere)))
+      return matchAll();
+    const kept = inner.filter((arm) => !(isPlainObject(arm) && isMatchAll(arm as PrismaWhere)));
     if (kept.length === 0) return matchNothing();
     if (kept.length !== inner.length) return { NOT: kept };
   }

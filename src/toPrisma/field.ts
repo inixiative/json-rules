@@ -235,13 +235,15 @@ export const buildFieldRule = (
   if (isExistenceTest(rule)) {
     const present = presenceOfRequired();
     if (present) {
-      const missing = present === MATCH_ALL ? matchNothing() : notLeaf(present);
       const emptyString = acceptsEmptyString(rule.coerceType, entry);
       const empties = emptyValues(shape, emptyString);
-      if (rule.operator === Operator.isEmpty) return orWhere([missing, ...empties.map(at)]);
+      if (rule.operator === Operator.isEmpty) {
+        const missing = present === MATCH_ALL ? matchNothing() : notLeaf(present);
+        return orWhere([missing, ...empties.map(at)]);
+      }
       if (rule.operator === Operator.notEmpty)
         return andWhere([present, ...empties.map((value) => at(notEmpty(value)))]);
-      return ABSENT_MATCHING_NULL_OPERATORS.includes(rule.operator) ? missing : present;
+      return byPresence(rule.operator) as PrismaWhere;
     }
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
-import { check, Operator, toSql } from '../index';
+import { check, DateOperator, Operator, simplifyCondition, toSql } from '../index';
 import type { LensFieldMap } from '../src/fieldMap/types';
 
 const map: LensFieldMap = {
@@ -9,6 +9,7 @@ const map: LensFieldMap = {
       fields: {
         id: { kind: 'scalar', type: 'String', isRequired: true },
         status: { kind: 'scalar', type: 'String', isRequired: true },
+        createdAt: { kind: 'scalar', type: 'DateTime', isRequired: true },
         bio: { kind: 'scalar', type: 'String', isRequired: false },
         meta: { kind: 'scalar', type: 'Json', isRequired: false },
         org: { kind: 'object', type: 'Org', isRequired: false },
@@ -180,5 +181,100 @@ describe('toSql optimizations', () => {
     }
 
     await db.close();
+  });
+
+  it('deduplicates and short-circuits dayIn / dayNotIn (0 and 7 days) with PGlite parity', async () => {
+    expect(toSql({ field: 'createdAt', dateOperator: DateOperator.dayIn, value: [] }).sql).toBe(
+      'FALSE',
+    );
+    expect(toSql({ field: 'createdAt', dateOperator: DateOperator.dayNotIn, value: [] }).sql).toBe(
+      'TRUE',
+    );
+    const allDays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    expect(
+      toSql({
+        field: 'createdAt',
+        dateOperator: DateOperator.dayIn,
+        value: [...allDays, 'monday'],
+      }).sql,
+    ).toBe('"createdAt" IS NOT NULL');
+    expect(
+      toSql({
+        field: 'createdAt',
+        dateOperator: DateOperator.dayNotIn,
+        value: allDays,
+      }).sql,
+    ).toBe('"createdAt" IS NULL');
+    expect(
+      toSql(
+        {
+          field: 'createdAt',
+          dateOperator: DateOperator.dayIn,
+          value: allDays,
+        },
+        { map, model: 'User' },
+      ).sql,
+    ).toBe('TRUE');
+    expect(
+      toSql(
+        {
+          field: 'createdAt',
+          dateOperator: DateOperator.dayNotIn,
+          value: allDays,
+        },
+        { map, model: 'User' },
+      ).sql,
+    ).toBe('FALSE');
+
+    const db = new PGlite();
+    await db.exec(`CREATE TABLE events (id int primary key, at timestamptz)`);
+    const rows = [
+      { id: 1, at: new Date('2026-06-01T12:00:00Z') }, // Monday
+      { id: 2, at: new Date('2026-06-06T12:00:00Z') }, // Saturday
+      { id: 3, at: null },
+    ];
+    for (const r of rows) {
+      await db.query(`INSERT INTO events VALUES ($1, $2)`, [r.id, r.at]);
+    }
+    const rules = [
+      { field: 'at', dateOperator: DateOperator.dayIn, value: [] },
+      { field: 'at', dateOperator: DateOperator.dayNotIn, value: [] },
+      { field: 'at', dateOperator: DateOperator.dayIn, value: allDays },
+      { field: 'at', dateOperator: DateOperator.dayNotIn, value: allDays },
+      { field: 'at', dateOperator: DateOperator.dayIn, value: ['monday', 'monday', 'saturday'] },
+    ];
+    for (const rule of rules) {
+      const { sql, params } = toSql(rule);
+      const pgIds = (
+        await db.query<{ id: number }>(`SELECT id FROM events WHERE ${sql} ORDER BY id`, params)
+      ).rows.map((r) => r.id);
+      const memIds = rows.filter((r) => check(rule, r) === true).map((r) => r.id);
+      expect(pgIds).toEqual(memIds);
+    }
+    await db.close();
+  });
+
+  it('simplifyCondition turns range bounds on a balance sum into one correlated SQL subquery', () => {
+    const raw = {
+      all: [
+        {
+          field: 'meta.entries',
+          aggregate: { mode: 'sum' as const, field: 'amount' },
+          operator: Operator.greaterThanEquals,
+          value: 100,
+        },
+        {
+          field: 'meta.entries',
+          aggregate: { mode: 'sum' as const, field: 'amount' },
+          operator: Operator.lessThanEquals,
+          value: 500,
+        },
+      ],
+    };
+    const rawSql = toSql(raw, { map, model: 'User' });
+    const optSql = toSql(simplifyCondition(raw), { map, model: 'User' });
+    expect((rawSql.sql.match(/SELECT COALESCE\(SUM/g) ?? []).length).toBe(2);
+    expect((optSql.sql.match(/SELECT COALESCE\(SUM/g) ?? []).length).toBe(1);
+    expect(optSql.sql).toContain('BETWEEN $1 AND $2');
   });
 });

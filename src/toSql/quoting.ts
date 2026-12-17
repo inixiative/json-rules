@@ -9,6 +9,15 @@ export const escapeLikePattern = (value: string): string => {
 };
 
 /**
+ * Inverse of `escapeLikePattern` on its image. Returns `null` when `value` contains an unescaped
+ * LIKE wildcard (`%`, `_`) or stray backslash so raw `ILIKE` patterns are never misread as literals.
+ */
+export const unescapeLikePattern = (value: string): string | null => {
+  const decoded = value.replace(/\\([%_\\])/g, '$1');
+  return escapeLikePattern(decoded) === value ? decoded : null;
+};
+
+/**
  * A field as SQL: its column, then any JSON sub-path. The leaf reads as text (`->>`), or as
  * JSONB (`->`) when the result feeds a JSONB function such as jsonb_array_elements().
  *

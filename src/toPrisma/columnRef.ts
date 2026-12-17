@@ -4,8 +4,9 @@ import { isJsonEntry, isRelationEntry } from '../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { walkFieldPath } from '../fieldMap/walk';
 import { Operator } from '../operator';
+import { comparatorOf } from '../operatorCatalog';
 import { parseScopeRef } from '../scope';
-import type { Rule } from '../types';
+import type { DateRule, Rule } from '../types';
 import { emit } from './sentinels';
 
 /**
@@ -100,6 +101,40 @@ export const columnCompare = (
     column,
     columnPath,
   };
+};
+
+const COMPARATOR_TO_OPERATOR: Record<string, Operator> = {
+  lt: Operator.lessThan,
+  lte: Operator.lessThanEquals,
+  gt: Operator.greaterThan,
+  gte: Operator.greaterThanEquals,
+};
+
+/** Same-model `DateTime`-to-`DateTime` column comparison for ordered `DateOperator` rules. */
+export const dateColumnCompare = (
+  rule: Pick<DateRule, 'field' | 'dateOperator' | 'path' | 'offset'>,
+  map: LensFieldMap | undefined,
+  model: string | undefined,
+  nested: boolean,
+  inStep = false,
+): ColumnCompare | { problem: string } => {
+  const comparator = comparatorOf(rule.dateOperator, 'date');
+  const operator = comparator ? COMPARATOR_TO_OPERATOR[comparator] : undefined;
+  if (!operator) return { problem: `'${rule.dateOperator}' takes no column reference in Prisma` };
+  if (rule.offset !== undefined) return { problem: 'an offset is arithmetic, which Prisma lacks' };
+  const compare = columnCompare(
+    { field: rule.field, operator, path: rule.path },
+    map,
+    model,
+    nested,
+    inStep,
+  );
+  if ('problem' in compare) return compare;
+  if (compare.field.type !== 'DateTime')
+    return {
+      problem: `'${rule.field}' (${compare.field.type}) is not a DateTime column`,
+    };
+  return compare;
 };
 
 /** The message a column comparison Prisma can't compile throws with. */

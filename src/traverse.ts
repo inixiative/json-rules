@@ -1,4 +1,5 @@
 import { isPlainObject } from 'lodash-es';
+import { normalizeBooleanArms } from './algebra';
 import { isDateExpr, rollingExpr, rollingShift } from './dateExpr';
 import { isCalendarUnit } from './operatorCatalog';
 import type {
@@ -397,23 +398,27 @@ export const canonicalKey = (
   } else if (value instanceof Date) {
     result = Number.isNaN(value.getTime()) ? 'date:NaN' : `date:${value.toISOString()}`;
   } else if (value instanceof RegExp) {
-    result = `regex:${JSON.stringify(value.source)}:${value.flags}`;
+    const keys = Reflect.ownKeys(value);
+    if (keys.length === 1 && keys[0] === 'lastIndex') {
+      result = `regex:${JSON.stringify(value.source)}:${value.flags}`;
+    }
   } else if (Array.isArray(value)) {
     const items: string[] = [];
     let ok = true;
     for (let i = 0; i < value.length; i++) {
-      if (!(i in value)) {
+      const desc = Object.getOwnPropertyDescriptor(value, i);
+      if (!desc?.enumerable || !('value' in desc)) {
         ok = false;
         break;
       }
-      const itemKey = canonicalKey(value[i], cache, tagObject);
+      const itemKey = canonicalKey(desc.value, cache, tagObject);
       if (itemKey === null) {
         ok = false;
         break;
       }
       items.push(itemKey);
     }
-    if (ok) result = `[${items.join(',')}]`;
+    if (ok && Reflect.ownKeys(value).length === value.length + 1) result = `[${items.join(',')}]`;
   } else {
     const proto = Object.getPrototypeOf(value);
     if (proto === Object.prototype || proto === null) {
@@ -425,7 +430,12 @@ export const canonicalKey = (
         let ok = true;
         for (let i = 0; i < keys.length; i++) {
           const key = keys[i];
-          const entryKey = canonicalKey(rec[key], cache, tagObject);
+          const desc = Object.getOwnPropertyDescriptor(rec, key);
+          if (!desc?.enumerable || !('value' in desc)) {
+            ok = false;
+            break;
+          }
+          const entryKey = canonicalKey(desc.value, cache, tagObject);
           if (entryKey === null) {
             ok = false;
             break;
@@ -452,31 +462,16 @@ const foldLogical = (kind: 'all' | 'any', arms: readonly Condition[]): Condition
   const identity = kind === 'all';
   const absorber = !identity;
   const opposite = identity ? 'any' : 'all';
-  const flat: Condition[] = [];
-  const seen = new Set<string>();
-
-  const push = (arm: Condition): boolean => {
-    if (arm === absorber) return true;
-    if (arm === identity) return false;
-    if (isPlainGroup(arm, kind)) {
-      for (const child of arm[kind]) if (push(child)) return true;
-      return false;
-    }
-    if (isPlainGroup(arm, opposite) && arm[opposite].length === 0) return true;
-    const key = canonicalKey(arm);
-    if (key === null) {
-      flat.push(arm);
-      return false;
-    }
-    if (!seen.has(key)) {
-      seen.add(key);
-      flat.push(arm);
-    }
-    return false;
-  };
-
-  for (const arm of arms) if (push(arm)) return absorber;
-  return identity ? allOf(flat) : anyOf(flat);
+  const cache = new WeakMap<object, string | null>();
+  const normalized = normalizeBooleanArms(arms, {
+    isAbsorber: (arm) =>
+      arm === absorber || (isPlainGroup(arm, opposite) && arm[opposite].length === 0),
+    isIdentity: (arm) => arm === identity,
+    sameKindChildren: (arm) => (isPlainGroup(arm, kind) ? arm[kind] : null),
+    keyOf: (arm) => canonicalKey(arm, cache),
+  });
+  if (normalized === 'absorbed') return absorber;
+  return identity ? allOf(normalized.arms) : anyOf(normalized.arms);
 };
 
 /** Conditions AND-ed together, folding true/false (and empty plain groups), flattening plain

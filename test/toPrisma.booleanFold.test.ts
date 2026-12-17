@@ -236,13 +236,30 @@ describe('toPrisma folding keeps groupBy step state coherent', () => {
   });
 
   it('a surviving step ref still points at its own step after a sibling folds away', () => {
-    const threePosts = { ...twoPosts, count: 3 };
-    const plan = toPrisma({ all: [{ any: [twoPosts, false] }, { all: [threePosts, true] }] }, opts);
-    const steps = groupBySteps(plan);
-    expect(steps).toHaveLength(2);
-    expect(steps[0].args.having).toEqual({ authorId: { _count: { gte: 2 } } });
-    expect(steps[1].args.having).toEqual({ authorId: { _count: { gte: 3 } } });
-    expect(getWhere(plan)).toEqual({
+    const threePublished = { ...twoPosts, count: 3 };
+    const mergedPlan = toPrisma(
+      { all: [{ any: [twoPosts, false] }, { all: [threePublished, true] }] },
+      opts,
+    );
+    const mergedSteps = groupBySteps(mergedPlan);
+    expect(mergedSteps).toHaveLength(1);
+    expect(mergedSteps[0].args.having).toEqual({ authorId: { _count: { gte: 3 } } });
+    expect(getWhere(mergedPlan)).toEqual({ id: { in: { __step: 0 } } });
+
+    const threeDrafts = {
+      ...twoPosts,
+      count: 3,
+      condition: { field: 'published', operator: Operator.equals, value: false },
+    };
+    const distinctPlan = toPrisma(
+      { all: [{ any: [twoPosts, false] }, { all: [threeDrafts, true] }] },
+      opts,
+    );
+    const distinctSteps = groupBySteps(distinctPlan);
+    expect(distinctSteps).toHaveLength(2);
+    expect(distinctSteps[0].args.having).toEqual({ authorId: { _count: { gte: 2 } } });
+    expect(distinctSteps[1].args.having).toEqual({ authorId: { _count: { gte: 3 } } });
+    expect(getWhere(distinctPlan)).toEqual({
       AND: [{ id: { in: { __step: 0 } } }, { id: { in: { __step: 1 } } }],
     });
   });

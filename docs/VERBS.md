@@ -117,5 +117,8 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | re-export a module | — | No `export * from`: every public name is listed. |
 | compare (SQL) | `src/toSql/compare.ts` | — |
 | offset | `src/offset.ts`, one module per rail | — |
+| normalize boolean arms / scalar sets | `src/algebra.ts` (`normalizeBooleanArms`, `factorCommonConjuncts`, `unionScalarValues`, `intersectScalarValues`) | Shared by `traverse.ts`, `simplify.ts`, and `toPrisma/foldRelations.ts` / `scalarFold.ts`. |
+| tighten ordered intervals | `src/interval.ts` (`intersectIntervalAtoms`, `subsumedDisjunctionIndices`) | Shared by `simplify.ts`, `toPrisma/scalarFold.ts`, and `toPrisma/foldSteps.ts`. |
+| fold Prisma where & groupBy plans | `src/toPrisma/wherePredicates.ts`, `scalarFold.ts`, `foldRelations.ts`, `foldSteps.ts` | Schema-aware relation, scalar/date, and `groupBy` step optimization. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

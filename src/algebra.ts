@@ -1,4 +1,4 @@
-/** Shared algebraic utilities used by `simplifyCondition` and `foldRelationFilters`. */
+/** Shared AST-agnostic algebraic utilities used by `traverse`, `simplifyCondition`, and `toPrisma`. */
 
 export type ScalarMembershipKind = 'string' | 'number';
 export type ScalarMembershipLiteral = string | number;
@@ -31,6 +31,99 @@ export const unionScalarValues = (
     }
   }
   return merged;
+};
+
+/** Intersect scalar/boolean value sets in first-seen order (`[]` signals contradiction). */
+export const intersectScalarValues = <T extends ScalarMembershipLiteral | boolean>(
+  groups: readonly (readonly T[])[],
+  caseInsensitive: boolean,
+): T[] => {
+  if (groups.length === 0) return [];
+  const membershipKey = (v: T): T =>
+    caseInsensitive && typeof v === 'string' ? (v.toLowerCase() as T) : v;
+  let common = new Map<T, T>();
+  for (const v of groups[0]) {
+    const k = membershipKey(v);
+    if (!common.has(k)) common.set(k, v);
+  }
+  for (let i = 1; i < groups.length; i++) {
+    const allowed = new Set(groups[i].map(membershipKey));
+    const next = new Map<T, T>();
+    for (const [k, v] of common) if (allowed.has(k)) next.set(k, v);
+    common = next;
+    if (common.size === 0) return [];
+  }
+  return [...common.values()];
+};
+
+/** True when string value sets have no overlap even after lowercasing (safe on CI collations). */
+export const disjointCaseInsensitive = (groups: readonly (readonly string[])[]): boolean =>
+  intersectScalarValues(groups, true).length === 0;
+
+/**
+ * Flatten same-kind groups, fold constants (identity / absorber), deduplicate structurally
+ * identical arms in first-seen order, and optionally apply boolean absorption
+ * (`A ∧ (A ∨ B) → A`, `A ∨ (A ∧ B) → A`).
+ * Returns `'absorbed'` when any arm is the group's absorber, or `{ arms, changed }`.
+ */
+export const normalizeBooleanArms = <T>(
+  rawArms: readonly T[],
+  ops: {
+    isAbsorber: (arm: T) => boolean;
+    isIdentity: (arm: T) => boolean;
+    sameKindChildren: (arm: T) => readonly T[] | null;
+    oppositeChildren?: (arm: T) => readonly T[] | null;
+    keyOf: (arm: T) => string | null;
+  },
+): 'absorbed' | { arms: T[]; changed: boolean } => {
+  const flat: T[] = [];
+  const seen = new Set<string>();
+  let changed = false;
+
+  const push = (arm: T): boolean => {
+    if (ops.isAbsorber(arm)) return true;
+    if (ops.isIdentity(arm)) {
+      changed = true;
+      return false;
+    }
+    const same = ops.sameKindChildren(arm);
+    if (same !== null) {
+      changed = true;
+      for (const child of same) if (push(child)) return true;
+      return false;
+    }
+    const key = ops.keyOf(arm);
+    if (key === null) {
+      flat.push(arm);
+      return false;
+    }
+    if (seen.has(key)) {
+      changed = true;
+      return false;
+    }
+    seen.add(key);
+    flat.push(arm);
+    return false;
+  };
+
+  for (const arm of rawArms) if (push(arm)) return 'absorbed';
+  if (flat.length <= 1 || !ops.oppositeChildren || seen.size === 0) return { arms: flat, changed };
+
+  const kept: T[] = [];
+  for (const arm of flat) {
+    const opp = ops.oppositeChildren(arm);
+    if (
+      opp?.some((child) => {
+        const k = ops.keyOf(child);
+        return k !== null && seen.has(k);
+      })
+    ) {
+      changed = true;
+      continue;
+    }
+    kept.push(arm);
+  }
+  return { arms: kept, changed };
 };
 
 /**

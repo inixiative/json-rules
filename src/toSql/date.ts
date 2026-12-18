@@ -9,18 +9,17 @@ import {
   rollingShift,
 } from '../dateExpr';
 import { noCompiledForm, rangeExprRequired, unknownOperator } from '../errors';
-import type { FieldShape } from '../fieldMap/shape';
-import type { MapWalkResult } from '../fieldMap/walk';
+import { type FieldShape, isRootRequiredColumn } from '../fieldMap/shape';
 import { orderPair, readPair } from '../number';
 import { DateOperator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
 import type { DateExpr, DateRule } from '../types';
 import { compareSql, noOperandSql, orderedSql, orNull, rangeSql } from './compare';
 import { type FieldSql, resolveField } from './join';
-import { restoreState, snapshotState } from './logical';
 import { offsetDate } from './offset';
 import { nextParam } from './params';
 import { asInstant, readsRow, shiftDate } from './shift';
+import { restoreState, snapshotState } from './state';
 import type { BuilderState } from './types';
 import {
   compileTimeRead,
@@ -30,6 +29,7 @@ import {
   type ResolvedRhs,
   resolveSource,
 } from './valueSource';
+import { walkField } from './walk';
 
 // A known bound binds as an ISO instant, which compares against the column as stored. A bound
 // read per row, or a date stored as text, compares as instants on both sides — independent of
@@ -57,24 +57,15 @@ const sides = (
 ): { lhs: string; ends: ResolvedRhs[] } => {
   const perRow = ends.some((end) => end.type === 'column');
   const text = field.shape === 'json-path' || field.shape === 'text';
-  return perRow || text
-    ? { lhs: asInstant(field, state), ends: ends.map((end) => asOperand(end, state)) }
-    : { lhs: field.sql, ends };
+  if (!perRow && !text) return { lhs: field.sql, ends };
+  return { lhs: asInstant(field, state), ends: ends.map((end) => asOperand(end, state)) };
 };
 
-export const buildDateRule = (
-  rule: DateRule,
-  state: BuilderState,
-  walk?: MapWalkResult,
-): string => {
-  const field = resolveField(rule.field, state, { walk });
+export const buildDateRule = (rule: DateRule, state: BuilderState): string => {
+  const walk = walkField(rule.field, state);
+  const field = resolveField(rule.field, state);
   if (!readsDate(field.shape)) throw notADate(rule.field);
-  const nullable = !(
-    walk?.kind === 'direct' &&
-    walk.hops.length === 0 &&
-    walk.entry.isRequired === true &&
-    field.shape === 'instant'
-  );
+  const nullable = !(isRootRequiredColumn(walk) && field.shape === 'instant');
   const beforeOperand = snapshotState(state);
   const operand = resolveSource(rule, state);
   if (operand.type === 'column' && !readsDate(operand.shape))
@@ -88,13 +79,13 @@ export const buildDateRule = (
   }
   const ordered = orderedSql(rule.dateOperator, 'date');
   if (ordered) {
-    const point = resolvePoint(rule, state);
+    const point = resolvePoint(rule, operand, state);
     if (isMissing(point)) {
       restoreState(state, beforeOperand);
-      return noOperandSql(field.sql, ordered.negated, nullable);
+      return noOperandSql(field.sql, { negated: ordered.negated, nullable });
     }
     const { lhs, ends } = sides(field, [point], state);
-    return compareSql(lhs, ordered.symbol, ends[0], ordered.negated, state, nullable);
+    return compareSql(lhs, ordered.symbol, ends[0], { negated: ordered.negated, nullable }, state);
   }
 
   const range = (
@@ -104,29 +95,34 @@ export const buildDateRule = (
     const pair = resolveEnds();
     if (!pair || pair.some(isMissing)) {
       restoreState(state, beforeOperand);
-      return rangeSql(field.sql, null, negated, state, nullable);
+      return rangeSql(field.sql, null, { negated, nullable }, state);
     }
     const { lhs, ends } = sides(field, pair, state);
-    return rangeSql(lhs, ends as [ResolvedRhs, ResolvedRhs], negated, state, nullable);
+    return rangeSql(lhs, ends as [ResolvedRhs, ResolvedRhs], { negated, nullable }, state);
   };
 
   switch (rule.dateOperator) {
     case DateOperator.within:
     case DateOperator.notWithin:
-      return range(() => resolveWindow(rule, state), NEGATED_OPERATORS.includes(rule.dateOperator));
+      return range(
+        () => resolveWindow(rule, operand, state),
+        NEGATED_OPERATORS.includes(rule.dateOperator),
+      );
 
     case DateOperator.between:
     case DateOperator.notBetween:
-      return range(() => resolveRange(rule, state), NEGATED_OPERATORS.includes(rule.dateOperator));
+      return range(
+        () => resolveRange(rule, operand, state),
+        NEGATED_OPERATORS.includes(rule.dateOperator),
+      );
 
     case DateOperator.dayIn:
     case DateOperator.dayNotIn: {
       const negated = rule.dateOperator === DateOperator.dayNotIn;
-      const source = resolveSource(rule, state);
-      if (source.type === 'column')
+      if (operand.type === 'column')
         throw noCompiledForm('toSql', `A weekday list read from the row ('${rule.path}')`);
-      const numbers = dayNumbers(source.value);
-      if (numbers === null) return noOperandSql(field.sql, negated, nullable);
+      const numbers = dayNumbers(operand.value);
+      if (numbers === null) return noOperandSql(field.sql, { negated, nullable });
       const unique = [...new Set(numbers)];
       if (unique.length === 0) return negated ? 'TRUE' : 'FALSE';
       if (unique.length === 7) {
@@ -170,14 +166,16 @@ const toPoint = (value: unknown, operator: string, state: BuilderState): Resolve
 const withOffset = (rhs: ResolvedRhs, rule: DateRule, state: BuilderState): ResolvedRhs =>
   rule.offset === undefined ? rhs : offsetDate(rhs, rule.offset, state);
 
-const resolvePoint = (rule: DateRule, state: BuilderState): ResolvedRhs => {
-  const source = resolveSource(rule, state);
+const resolvePoint = (rule: DateRule, source: ResolvedRhs, state: BuilderState): ResolvedRhs => {
   const point = source.type === 'column' ? source : toPoint(source.value, rule.dateOperator, state);
   return withOffset(point, rule, state);
 };
 
-const resolveWindow = (rule: DateRule, state: BuilderState): [ResolvedRhs, ResolvedRhs] | null => {
-  const source = resolveSource(rule, state);
+const resolveWindow = (
+  rule: DateRule,
+  source: ResolvedRhs,
+  state: BuilderState,
+): [ResolvedRhs, ResolvedRhs] | null => {
   if (isMissing(source)) return null;
   if (source.type === 'column' || !isDateExpr(source.value))
     throw rangeExprRequired(rule.dateOperator);
@@ -196,8 +194,11 @@ const resolveWindow = (rule: DateRule, state: BuilderState): [ResolvedRhs, Resol
   ];
 };
 
-const resolveRange = (rule: DateRule, state: BuilderState): [ResolvedRhs, ResolvedRhs] | null => {
-  const source = resolveSource(rule, state);
+const resolveRange = (
+  rule: DateRule,
+  source: ResolvedRhs,
+  state: BuilderState,
+): [ResolvedRhs, ResolvedRhs] | null => {
   if (isMissing(source)) return null;
   const raw = source.type === 'value' ? source.value : undefined;
   const points = readPair(raw, rule.dateOperator).map((el) =>
@@ -205,12 +206,12 @@ const resolveRange = (rule: DateRule, state: BuilderState): [ResolvedRhs, Resolv
   );
   if (points.some(isMissing)) return null;
   const [first, second] = points;
-  const ends: ResolvedRhs[] =
-    first.type === 'value' && second.type === 'value'
-      ? orderPair([first.value as Date, second.value as Date]).map((value) => ({
-          type: 'value' as const,
-          value,
-        }))
-      : points;
+  let ends: ResolvedRhs[] = points;
+  if (first.type === 'value' && second.type === 'value') {
+    ends = orderPair([first.value as Date, second.value as Date]).map((value) => ({
+      type: 'value' as const,
+      value,
+    }));
+  }
   return ends.map((end) => withOffset(end, rule, state)) as [ResolvedRhs, ResolvedRhs];
 };

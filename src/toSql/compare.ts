@@ -34,8 +34,10 @@ const operandSql = (rhs: ResolvedRhs, state: BuilderState): string =>
 
 export const orNull = (field: string, expr: string): string => `(${expr} OR ${field} IS NULL)`;
 
+export type CompareFlags = { negated: boolean; nullable?: boolean };
+
 /** No operand to compare against: no row, or the NULL fields for a negation. */
-export const noOperandSql = (field: string, negated: boolean, nullable = true): string =>
+export const noOperandSql = (field: string, { negated, nullable = true }: CompareFlags): string =>
   negated && nullable ? `${field} IS NULL` : 'FALSE';
 
 /** `field <symbol> operand`. */
@@ -43,12 +45,12 @@ export const compareSql = (
   field: string,
   symbol: string,
   rhs: ResolvedRhs,
-  negated: boolean,
+  flags: CompareFlags,
   state: BuilderState,
-  nullable = true,
 ): string => {
-  if (isMissing(rhs)) return noOperandSql(field, negated, nullable);
+  if (isMissing(rhs)) return noOperandSql(field, flags);
   const comparison = `${field} ${symbol} ${operandSql(rhs, state)}`;
+  const { negated, nullable = true } = flags;
   return negated && nullable ? orNull(field, comparison) : comparison;
 };
 
@@ -57,14 +59,14 @@ export const compareSql = (
 export const rangeSql = (
   field: string,
   ends: [ResolvedRhs, ResolvedRhs] | null,
-  negated: boolean,
+  flags: CompareFlags,
   state: BuilderState,
-  nullable = true,
 ): string => {
-  if (!ends || ends.some(isMissing)) return noOperandSql(field, negated, nullable);
+  if (!ends || ends.some(isMissing)) return noOperandSql(field, flags);
   const [a, b] = ends.map((end) => operandSql(end, state));
   const perRow = ends.some((end) => end.type === 'column');
   const symmetric = perRow ? 'SYMMETRIC ' : '';
+  const { negated, nullable = true } = flags;
   if (!negated) return `${field} BETWEEN ${symmetric}${a} AND ${b}`;
   const outside = `${field} NOT BETWEEN ${symmetric}${a} AND ${b}`;
   const guarded = perRow ? `(${outside} AND ${a} IS NOT NULL AND ${b} IS NOT NULL)` : outside;

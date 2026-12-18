@@ -4,8 +4,13 @@ import { resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
 import { assertNotFuzzy, noCompiledForm, relationNotValue } from '../errors';
 import { hasNoOperand, isExistenceTest, listMembership, lowerStrings } from '../field';
-import { acceptsEmptyString, comparesText, readsText } from '../fieldMap/shape';
-import { fieldEntry, type MapWalkResult, walkWith } from '../fieldMap/walk';
+import {
+  acceptsEmptyString,
+  comparesText,
+  isRootRequiredColumn,
+  readsText,
+} from '../fieldMap/shape';
+import { fieldEntry } from '../fieldMap/walk';
 import { isOrderedValue, orderPair, readOrderedPair, readPair, splitNull } from '../number';
 import { Operator } from '../operator';
 import {
@@ -22,6 +27,7 @@ import { parseScopeRef } from '../scope';
 import type { Rule } from '../types';
 import { hasPath } from '../valueSource';
 import { compareSql, noOperandSql, orderedSql, orNull as orNullSql, rangeSql } from './compare';
+import { emptinessSql } from './emptiness';
 import { type FieldSql, resolveField, resolveFieldSql } from './join';
 import { buildJsonComparison } from './json';
 import { offsetNumber } from './offset';
@@ -30,36 +36,28 @@ import { escapeLikePattern } from './quoting';
 import { buildCondition } from './recurse';
 import type { BuilderState } from './types';
 import { dateConfigOf, type ResolvedRhs, resolveSource } from './valueSource';
+import { walkField } from './walk';
 
-/** A field rule as SQL; `lhs` compiles a computed left-hand side (an aggregate) in the column's place. */
+/** A field rule as SQL; `computed` compiles a computed left-hand side (an aggregate) in the column's place. */
 export const buildFieldRule = (
   rule: Rule,
   state: BuilderState,
-  lhs?: string,
-  lhsNullable = false,
-  walk?: MapWalkResult,
+  computed?: { lhs: string; nullable?: boolean },
 ): string => {
   assertNotFuzzy(rule);
-  const resolvedWalk =
-    lhs === undefined ? (walk ?? walkWith(rule.field, state.map, state.currentModel)) : undefined;
-  const entry = resolvedWalk?.kind === 'direct' ? resolvedWalk.entry : undefined;
-  const resolved: FieldSql =
-    lhs === undefined
-      ? resolveField(rule.field, state, { walk: resolvedWalk })
-      : { sql: lhs, shape: 'scalar' };
+  const walk = computed ? undefined : walkField(rule.field, state);
+  const entry = walk?.kind === 'direct' ? walk.entry : undefined;
+  const resolved: FieldSql = computed
+    ? { sql: computed.lhs, shape: 'scalar' }
+    : resolveField(rule.field, state);
   // A to-one relation as a field exists or not: its key is not a value to compare.
   if (resolved.shape === 'relation' && !isExistenceTest(rule)) throw relationNotValue(rule.field);
   // A column can be NULL unless the map declares a non-Json root column NOT NULL; a computed
   // left-hand side is nullable only when its computation says so (a sum coalesces to 0, an
   // average over no values is NULL).
   const isJson = resolved.shape === 'json' || resolved.shape === 'json-path';
-  const rootRequired =
-    resolvedWalk?.kind === 'direct' &&
-    resolvedWalk.hops.length === 0 &&
-    resolvedWalk.entry.isRequired === true &&
-    !isJson &&
-    resolved.shape !== 'list';
-  const nullable = lhs === undefined ? !rootRequired : lhsNullable;
+  const rootRequired = isRootRequiredColumn(walk) && !isJson && resolved.shape !== 'list';
+  const nullable = computed ? (computed.nullable ?? false) : !rootRequired;
   // A column compared with a column: an enum on either side compares exactly, natively, or not at
   // all.
   const columnPath =
@@ -81,7 +79,7 @@ export const buildFieldRule = (
   }
   // An enum compares against its declared values (see enumMatches).
   if (resolved.shape === 'enum' && !NO_VALUE_OPERATORS.includes(rule.operator)) {
-    const operand = knownOperand(rule, state, resolvedWalk);
+    const operand = knownOperand(rule, state);
     const matched =
       operand !== NOT_KNOWN && entry && !hasNoOperand(rule, operand)
         ? enumMatches(rule, operand, entry, state.map)
@@ -98,7 +96,7 @@ export const buildFieldRule = (
       : resolved;
   // A Json value against an operand known now compares as JSON.
   if (isJson && !NO_VALUE_OPERATORS.includes(rule.operator)) {
-    const operand = knownOperand(rule, state, resolvedWalk);
+    const operand = knownOperand(rule, state);
     // A Json value compares by its type, which a per-row operand doesn't fix at compile time.
     if (operand === NOT_KNOWN)
       throw new Error(
@@ -106,7 +104,7 @@ export const buildFieldRule = (
       );
     return buildJsonComparison(
       rule,
-      resolveFieldSql(rule.field, state, { jsonb: true, walk: resolvedWalk }),
+      resolveFieldSql(rule.field, state, { jsonb: true }),
       operand,
       state,
     );
@@ -125,11 +123,16 @@ export const buildFieldRule = (
       );
   };
   if (RANGE_OPERATORS.includes(rule.operator)) {
-    const ends = resolveRange(rule, state, resolvedWalk);
+    const ends = resolveRange(rule, state);
     ends?.forEach(refuseJsonOperand);
-    return rangeSql(compared.sql, ends, NEGATED_OPERATORS.includes(rule.operator), state, nullable);
+    return rangeSql(
+      compared.sql,
+      ends,
+      { negated: NEGATED_OPERATORS.includes(rule.operator), nullable },
+      state,
+    );
   }
-  const rhs = resolveComparison(rule, state, resolvedWalk);
+  const rhs = resolveComparison(rule, state);
   refuseJsonOperand(rhs);
   // A string operator reads text; a value moved by an offset is a number or a date.
   if (
@@ -139,7 +142,7 @@ export const buildFieldRule = (
     resolved.shape !== 'list'
   )
     throw noCompiledForm('toSql', `'${rule.operator}' on '${rule.field}'`, 'it is not text');
-  if (rhs.type === 'column' && rhs.computed && resolved.shape === 'text' && lhs === undefined)
+  if (rhs.type === 'column' && rhs.computed && resolved.shape === 'text' && !computed)
     throw noCompiledForm(
       'toSql',
       `'${rule.field}' against a value moved by an offset`,
@@ -147,10 +150,10 @@ export const buildFieldRule = (
     );
   const field = compared.sql;
   const ordered = orderedSql(rule.operator, 'field');
-  if (ordered) return compareSql(field, ordered.symbol, rhs, false, state, nullable);
+  if (ordered) return compareSql(field, ordered.symbol, rhs, { negated: false, nullable }, state);
   // Nothing to compare against (see hasNoOperand): no row, or the NULL fields for a negation.
   if (rhs.type === 'value' && hasNoOperand(rule, rhs.value))
-    return noOperandSql(field, NEGATED_OPERATORS.includes(rule.operator), nullable);
+    return noOperandSql(field, { negated: NEGATED_OPERATORS.includes(rule.operator), nullable });
   const arithmetic = rhs.type === 'column' && rhs.computed === true;
   const lower =
     resolveCaseInsensitive(rule.caseInsensitive) &&
@@ -177,13 +180,11 @@ export const buildFieldRule = (
         `'${rule.operator}' on the list '${rule.field}' with a member read per row ('${rule.path}')`,
         "Postgres matches a member of the list's own type only",
       );
-    const has =
-      resolveCaseInsensitive(rule.caseInsensitive) && readsText(rhs.shape)
-        ? `EXISTS (SELECT 1 FROM unnest(${field}) AS e WHERE LOWER(e) = LOWER(${rhs.sql}))`
-        : `array_position(${field}, ${rhs.sql}) IS NOT NULL`;
-    return rule.operator === Operator.contains
-      ? `(${rhs.sql} IS NOT NULL AND ${has})`
-      : `(${field} IS NULL OR (${rhs.sql} IS NOT NULL AND NOT ${has}))`;
+    const has = resolveCaseInsensitive(rule.caseInsensitive)
+      ? `EXISTS (SELECT 1 FROM unnest(${field}) AS e WHERE LOWER(e) = LOWER(${rhs.sql}))`
+      : `array_position(${field}, ${rhs.sql}) IS NOT NULL`;
+    if (rule.operator === Operator.contains) return `(${rhs.sql} IS NOT NULL AND ${has})`;
+    return `(${field} IS NULL OR (${rhs.sql} IS NOT NULL AND NOT ${has}))`;
   }
 
   // A scalar list contains a member, as check() reads a list; NULL elements and a NULL list
@@ -257,11 +258,8 @@ export const buildFieldRule = (
       const { values, hasNull } = splitNull(rhsVal);
       if (!values.length) return hasNull ? `${field} IS NOT NULL` : 'TRUE';
       const noneOf = `${lc(field)} <> ALL(${nextParam(state, lowered(values))})`;
-      return hasNull
-        ? nullable
-          ? `(${noneOf} AND ${field} IS NOT NULL)`
-          : noneOf
-        : orNull(noneOf);
+      if (!hasNull) return orNull(noneOf);
+      return nullable ? `(${noneOf} AND ${field} IS NOT NULL)` : noneOf;
     }
 
     case Operator.contains:
@@ -293,10 +291,11 @@ export const buildFieldRule = (
       return emptinessSql(
         rule.field,
         resolved,
-        rule.operator === Operator.isEmpty,
+        {
+          empty: rule.operator === Operator.isEmpty,
+          emptyString: acceptsEmptyString(rule.coerceType, entry),
+        },
         state,
-        acceptsEmptyString(rule.coerceType, entry),
-        resolvedWalk,
       );
 
     case Operator.exists:
@@ -311,18 +310,13 @@ export const buildFieldRule = (
 };
 
 /** The comparison operand: the rule's value source, coerced to the field, moved by its offset. */
-const resolveComparison = (rule: Rule, state: BuilderState, walk?: MapWalkResult): ResolvedRhs => {
+const resolveComparison = (rule: Rule, state: BuilderState): ResolvedRhs => {
   if (NO_VALUE_OPERATORS.includes(rule.operator)) return { type: 'value', value: undefined };
-  const rhs = coerce(rule, resolveSource(rule, state), state, walk);
+  const rhs = coerce(rule, resolveSource(rule, state), state);
   return rule.offset === undefined ? rhs : offsetNumber(rhs, rule.offset, state);
 };
 
-const coerce = (
-  rule: Rule,
-  rhs: ResolvedRhs,
-  state: BuilderState,
-  walk?: MapWalkResult,
-): ResolvedRhs =>
+const coerce = (rule: Rule, rhs: ResolvedRhs, state: BuilderState): ResolvedRhs =>
   rhs.type === 'column'
     ? rhs
     : {
@@ -330,19 +324,15 @@ const coerce = (
         value: compileFieldLiteral(
           rule,
           rhs.value,
-          walk ?? walkWith(rule.field, state.map, state.currentModel),
+          walkField(rule.field, state),
           'toSql',
           () => dateConfigOf(state).timeZone,
         ),
       };
 
 /** A range's two ends, sorted, each moved by the offset; null when the range reads nothing. */
-const resolveRange = (
-  rule: Rule,
-  state: BuilderState,
-  walk?: MapWalkResult,
-): [ResolvedRhs, ResolvedRhs] | null => {
-  const rhs = coerce(rule, resolveSource(rule, state), state, walk);
+const resolveRange = (rule: Rule, state: BuilderState): [ResolvedRhs, ResolvedRhs] | null => {
+  const rhs = coerce(rule, resolveSource(rule, state), state);
   const range = rhs.type === 'value' ? rhs.value : undefined;
   if (range === null || range === undefined) return null;
   // A missing end matches nothing (see rangeSql); a present one must order.
@@ -367,42 +357,16 @@ const NOT_KNOWN = Symbol('not known');
 
 /** A comparison's operand when it is known now — a value, or a range of two values, moved by
  *  a known offset — or NOT_KNOWN when it is read per row. */
-const knownOperand = (rule: Rule, state: BuilderState, walk?: MapWalkResult): unknown => {
+const knownOperand = (rule: Rule, state: BuilderState): unknown => {
   if (RANGE_OPERATORS.includes(rule.operator)) {
-    const ends = resolveRange(rule, state, walk);
+    const ends = resolveRange(rule, state);
     if (!ends) return null;
     return ends.every((end) => end.type === 'value')
       ? ends.map((end) => (end as { value: unknown }).value)
       : NOT_KNOWN;
   }
-  const rhs = resolveComparison(rule, state, walk);
+  const rhs = resolveComparison(rule, state);
   return rhs.type === 'value' ? rhs.value : NOT_KNOWN;
-};
-
-/**
- * Whether a field is empty — NULL, '', or an empty list or Json array, as check() reads it — or,
- * with `empty` false, not. One form for the emptiness operators and the array ones.
- */
-export const emptinessSql = (
-  path: string,
-  field: FieldSql,
-  empty: boolean,
-  state: BuilderState,
-  emptyString: boolean,
-  walk?: MapWalkResult,
-): string => {
-  const { sql, shape } = field;
-  if (shape === 'list')
-    return empty ? `(${sql} IS NULL OR cardinality(${sql}) = 0)` : `cardinality(${sql}) > 0`;
-  if (shape === 'json' || shape === 'json-path') {
-    const j = resolveFieldSql(path, state, { jsonb: true, walk });
-    const values = [`'null'::jsonb`, ...(emptyString ? [`'""'::jsonb`] : []), `'[]'::jsonb`].join(
-      ', ',
-    );
-    return empty ? `(${j} IS NULL OR ${j} IN (${values}))` : `${j} NOT IN (${values})`;
-  }
-  if (!emptyString) return empty ? `${sql} IS NULL` : `${sql} IS NOT NULL`;
-  return empty ? `(${sql} IS NULL OR ${sql} = '')` : `(${sql} IS NOT NULL AND ${sql} <> '')`;
 };
 
 /** A string operator other than containment: a list has no prefix or suffix. */

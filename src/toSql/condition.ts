@@ -1,6 +1,5 @@
 import { unrecognizedCondition } from '../errors';
 import { refuseRelationsValue } from '../fieldMap/shape';
-import { walkWith } from '../fieldMap/walk';
 import { rejectScopedField } from '../scope';
 import { conditionShape } from '../traverse';
 import type { Condition } from '../types';
@@ -10,7 +9,34 @@ import { buildDateRule } from './date';
 import { buildFieldRule } from './field';
 import { buildAll, buildAny, buildIfThenElse } from './logical';
 import { setConditionBuilder } from './recurse';
+import { restoreState, snapshotState } from './state';
 import type { BuilderState } from './types';
+import { walkField } from './walk';
+
+const compileLeaf = (
+  shape: 'array' | 'aggregate' | 'date' | 'field',
+  node: never,
+  state: BuilderState,
+): string => {
+  const before = snapshotState(state);
+  let sql: string;
+  switch (shape) {
+    case 'array':
+      sql = buildArrayRule(node, state);
+      break;
+    case 'aggregate':
+      sql = buildAggregateRule(node, state);
+      break;
+    case 'date':
+      sql = buildDateRule(node, state);
+      break;
+    case 'field':
+      sql = buildFieldRule(node, state);
+      break;
+  }
+  if (sql === 'TRUE' || sql === 'FALSE') restoreState(state, before);
+  return sql;
+};
 
 export const buildCondition = (condition: Condition, state: BuilderState): string => {
   if (typeof condition === 'boolean') {
@@ -22,10 +48,7 @@ export const buildCondition = (condition: Condition, state: BuilderState): strin
 
   const field =
     'field' in condition && typeof condition.field === 'string' ? condition.field : undefined;
-  const walk =
-    field !== undefined && state.map && state.currentModel
-      ? walkWith(field, state.map, state.currentModel)
-      : undefined;
+  const walk = field !== undefined ? walkField(field, state) : undefined;
   if (walk?.kind === 'bridge') return 'TRUE';
 
   if ((shape === 'field' || shape === 'date') && field !== undefined)
@@ -40,13 +63,10 @@ export const buildCondition = (condition: Condition, state: BuilderState): strin
     case 'if':
       return buildIfThenElse(node, state);
     case 'array':
-      return buildArrayRule(node, state, walk);
     case 'aggregate':
-      return buildAggregateRule(node, state, walk);
     case 'date':
-      return buildDateRule(node, state, walk);
     case 'field':
-      return buildFieldRule(node, state, undefined, false, walk);
+      return compileLeaf(shape, node, state);
     default:
       throw unrecognizedCondition(condition);
   }

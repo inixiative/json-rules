@@ -71,6 +71,35 @@ describe('Windowing — order/skip/take pipeline', () => {
     const data = { items: [{ n: 3 }, { n: 1 }, { n: 2 }] }; // ordered [1,2,3], skip 1 → [2,3], take 1 → [2]
     expect(check(rule, data)).toBe(true);
   });
+
+  test('incomparable primary sort keys compare equal and fall through to tie-breaker', () => {
+    const rule = {
+      field: 'items',
+      orderBy: [
+        { field: 'v', dir: 'asc' as const },
+        { field: 'tie', dir: 'asc' as const },
+      ],
+      take: 1,
+      arrayOperator: ArrayOperator.all,
+      condition: { field: 'tie', operator: Operator.equals, value: 1 },
+    };
+    expect(
+      check(rule, {
+        items: [
+          { v: 5, tie: 2 },
+          { v: 'a', tie: 1 },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      check(rule, {
+        items: [
+          { v: 'a', tie: 2 },
+          { v: 5, tie: 1 },
+        ],
+      }),
+    ).toBe(true);
+  });
 });
 
 describe('Windowing — empty-window semantics (author-driven)', () => {

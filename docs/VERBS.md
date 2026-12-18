@@ -117,8 +117,10 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | re-export a module | — | No `export * from`: every public name is listed. |
 | compare (SQL) | `src/toSql/compare.ts` | — |
 | offset | `src/offset.ts`, one module per rail | — |
-| normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`) | Shared by `traverse.ts`, `simplify.ts`, and `toPrisma/logical.ts`. |
-| tighten ordered intervals | `src/interval.ts` (`intersectIntervalAtoms`, `intervalNumberOf`) | Used by `simplify.ts`. |
-| fold Prisma relation filters | `src/toPrisma/foldRelations.ts` | Post-compile Prisma to-one/to-many and absent-hop folding. |
+| normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`) | Shared by `src/traverse.ts`, `src/simplify/`, `src/toPrisma/logical.ts`, and `src/toPrisma/foldRelations/`. |
+| tighten ordered intervals | `src/simplify/intervals.ts` (`simplifyAllIntervals`) | Tightens ordered numeric, Date, and `sum`/`avg` aggregate intervals under `all`. |
+| fold Prisma relation filters | `src/toPrisma/foldRelations/` | Post-compile Prisma to-one/to-many and absent-hop folding. |
+| prune Prisma plan steps | `src/toPrisma/pruneSteps.ts` (`pruneUnreferencedSteps`) | Drops unreachable `groupBy` steps and compacts `{ __step }` refs. |
+| memoize field-map walks per compile | `src/fieldMap/walk.ts` (`walkFieldCached`), `src/toPrisma/walk.ts`, `src/toSql/walk.ts` | Call-scoped memo over `walkWith`, keeping `walk` out of compiler leaf signatures. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

@@ -54,6 +54,10 @@ export const acceptsEmptyString = (
   return coerceType === undefined || coerceType === 'String' || coerceType === 'Json';
 };
 
+/** Whether a walk lands directly on a NOT NULL column of the root model (zero relation hops). */
+export const isRootRequiredColumn = (walk: MapWalkResult | undefined): boolean =>
+  walk?.kind === 'direct' && walk.hops.length === 0 && walk.entry.isRequired === true;
+
 /** A field or date rule on a to-many relation: rows, which an array operator reads. */
 export const refuseRelationsValue = (field: string, walk: MapWalkResult | undefined): void => {
   if (fieldShape(walk) === 'relations') throw relationsNotValue(field);

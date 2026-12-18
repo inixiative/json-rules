@@ -13,7 +13,7 @@ import {
 } from '../traverse';
 import type { Condition, WindowFields } from '../types.ts';
 import { hasPath } from '../valueSource';
-import { hasWindow } from '../window.ts';
+import { hasWindow } from '../window';
 import type { Policy } from './policy.ts';
 import {
   clampRefs,
@@ -119,11 +119,12 @@ export const prefixConditionFields = (
                 `'${clampRefs(inner).escaping}' inside it reads the row being re-rooted. Anchor such clamps at the relation's own model.`,
               'unsupported_clamp',
             );
-      const moved = paths
-        ? mapLeafSources(node, (source) =>
-            hasPath(source) ? { ...source, path: `${prefix}.${source.path}` } : source,
-          )
-        : node;
+      let moved = node;
+      if (paths) {
+        moved = mapLeafSources(node, (source) =>
+          hasPath(source) ? { ...source, path: `${prefix}.${source.path}` } : source,
+        );
+      }
       return { ...moved, field: `${prefix}.${node.field}` };
     },
     // A relation node's `filter` is relative to its elements, not to the anchor.

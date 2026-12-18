@@ -346,12 +346,11 @@ export const conditionShape = (value: unknown): ConditionShape | null => {
 /** Internal raw builders (non-folding, non-deduplicating): callers like `valueReads` and
  *  `describeCategorization` depend on `false` not dropping sibling read paths.
  *  Public callers use `andCondition` / `orCondition`. */
-export const allOf = (conditions: readonly Condition[]): Condition =>
-  conditions.length === 0
-    ? true
-    : conditions.length === 1
-      ? conditions[0]
-      : { all: [...conditions] };
+export const allOf = (conditions: readonly Condition[]): Condition => {
+  if (conditions.length === 0) return true;
+  if (conditions.length === 1) return conditions[0];
+  return { all: [...conditions] };
+};
 
 /** allOf's inverse: a condition's top-level conjuncts, nested `all` nodes flattened. */
 export const conjuncts = (condition: Condition): Condition[] =>
@@ -360,12 +359,11 @@ export const conjuncts = (condition: Condition): Condition[] =>
     : [condition];
 
 /** Internal raw OR builder (non-folding, non-deduplicating); public callers use `orCondition`. */
-export const anyOf = (conditions: readonly Condition[]): Condition =>
-  conditions.length === 0
-    ? false
-    : conditions.length === 1
-      ? conditions[0]
-      : { any: [...conditions] };
+export const anyOf = (conditions: readonly Condition[]): Condition => {
+  if (conditions.length === 0) return false;
+  if (conditions.length === 1) return conditions[0];
+  return { any: [...conditions] };
+};
 
 /** Deterministic structural key for deduplicating condition arms, or null for values that cannot
  *  be keyed without loss (symbols, custom objects other than Date/RegExp, hidden properties).

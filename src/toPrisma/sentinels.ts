@@ -32,6 +32,19 @@ export const readRefAt = (root: unknown, path: readonly (string | number)[]): un
   return at;
 };
 
+/** Extract every `{ __step }` index referenced at `refs` inside `root`. */
+export const referencedStepIndices = (
+  root: unknown,
+  refs: readonly SentinelRef[] | undefined,
+): number[] => {
+  const indices: number[] = [];
+  for (const { path } of refs ?? []) {
+    const ref = readRefAt(root, path) as { __step?: unknown } | undefined;
+    if (ref && typeof ref.__step === 'number') indices.push(ref.__step);
+  }
+  return indices;
+};
+
 /** The locations of the references this compile emitted inside `root`. */
 export const recordRefs = (root: unknown): SentinelRef[] => {
   const refs: SentinelRef[] = [];

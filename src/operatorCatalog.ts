@@ -18,6 +18,8 @@ export const FieldKind = {
 export type FieldKind = (typeof FieldKind)[keyof typeof FieldKind];
 
 export const NUMERIC_KINDS: readonly FieldKind[] = ['Int', 'Float', 'Decimal', 'BigInt'];
+export const isNumericKind = (kind: string | undefined): boolean =>
+  kind !== undefined && NUMERIC_KINDS.includes(kind as FieldKind);
 const ORDERABLE_KINDS: readonly FieldKind[] = ['String', ...NUMERIC_KINDS, 'DateTime'];
 const STRINGY_KINDS: readonly FieldKind[] = ['String'];
 const EQUATABLE_KINDS: readonly FieldKind[] = [
@@ -304,12 +306,15 @@ export const catalogEntry = (
 export const leafCatalogEntry = (node: {
   operator?: unknown;
   dateOperator?: unknown;
-}): CatalogEntry | undefined =>
-  (typeof node.operator === 'string'
-    ? catalogEntry(node.operator, 'field')
-    : typeof node.dateOperator === 'string'
-      ? catalogEntry(node.dateOperator, 'date')
-      : undefined) as CatalogEntry | undefined;
+}): CatalogEntry | undefined => {
+  if (typeof node.operator === 'string') {
+    return catalogEntry(node.operator, 'field') as CatalogEntry | undefined;
+  }
+  if (typeof node.dateOperator === 'string') {
+    return catalogEntry(node.dateOperator, 'date') as CatalogEntry | undefined;
+  }
+  return undefined;
+};
 
 /** How an operator compares its field with one operand; undefined when it doesn't. */
 export const comparatorOf = (operator: string, family: OperatorFamily): Comparator | undefined =>

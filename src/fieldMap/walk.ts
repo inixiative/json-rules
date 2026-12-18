@@ -1,4 +1,4 @@
-import { fieldOf, modelOf, own } from '@inixiative/field-map';
+import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
 import { pathSegments } from '../scope';
 import { someCondition } from '../traverse';
 import type { Condition } from '../types';
@@ -129,6 +129,20 @@ export const walkWith = (
   map: LensFieldMap | undefined,
   model: string | undefined,
 ): MapWalkResult | undefined => (map && model ? walkFieldPath(field, map, model) : undefined);
+
+/** Memoized `walkWith` keyed by `(model, field)` inside a call-scoped cache map. */
+export const walkFieldCached = (
+  cache: Map<string, MapWalkResult | undefined>,
+  field: string,
+  map: LensFieldMap,
+  model: string,
+): MapWalkResult | undefined => {
+  const key = separatedKey(model, field);
+  if (cache.has(key)) return cache.get(key);
+  const walked = walkFieldPath(field, map, model);
+  cache.set(key, walked);
+  return walked;
+};
 
 /** The declared entry a field path ends on, when the map declares it. */
 export const fieldEntry = (

@@ -276,13 +276,10 @@ const rowKeyBeside = (field: string, rowKey: string): string => {
 
 const formatPathSegments = (segments: readonly string[]): string =>
   segments
-    .map((segment, index) =>
-      /[.[\]"]/.test(segment)
-        ? `[${JSON.stringify(segment)}]`
-        : index === 0
-          ? segment
-          : `.${segment}`,
-    )
+    .map((segment, index) => {
+      if (/[.[\]"]/.test(segment)) return `[${JSON.stringify(segment)}]`;
+      return index === 0 ? segment : `.${segment}`;
+    })
     .join('');
 
 const rowKeyFieldBeside = (field: string, rowKey: string): string => {
@@ -715,8 +712,10 @@ const validateFieldRule = (
       rule as unknown as Rule,
       context.map,
       context.scopeModels[depth - 1],
-      depth > 1,
-      context.stepScopes[depth - 1] === true,
+      {
+        nested: depth > 1,
+        inStep: context.stepScopes[depth - 1] === true,
+      },
     );
     if ('problem' in compare)
       pushIssue(
@@ -963,14 +962,14 @@ const validateAggregateKind = (
   if (coerceType === undefined && context.target === 'toPrisma' && target) return;
 
   const itemField = (rule.aggregate as { field?: unknown } | undefined)?.field;
-  const item =
-    !map || !scopeModel || !field
-      ? undefined
-      : target
-        ? typeof itemField === 'string'
-          ? fieldEntry(itemField, map, target)
-          : undefined
-        : fieldEntry(field, map, scopeModel);
+  let item: ReturnType<typeof fieldEntry>;
+  if (map && scopeModel && field) {
+    if (target) {
+      item = typeof itemField === 'string' ? fieldEntry(itemField, map, target) : undefined;
+    } else {
+      item = fieldEntry(field, map, scopeModel);
+    }
+  }
 
   if (target && item && !isRelationEntry(item) && item.isList) {
     pushIssue(
@@ -1169,14 +1168,19 @@ const validateArrayRule = (
   }
 
   const operator = rule.arrayOperator as ArrayOperator;
-  if (countsInAStep(rule)) validateGroupStep(rule, path, context, depth, 'Count operators');
+  const inStep = arrayCountsInAStep(rule, context.target);
+  if (inStep) validateGroupStep(rule, path, context, depth, 'Count operators');
   // An array a column holds (a scalar list, a Json array) has no Prisma filter over its elements:
-  // only its emptiness compiles.
+  // only its unfiltered emptiness compiles.
   const held =
     context.target === 'toPrisma' && context.map && typeof rule.field === 'string'
       ? fieldEntry(rule.field, context.map, context.scopeModels[depth - 1])
       : undefined;
-  if (held && !isRelationEntry(held) && operator !== 'empty' && operator !== 'notEmpty')
+  if (
+    held &&
+    !isRelationEntry(held) &&
+    ((operator !== 'empty' && operator !== 'notEmpty') || rule.filter !== undefined)
+  )
     pushIssue(
       context,
       `${path}.arrayOperator`,
@@ -1242,7 +1246,7 @@ const validateArrayRule = (
         'count must be a non-negative whole number',
       );
     if (hasCondition) {
-      enterScope(context, depth, rule.field, countsInAStep(rule));
+      enterScope(context, depth, rule.field, inStep);
       validateCondition(rule.condition, `${path}.condition`, context, depth + 1);
     } else
       pushIssue(
@@ -1312,8 +1316,7 @@ const validateDateRule = (
       rule as unknown as DateRule,
       context.map,
       context.scopeModels[depth - 1],
-      depth > 1,
-      context.stepScopes[depth - 1] === true,
+      { nested: depth > 1, inStep: context.stepScopes[depth - 1] === true },
     );
     if ('problem' in compare)
       pushIssue(
@@ -1489,8 +1492,11 @@ const forbidValueAndPath = (
   }
 };
 
-const targetSlug = (target: RuleTarget): string =>
-  target === 'toPrisma' ? 'prisma' : target === 'toSql' ? 'sql' : 'check';
+const targetSlug = (target: RuleTarget): string => {
+  if (target === 'toPrisma') return 'prisma';
+  if (target === 'toSql') return 'sql';
+  return 'check';
+};
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   isPlainObjectLodash(value);
@@ -1506,6 +1512,20 @@ const isDateRangeOrExprPair = (value: unknown): boolean =>
   value.length === 2 &&
   (isOrderedValue(value[0]) || isDateExpr(value[0])) &&
   (isOrderedValue(value[1]) || isDateExpr(value[1]));
+
+const arrayCountsInAStep = (
+  rule: Record<string, unknown>,
+  target: ValidationContext['target'],
+): boolean => {
+  if (target === 'toPrisma' && hasWindow(rule as WindowFields)) {
+    const rewritten = windowRewrite(rule as unknown as ArrayRule);
+    if (rewritten && typeof rewritten === 'object' && 'arrayOperator' in rewritten) {
+      return countsInAStep(rewritten);
+    }
+    if (rewritten !== null) return false;
+  }
+  return countsInAStep(rule);
+};
 
 const validateWindow = (
   rule: Record<string, unknown>,
@@ -1534,7 +1554,7 @@ const validateWindow = (
       context,
       depth,
       rule.field,
-      'aggregate' in rule || countsInAStep(rule as unknown as ArrayRule),
+      'aggregate' in rule || arrayCountsInAStep(rule, context.target),
     );
     validateCondition(rule.filter, `${path}.filter`, context, depth + 1);
   }

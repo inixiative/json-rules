@@ -2,37 +2,8 @@ import { conditionTouchesBridge } from '../fieldMap/walk';
 import { canonicalKey } from '../traverse';
 import type { All, Any, Condition, IfThenElse } from '../types';
 import { buildCondition } from './recurse';
+import { restoreState, snapshotState } from './state';
 import type { BuilderState } from './types';
-
-export type StateSnapshot = {
-  paramsLength: number;
-  paramIndex: number;
-  joinsLength: number;
-  joinCounter: number;
-  joinRegistrySize: number;
-};
-
-export const snapshotState = (state: BuilderState): StateSnapshot => ({
-  paramsLength: state.params.length,
-  paramIndex: state.paramIndex,
-  joinsLength: state.joins?.length ?? 0,
-  joinCounter: state.joinCounter?.n ?? 0,
-  joinRegistrySize: state.joinRegistry?.size ?? 0,
-});
-
-export const restoreState = (state: BuilderState, snapshot: StateSnapshot): void => {
-  state.params.length = snapshot.paramsLength;
-  state.paramIndex = snapshot.paramIndex;
-  if (state.joins) state.joins.length = snapshot.joinsLength;
-  if (state.joinCounter) state.joinCounter.n = snapshot.joinCounter;
-  if (state.joinRegistry && state.joinRegistry.size > snapshot.joinRegistrySize) {
-    let index = 0;
-    for (const key of state.joinRegistry.keys()) {
-      if (index >= snapshot.joinRegistrySize) state.joinRegistry.delete(key);
-      index += 1;
-    }
-  }
-};
 
 /** Deduplicate structurally identical condition arms in first-seen order before compiling. */
 const uniqueArms = (arms: readonly Condition[], state: BuilderState): Condition[] => {
@@ -138,21 +109,21 @@ export const buildIfThenElse = (cond: IfThenElse, state: BuilderState): string =
   // if → then is: (if IS NOT TRUE) OR then — an `if` that is NULL (a NULL field) is false, as in
   // check(), where NOT(NULL) would drop the row. With else: … AND (if IS TRUE OR else).
   if (elseClause === 'FALSE') {
-    return thenClause === 'TRUE'
-      ? `(${ifClause}) IS TRUE`
-      : `((${ifClause}) IS TRUE AND ${thenClause})`;
+    if (thenClause === 'TRUE') return `(${ifClause}) IS TRUE`;
+    return `((${ifClause}) IS TRUE AND ${thenClause})`;
   }
   if (thenClause === 'FALSE' && elseClause !== undefined) {
-    return elseClause === 'TRUE'
-      ? `(${ifClause}) IS NOT TRUE`
-      : `((${ifClause}) IS NOT TRUE AND ${elseClause})`;
+    if (elseClause === 'TRUE') return `(${ifClause}) IS NOT TRUE`;
+    return `((${ifClause}) IS NOT TRUE AND ${elseClause})`;
   }
-  const implication =
-    thenClause === 'TRUE'
-      ? 'TRUE'
-      : thenClause === 'FALSE'
-        ? `(${ifClause}) IS NOT TRUE`
-        : `((${ifClause}) IS NOT TRUE OR ${thenClause})`;
+  let implication: string;
+  if (thenClause === 'TRUE') {
+    implication = 'TRUE';
+  } else if (thenClause === 'FALSE') {
+    implication = `(${ifClause}) IS NOT TRUE`;
+  } else {
+    implication = `((${ifClause}) IS NOT TRUE OR ${thenClause})`;
+  }
   if (elseClause !== undefined) {
     const elseBranch = elseClause === 'TRUE' ? 'TRUE' : `((${ifClause}) IS TRUE OR ${elseClause})`;
     if (implication === 'TRUE') return elseBranch;

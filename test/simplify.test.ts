@@ -688,5 +688,32 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
         ],
       }),
     ).toEqual({ field: 'published', operator: Operator.in, value: [true, false] });
+
+    // `caseInsensitive` on a numeric comparison is preserved rather than silently stripped.
+    const ciNumeric: Condition = {
+      all: [
+        { field: 'score', operator: Operator.greaterThan, value: 1, caseInsensitive: true },
+        { field: 'score', operator: Operator.greaterThan, value: 5, caseInsensitive: true },
+      ],
+    };
+    expect(simplifyCondition(ciNumeric)).toEqual(ciNumeric);
+
+    // Malformed non-array `all` / `any` groups (top-level or nested) never crash or iterate strings.
+    const nullAll = { all: null } as unknown as Condition;
+    const strAny = { any: 'bad' } as unknown as Condition;
+    expect(simplifyCondition(nullAll)).toBe(nullAll);
+    expect(simplifyCondition(strAny)).toBe(strAny);
+    expect(
+      simplifyCondition({
+        all: [nullAll, { field: 'a', operator: Operator.exists }],
+      }),
+    ).toEqual({ all: [nullAll, { field: 'a', operator: Operator.exists }] });
+    expect(
+      simplifyCondition({
+        all: [{ any: null } as unknown as Condition, { field: 'a', operator: Operator.exists }],
+      }),
+    ).toEqual({
+      all: [{ any: null } as unknown as Condition, { field: 'a', operator: Operator.exists }],
+    });
   });
 });

@@ -61,11 +61,10 @@ export const columnCompare = (
   rule: Pick<Rule, 'field' | 'operator' | 'path' | 'offset' | 'caseInsensitive'>,
   map: LensFieldMap | undefined,
   model: string | undefined,
-  nested: boolean,
-  inStep = false,
+  scope: { nested: boolean; inStep?: boolean } = { nested: false },
 ): ColumnCompare | { problem: string } => {
   const ref = rule.path as string;
-  if (inStep)
+  if (scope.inStep)
     return {
       problem:
         'inside a counting step (a count or relation aggregate) a groupBy carries no column reference',
@@ -73,7 +72,7 @@ export const columnCompare = (
   const scoped = parseScopeRef(ref);
   if (scoped && scoped.depth > 1)
     return { problem: `'${ref}' reads an enclosing scope, which a Prisma filter can't reach` };
-  if (!scoped && nested)
+  if (!scoped && scope.nested)
     return {
       problem: `'${ref}' reads the root row, which a Prisma relation filter can't reach`,
     };
@@ -115,8 +114,7 @@ export const dateColumnCompare = (
   rule: Pick<DateRule, 'field' | 'dateOperator' | 'path' | 'offset'>,
   map: LensFieldMap | undefined,
   model: string | undefined,
-  nested: boolean,
-  inStep = false,
+  scope: { nested: boolean; inStep?: boolean } = { nested: false },
 ): ColumnCompare | { problem: string } => {
   const comparator = comparatorOf(rule.dateOperator, 'date');
   const operator = comparator ? COMPARATOR_TO_OPERATOR[comparator] : undefined;
@@ -126,8 +124,7 @@ export const dateColumnCompare = (
     { field: rule.field, operator, path: rule.path },
     map,
     model,
-    nested,
-    inStep,
+    scope,
   );
   if ('problem' in compare) return compare;
   if (compare.field.type !== 'DateTime')

@@ -37,7 +37,7 @@ export const buildJsonComparison = (
   const negated = NEGATED_OPERATORS.includes(rule.operator);
   const not = (expr: string): string => orNull(j, `NOT (${expr})`);
 
-  if (hasNoOperand(rule, value)) return noOperandSql(j, negated);
+  if (hasNoOperand(rule, value)) return noOperandSql(j, { negated });
   assertOrderableOperand(rule.operator, value);
 
   // Under the flag check() lowers strings through lists, never inside objects. A list operand
@@ -53,12 +53,15 @@ export const buildJsonComparison = (
   };
   /** One value: a string or a list compares case-insensitively under the flag; anything else
    *  exactly. */
-  const equal = (v: unknown): string =>
-    ci && typeof v === 'string'
-      ? `(${type} = 'string' AND LOWER(${text}) = ${nextParam(state, v.toLowerCase())})`
-      : ci && Array.isArray(v)
-        ? `(${type} = 'array' AND LOWER(${j}::text)::jsonb = ${lowered(v)})`
-        : `${j} = ${json(v)}`;
+  const equal = (v: unknown): string => {
+    if (ci && typeof v === 'string') {
+      return `(${type} = 'string' AND LOWER(${text}) = ${nextParam(state, v.toLowerCase())})`;
+    }
+    if (ci && Array.isArray(v)) {
+      return `(${type} = 'array' AND LOWER(${j}::text)::jsonb = ${lowered(v)})`;
+    }
+    return `${j} = ${json(v)}`;
+  };
   /** A string operator reads a string: `pattern` is a LIKE pattern. */
   const like = (pattern: string): string =>
     `(${type} = 'string' AND ${lc(text)} LIKE ${nextParam(state, ci ? pattern.toLowerCase() : pattern)})`;

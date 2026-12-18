@@ -197,7 +197,7 @@ const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
   if (rule.value === undefined) throw new Error('No value, path or bind specified');
   const value = compileFieldLiteral(rule, rule.value, walk, 'toWhereSql', () => DEFAULT_ZONE);
   if (hasNoOperand(rule, value))
-    return noOperandSql(field, NEGATED_OPERATORS.includes(rule.operator));
+    return noOperandSql(field, { negated: NEGATED_OPERATORS.includes(rule.operator) });
   const lit = (v: unknown): string => literal(v, rule.field, ctx.dialect);
 
   switch (rule.operator) {

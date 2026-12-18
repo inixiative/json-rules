@@ -320,5 +320,16 @@ describe('toSql optimizations', () => {
       { map, model: 'User', now: new Date('2026-01-01T00:00:00Z') },
     );
     expect(nullOffset).toEqual({ sql: 'FALSE', params: [], joins: [] });
+
+    // Constant-folded leaf rules on joined relations must not leak orphaned LEFT JOINs.
+    expect(
+      toSql({ field: 'org.name', operator: Operator.in, value: [] }, { map, model: 'User' }),
+    ).toEqual({ sql: 'FALSE', params: [], joins: [] });
+    expect(
+      toSql(
+        { field: 'org.name', operator: Operator.greaterThan, value: null } as unknown as Condition,
+        { map, model: 'User' },
+      ),
+    ).toEqual({ sql: 'FALSE', params: [], joins: [] });
   });
 });

@@ -213,22 +213,22 @@ const visit = (
             message: `'${aggregate.field as string}' is not one value per row`,
           });
         } else {
-          const itemEntry =
-            itemWalked && !isRelationEntry(itemWalked.entry)
-              ? itemWalked.entry
-              : !isRelationList && terminalEntry?.isList
-                ? terminalEntry
-                : null;
+          let itemEntry: FieldMapEntry | null = null;
+          if (itemWalked && !isRelationEntry(itemWalked.entry)) {
+            itemEntry = itemWalked.entry;
+          } else if (!isRelationList && terminalEntry?.isList) {
+            itemEntry = terminalEntry;
+          }
           const inJson = itemWalked
             ? itemWalked.jsonSubPath.length > 0
             : (walked?.jsonSubPath.length ?? 0) > 0;
           const storedKind = itemEntry ? (valueKind(itemEntry, inJson) ?? null) : null;
-          const atField =
-            isRelationList && typeof aggregate.field === 'string'
-              ? aggregate.field
-              : 'field' in cond && typeof cond.field === 'string'
-                ? cond.field
-                : '';
+          let atField = '';
+          if (isRelationList && typeof aggregate.field === 'string') {
+            atField = aggregate.field;
+          } else if ('field' in cond && typeof cond.field === 'string') {
+            atField = cond.field;
+          }
           const issue = numericAggregateKindIssue(
             aggregate.mode,
             storedKind,

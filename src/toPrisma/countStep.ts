@@ -41,13 +41,13 @@ export const buildCountStep = (
   // The zero-inclusive operators hold for a parent with no matching children, which no group
   // carries: atMost N = NOT(atLeast N+1), exactly 0 = NOT(atLeast 1).
   const complement = holdsForEmpty(rule);
-  const having = complement
-    ? countHaving(
-        ArrayOperator.atLeast,
-        rule.arrayOperator === ArrayOperator.atMost ? count + 1 : 1,
-        path.targetKey,
-      )
-    : countHaving(rule.arrayOperator, count, path.targetKey);
+  let having: Record<string, unknown>;
+  if (complement) {
+    const threshold = rule.arrayOperator === ArrayOperator.atMost ? count + 1 : 1;
+    having = countHaving(ArrayOperator.atLeast, threshold, path.targetKey);
+  } else {
+    having = countHaving(rule.arrayOperator, count, path.targetKey);
+  }
   return groupMembership(state, path, where, having, complement);
 };
 

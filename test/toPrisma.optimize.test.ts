@@ -727,5 +727,60 @@ describe('toPrisma plan optimizations', () => {
         { meta: { path: ['tag'], equals: 42 } },
       ],
     });
+
+    // `foldOr` flattens nested OR / absorbs AND even when the final arm count matches the input length.
+    const a = { status: { equals: 'active' } };
+    const b = { active: { equals: true } };
+    expect(foldRelationFilters({ OR: [{ OR: [a, b] }, a] }, map, 'User')).toEqual({ OR: [a, b] });
+    expect(foldRelationFilters({ OR: [{ OR: [a, b] }, { AND: [a, b] }] }, map, 'User')).toEqual({
+      OR: [a, b],
+    });
+
+    // `matches` / `notMatches` preserve `noCompiledForm` pattern-filter error after comparisonFilter split.
+    expect(() =>
+      toPrisma({ field: 'status', operator: Operator.matches, value: '^a' }, opts),
+    ).toThrow(/pattern filter/i);
+    expect(() =>
+      toPrisma({ field: 'status', operator: Operator.notMatches, value: '^a' }, opts),
+    ).toThrow(/pattern filter/i);
+
+    // `avg` presence keeps aggregate inner conditions step-scoped so validateRule and toPrisma agree.
+    const avgStepPath = {
+      field: 'posts',
+      aggregate: { mode: 'avg' as const, field: 'views' },
+      operator: Operator.exists,
+      condition: { field: 'views', operator: Operator.greaterThan, path: '$.amount' },
+    };
+    expect(validateRule(avgStepPath, { target: 'toPrisma', map, model: 'User' }).ok).toBe(false);
+    expect(() => toPrisma(avgStepPath, opts)).toThrow();
+
+    // Pruning dead absent hops re-folds newly exposed sibling to-one filters into one join.
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            all: [
+              { field: 'org.name', operator: Operator.equals, value: 'x' },
+              {
+                any: [
+                  { field: 'org.name', operator: Operator.equals, value: 'y' },
+                  { field: 'org.tier', operator: Operator.notEquals, value: 'pro' },
+                ],
+              },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({
+      org: {
+        AND: [
+          { name: { equals: 'x' } },
+          {
+            OR: [{ name: { equals: 'y' } }, { tier: { not: 'pro' } }, { tier: { equals: null } }],
+          },
+        ],
+      },
+    });
   });
 });

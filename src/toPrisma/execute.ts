@@ -1,5 +1,5 @@
 import type { FieldRef } from './columnRef';
-import { readRefAt, type SentinelRef } from './sentinels';
+import { readRefAt, referencedStepIndices, type SentinelRef } from './sentinels';
 import type { GroupByStep, ToPrismaResult, WhereStep } from './types';
 
 /**
@@ -72,14 +72,9 @@ const runStepWaves = async (
   }
 
   // Run independent groupBy steps concurrently in dependency waves.
-  const dependencies: number[][] = groupBySteps.map((step) => {
-    const needed: number[] = [];
-    for (const { path } of step.refs ?? []) {
-      const sentinel = readRefAt(step.args, path) as { __step?: unknown } | undefined;
-      if (sentinel && typeof sentinel.__step === 'number') needed.push(sentinel.__step);
-    }
-    return needed;
-  });
+  const dependencies: number[][] = groupBySteps.map((step) =>
+    referencedStepIndices(step.args, step.refs),
+  );
   const done = new Array<boolean>(groupBySteps.length).fill(false);
   stepResults.length = groupBySteps.length;
   let remaining = groupBySteps.length;

@@ -10,10 +10,11 @@ import {
   isRootRequiredColumn,
   readsText,
 } from '../fieldMap/shape';
-import { fieldEntry } from '../fieldMap/walk';
+import { fieldEntry, forwardFkPath } from '../fieldMap/walk';
 import { isOrderedValue, orderPair, readOrderedPair, readPair, splitNull } from '../number';
 import { Operator } from '../operator';
 import {
+  ABSENT_MATCHING_NULL_OPERATORS,
   CONTAINS_OPERATORS,
   EQUALITY_OPERATORS,
   getValueShape,
@@ -46,6 +47,21 @@ export const buildFieldRule = (
 ): string => {
   assertNotFuzzy(rule);
   const walk = computed ? undefined : walkField(rule.field, state);
+  if (!computed && walk?.kind === 'direct') {
+    if (walk.entry.kind === 'object') {
+      if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
+      const fk = forwardFkPath(walk, state.map, 'relation');
+      if (fk) {
+        const op = ABSENT_MATCHING_NULL_OPERATORS.includes(rule.operator)
+          ? Operator.notExists
+          : Operator.exists;
+        return buildFieldRule({ field: fk, operator: op }, state);
+      }
+    } else {
+      const fk = forwardFkPath(walk, state.map, 'key');
+      if (fk) return buildFieldRule({ ...rule, field: fk }, state);
+    }
+  }
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   const resolved: FieldSql = computed
     ? { sql: computed.lhs, shape: 'scalar' }
@@ -193,13 +209,22 @@ export const buildFieldRule = (
     const listLower =
       resolveCaseInsensitive(rule.caseInsensitive) && comparesText('text', rhs.value);
     if (CONTAINS_OPERATORS.includes(rule.operator)) {
-      const member = nextParam(
-        state,
-        listLower && typeof rhs.value === 'string' ? rhs.value.toLowerCase() : rhs.value,
-      );
-      const has = listLower
-        ? `EXISTS (SELECT 1 FROM unnest(${field}) AS e WHERE LOWER(e) = ${member})`
-        : `array_position(${field}, ${member}) IS NOT NULL`;
+      if (listLower) {
+        const member = nextParam(
+          state,
+          typeof rhs.value === 'string' ? rhs.value.toLowerCase() : rhs.value,
+        );
+        const has = `EXISTS (SELECT 1 FROM unnest(${field}) AS e WHERE LOWER(e) = ${member})`;
+        return rule.operator === Operator.contains ? has : `NOT ${has}`;
+      }
+      if (entry?.kind !== 'enum') {
+        const memberArr = nextParam(state, [rhs.value]);
+        const has = `${field} @> ${memberArr}`;
+        if (rule.operator === Operator.contains) return has;
+        return isRootRequiredColumn(walk) ? `NOT (${has})` : orNullSql(field, `NOT (${has})`);
+      }
+      const member = nextParam(state, rhs.value);
+      const has = `array_position(${field}, ${member}) IS NOT NULL`;
       return rule.operator === Operator.contains ? has : `NOT ${has}`;
     }
     if (SET_OPERATORS.includes(rule.operator) && Array.isArray(rhs.value))
@@ -233,17 +258,28 @@ export const buildFieldRule = (
 
   // Every negation carries the NULL rows explicitly (see ./compare).
   const orNull = (expr: string): string => (nullable ? orNullSql(field, expr) : expr);
+  let rhsWalk = columnPath === null ? undefined : walkField(columnPath, state);
+  const rhsFk = forwardFkPath(rhsWalk, state.map, 'key');
+  if (rhsFk) rhsWalk = walkField(rhsFk, state);
+  const rhsNullable = columnPath === null || !isRootRequiredColumn(rhsWalk);
+  const bothRequired = !nullable && !rhsNullable;
 
   switch (rule.operator) {
     case Operator.equals:
       if (arithmetic) return `${field} = ${rhsCol}`;
-      if (rhsCol !== undefined) return `${lc(field)} IS NOT DISTINCT FROM ${lc(rhsCol)}`;
+      if (rhsCol !== undefined) {
+        const op = bothRequired ? '=' : 'IS NOT DISTINCT FROM';
+        return `${lc(field)} ${op} ${lc(rhsCol)}`;
+      }
       if (rhsVal === null) return `${field} IS NULL`;
       return `${lc(field)} = ${textParam(rhsVal)}`;
 
     case Operator.notEquals:
       if (arithmetic) return orNull(`${field} <> ${rhsCol}`);
-      if (rhsCol !== undefined) return `${lc(field)} IS DISTINCT FROM ${lc(rhsCol)}`;
+      if (rhsCol !== undefined) {
+        const op = bothRequired ? '<>' : 'IS DISTINCT FROM';
+        return `${lc(field)} ${op} ${lc(rhsCol)}`;
+      }
       if (rhsVal === null) return `${field} IS NOT NULL`;
       return orNull(`${lc(field)} <> ${textParam(rhsVal)}`);
 

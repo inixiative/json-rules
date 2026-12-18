@@ -28,9 +28,13 @@ export const buildJsonComparison = (
   value: unknown,
   state: BuilderState,
 ): string => {
+  // `j` treats JSON `null` as SQL NULL (for NULL checks and negation complements). Positive
+  // non-null comparisons read raw `jsonb` directly so Postgres can use GIN and expression indexes:
+  // `'null'::jsonb` has `jsonb_typeof = 'null'` and never satisfies a non-null equality, `@>`,
+  // range, or typed check.
   const j = `NULLIF(${jsonb}, 'null'::jsonb)`;
-  const type = `jsonb_typeof(${j})`;
-  const text = `(${j} #>> '{}')`;
+  const type = `jsonb_typeof(${jsonb})`;
+  const text = `(${jsonb} #>> '{}')`;
   const json = (v: unknown): string => `${nextParam(state, JSON.stringify(v))}::jsonb`;
   const ci = resolveCaseInsensitive(rule.caseInsensitive);
   const lc = (expr: string): string => (ci ? `LOWER(${expr})` : expr);
@@ -58,9 +62,9 @@ export const buildJsonComparison = (
       return `(${type} = 'string' AND LOWER(${text}) = ${nextParam(state, v.toLowerCase())})`;
     }
     if (ci && Array.isArray(v)) {
-      return `(${type} = 'array' AND LOWER(${j}::text)::jsonb = ${lowered(v)})`;
+      return `(${type} = 'array' AND LOWER((${jsonb})::text)::jsonb = ${lowered(v)})`;
     }
-    return `${j} = ${json(v)}`;
+    return `${jsonb} = ${json(v)}`;
   };
   /** A string operator reads a string: `pattern` is a LIKE pattern. */
   const like = (pattern: string): string =>
@@ -69,7 +73,7 @@ export const buildJsonComparison = (
   // the flag compares lowered, so those compare element by element.
   const member = (v: unknown): string => {
     const element = (match: string): string =>
-      `(CASE WHEN ${type} = 'array' THEN EXISTS (SELECT 1 FROM jsonb_array_elements(${j}) AS e WHERE ${match}) ELSE FALSE END)`;
+      `(CASE WHEN ${type} = 'array' THEN EXISTS (SELECT 1 FROM jsonb_array_elements(${jsonb}) AS e WHERE ${match}) ELSE FALSE END)`;
     if (ci && typeof v === 'string')
       return element(
         `jsonb_typeof(e) = 'string' AND LOWER(e #>> '{}') = ${nextParam(state, v.toLowerCase())}`,
@@ -77,7 +81,7 @@ export const buildJsonComparison = (
     if (ci && Array.isArray(v)) return element(`LOWER(e::text)::jsonb = ${lowered(v)}`);
     return typeof v === 'object' && v !== null
       ? element(`e = ${json(v)}`)
-      : `(${type} = 'array' AND ${j} @> ${json([v])})`;
+      : `(${type} = 'array' AND ${jsonb} @> ${json([v])})`;
   };
   // A string holds a string; an array holds any member.
   const contains = (v: unknown): string =>
@@ -95,7 +99,7 @@ export const buildJsonComparison = (
       if (values.length === 0) {
         anyOf = 'FALSE';
       } else if (values.length > 1 && !ci) {
-        anyOf = `${j} = ANY(${nextParam(
+        anyOf = `${jsonb} = ANY(${nextParam(
           state,
           values.map((v) => JSON.stringify(v)),
         )}::jsonb[])`;
@@ -110,7 +114,7 @@ export const buildJsonComparison = (
     case Operator.between:
     case Operator.notBetween: {
       const [low, high] = value as [unknown, unknown];
-      const within = `(${type} = jsonb_typeof(${json(low)}) AND ${j} BETWEEN ${json(low)} AND ${json(high)})`;
+      const within = `(${type} = jsonb_typeof(${json(low)}) AND ${jsonb} BETWEEN ${json(low)} AND ${json(high)})`;
       return rule.operator === Operator.between ? within : not(within);
     }
     case Operator.contains:
@@ -133,6 +137,7 @@ export const buildJsonComparison = (
     }
   }
   const symbol = orderedSql(rule.operator, 'field')?.symbol;
-  if (symbol) return `(${type} = jsonb_typeof(${json(value)}) AND ${j} ${symbol} ${json(value)})`;
+  if (symbol)
+    return `(${type} = jsonb_typeof(${json(value)}) AND ${jsonb} ${symbol} ${json(value)})`;
   throw new Error(`Operator '${rule.operator}' is not supported on a Json value in SQL`);
 };

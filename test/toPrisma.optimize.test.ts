@@ -783,4 +783,139 @@ describe('toPrisma plan optimizations', () => {
       },
     });
   });
+
+  it('pushes parent-key filters into unshared groupBy steps and short-circuits forward FKs', () => {
+    const fkMap: LensFieldMap = {
+      models: {
+        User: {
+          fields: {
+            id: { kind: 'scalar', type: 'String', isRequired: true },
+            orgId: { kind: 'scalar', type: 'String', isRequired: false },
+            org: {
+              kind: 'object',
+              type: 'Org',
+              isRequired: false,
+              fromFields: ['orgId'],
+              toFields: ['id'],
+            },
+            tenantId: { kind: 'scalar', type: 'String', isRequired: true },
+            tenant: {
+              kind: 'object',
+              type: 'Org',
+              isRequired: true,
+              fromFields: ['tenantId'],
+              toFields: ['id'],
+            },
+            posts: { kind: 'object', type: 'Post', isList: true, relationName: 'PostToUser' },
+          },
+        },
+        Org: {
+          fields: {
+            id: { kind: 'scalar', type: 'String', isRequired: true },
+            name: { kind: 'scalar', type: 'String', isRequired: false },
+          },
+        },
+        Post: {
+          fields: {
+            id: { kind: 'scalar', type: 'String', isRequired: true },
+            authorId: { kind: 'scalar', type: 'String', isRequired: true },
+            published: { kind: 'scalar', type: 'Boolean', isRequired: true },
+            amount: { kind: 'scalar', type: 'Int', isRequired: true },
+            author: {
+              kind: 'object',
+              type: 'User',
+              relationName: 'PostToUser',
+              fromFields: ['authorId'],
+              toFields: ['id'],
+            },
+          },
+        },
+      },
+    };
+    const fkOpts = { map: fkMap, model: 'User' };
+
+    // Forward-FK short-circuit: `org.id` & `org` existence query `orgId` directly (no relation join).
+    expect(
+      getWhere(toPrisma({ field: 'org.id', operator: Operator.equals, value: 'o1' }, fkOpts)),
+    ).toEqual({ orgId: { equals: 'o1' } });
+    expect(
+      getWhere(toPrisma({ field: 'org.id', operator: Operator.in, value: ['o1', 'o2'] }, fkOpts)),
+    ).toEqual({ orgId: { in: ['o1', 'o2'] } });
+    expect(
+      getWhere(toPrisma({ field: 'org.id', operator: Operator.notEquals, value: 'o1' }, fkOpts)),
+    ).toEqual({ OR: [{ orgId: { not: 'o1' } }, { orgId: { equals: null } }] });
+    expect(
+      getWhere(toPrisma({ field: 'tenant.id', operator: Operator.notEquals, value: 't1' }, fkOpts)),
+    ).toEqual({ tenantId: { not: 't1' } });
+    expect(getWhere(toPrisma({ field: 'org', operator: Operator.exists }, fkOpts))).toEqual({
+      orgId: { not: null },
+    });
+    expect(getWhere(toPrisma({ field: 'org', operator: Operator.isEmpty }, fkOpts))).toEqual({
+      orgId: { equals: null },
+    });
+    expect(getWhere(toPrisma({ field: 'tenant', operator: Operator.exists }, fkOpts))).toEqual({});
+    expect(getWhere(toPrisma({ field: 'tenant', operator: Operator.notExists }, fkOpts))).toEqual({
+      OR: [],
+    });
+
+    // Parent-key pushdown into positive `groupBy` step.
+    const posPlan = toPrisma(
+      {
+        all: [
+          { field: 'id', operator: Operator.equals, value: 'u1' },
+          {
+            field: 'posts',
+            arrayOperator: ArrayOperator.atLeast,
+            count: 3,
+            condition: { field: 'published', operator: Operator.equals, value: true },
+          },
+        ],
+      },
+      fkOpts,
+    );
+    expect(posPlan.steps).toHaveLength(2);
+    expect((posPlan.steps[0] as GroupByStep).args.where).toEqual({
+      AND: [{ authorId: { equals: 'u1' } }, { published: { equals: true } }],
+    });
+
+    // Parent-key pushdown into complement (`atMost`) `groupBy` step as well.
+    const compPlan = toPrisma(
+      {
+        all: [
+          { field: 'id', operator: Operator.in, value: ['u1', 'u2'] },
+          {
+            field: 'posts',
+            arrayOperator: ArrayOperator.atMost,
+            count: 2,
+            condition: { field: 'published', operator: Operator.equals, value: true },
+          },
+        ],
+      },
+      fkOpts,
+    );
+    expect((compPlan.steps[0] as GroupByStep).args.where).toEqual({
+      AND: [{ authorId: { in: ['u1', 'u2'] } }, { published: { equals: true } }],
+    });
+
+    // Shared deduplicated step across two OR branches is NOT narrowed by only one branch's `id`.
+    const countPosts = {
+      field: 'posts',
+      arrayOperator: ArrayOperator.atLeast,
+      count: 3,
+      condition: { field: 'published', operator: Operator.equals, value: true },
+    };
+    const sharedPlan = toPrisma(
+      {
+        any: [
+          { all: [{ field: 'id', operator: Operator.equals, value: 'u1' }, countPosts] },
+          { all: [{ field: 'id', operator: Operator.equals, value: 'u2' }, countPosts] },
+        ],
+      },
+      fkOpts,
+    );
+    expect(sharedPlan.steps).toHaveLength(2);
+    expect((sharedPlan.steps[0] as GroupByStep).args.where).toEqual({
+      published: { equals: true },
+    });
+  });
 });

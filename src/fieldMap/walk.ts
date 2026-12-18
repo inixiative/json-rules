@@ -3,7 +3,7 @@ import { pathSegments } from '../scope';
 import { someCondition } from '../traverse';
 import type { Condition } from '../types';
 import { parseEndpointKey } from './endpointKey.ts';
-import { isJsonEntry } from './entry';
+import { isJsonEntry, isRelationEntry } from './entry';
 import type { FieldMapEntry, LensFieldMap } from './types';
 
 /** A model a walk stands on, and the relation path that reached it. */
@@ -166,6 +166,58 @@ export const optionalToOneHops = (walk: MapWalkResult): string[] => {
     if (!hop.entry.isList && hop.entry.isRequired === false) out.push(hop.prefix);
   }
   return out;
+};
+
+/**
+ * When a `direct` walk crosses a single-column forward FK solely to read its target key
+ * (`mode: 'key'`, e.g. `org.id` → `orgId`, `a.org.id` → `a.orgId`) or ends on a forward-FK
+ * to-one relation for an existence test (`mode: 'relation'`, e.g. `org` → `orgId`), return the
+ * equivalent local FK path so SQL and Prisma query the FK column directly without joining the
+ * related table. Returns null unless the FK column is declared as a matching scalar/enum on the
+ * owning model.
+ */
+export const forwardFkPath = (
+  walk: MapWalkResult | undefined,
+  map: LensFieldMap | undefined,
+  mode: 'key' | 'relation',
+): string | null => {
+  if (!map || walk?.kind !== 'direct' || toManyHop(walk.hops)) return null;
+  if (mode === 'relation') {
+    const rel = walk.entry;
+    if (rel.kind !== 'object' || rel.isList) return null;
+    if (rel.fromFields?.length !== 1 || rel.toFields?.length !== 1) return null;
+    const fkName = rel.fromFields[0];
+    const fkEntry = fieldOf(map, walk.model, fkName);
+    if (!fkEntry || isRelationEntry(fkEntry) || fkEntry.isList) {
+      return null;
+    }
+    return walk.hops
+      .map((h) => h.field)
+      .concat(fkName)
+      .join('.');
+  }
+  if (walk.hops.length === 0 || isRelationEntry(walk.entry)) {
+    return null;
+  }
+  const lastHop = walk.hops[walk.hops.length - 1];
+  if (lastHop.entry.fromFields?.length !== 1 || lastHop.entry.toFields?.length !== 1) return null;
+  if (lastHop.entry.toFields[0] !== walk.column) return null;
+  const fkName = lastHop.entry.fromFields[0];
+  const fkEntry = fieldOf(map, lastHop.from, fkName);
+  if (
+    !fkEntry ||
+    fkEntry.isList ||
+    walk.entry.isList ||
+    fkEntry.kind !== walk.entry.kind ||
+    fkEntry.type !== walk.entry.type
+  ) {
+    return null;
+  }
+  return walk.hops
+    .slice(0, -1)
+    .map((h) => h.field)
+    .concat(fkName)
+    .join('.');
 };
 
 /** The model a path of relations leads to; null when a segment isn't a declared relation. */

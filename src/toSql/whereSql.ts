@@ -1,11 +1,12 @@
 import { modelOf } from '@inixiative/field-map';
+import { normalizeBooleanArms } from '../algebra';
 import { compileFieldLiteral } from '../compileLiteral';
 import { DEFAULT_ZONE } from '../dateExpr';
 import { engineGlobals, isSqlDialect, SqlDialect } from '../engineGlobals';
 import { relationNotValue, UsageError, unrecognizedCondition } from '../errors';
 import { hasNoOperand, isExistenceTest } from '../field';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
-import { entryKind, fieldShape } from '../fieldMap/shape';
+import { entryKind, fieldShape, isRootRequiredColumn } from '../fieldMap/shape';
 import type { FieldMapSet, LensFieldMap } from '../fieldMap/types';
 import type { MapWalkResult } from '../fieldMap/walk';
 import { leafFitViolations } from '../lens/fieldFit';
@@ -158,8 +159,17 @@ const buildWhere = (condition: Condition, ctx: WhereSqlContext): string => {
       return buildAll(condition, ctx);
     case 'any': {
       if (!Array.isArray(node.any)) throw unrecognizedCondition(condition);
-      const arms = node.any as Condition[];
-      return arms.length ? `(${arms.map((c) => buildWhere(c, ctx)).join(' OR ')})` : 'FALSE';
+      const compiled = (node.any as Condition[]).map((c) => buildWhere(c, ctx));
+      const normalized = normalizeBooleanArms(compiled, {
+        isAbsorber: (arm) => arm === 'TRUE',
+        isIdentity: (arm) => arm === 'FALSE',
+        sameKindChildren: () => null,
+        keyOf: (arm) => arm,
+      });
+      if (normalized === 'absorbed') return 'TRUE';
+      if (normalized.arms.length === 0) return 'FALSE';
+      if (normalized.arms.length === 1) return normalized.arms[0];
+      return `(${normalized.arms.join(' OR ')})`;
     }
     case 'field':
       return buildField(condition as Rule, ctx);
@@ -196,27 +206,30 @@ const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
   // No operand at all is an authoring error on every rail, never a NULL test.
   if (rule.value === undefined) throw new Error('No value, path or bind specified');
   const value = compileFieldLiteral(rule, rule.value, walk, 'toWhereSql', () => DEFAULT_ZONE);
+  const nullable = ctx.joinedRelation !== null || !isRootRequiredColumn(walk);
+  const withNull = (expr: string): string => (nullable ? orNull(field, expr) : expr);
   if (hasNoOperand(rule, value))
-    return noOperandSql(field, { negated: NEGATED_OPERATORS.includes(rule.operator) });
+    return noOperandSql(field, { negated: NEGATED_OPERATORS.includes(rule.operator), nullable });
   const lit = (v: unknown): string => literal(v, rule.field, ctx.dialect);
 
   switch (rule.operator) {
     case Operator.equals:
       return value === null ? `${field} IS NULL` : `${field} = ${lit(value)}`;
     case Operator.notEquals:
-      return value === null ? `${field} IS NOT NULL` : orNull(field, `${field} <> ${lit(value)}`);
+      return value === null ? `${field} IS NOT NULL` : withNull(`${field} <> ${lit(value)}`);
     case Operator.in: {
       const { values, hasNull } = splitNull(value);
       if (!values.length) return hasNull ? `${field} IS NULL` : 'FALSE';
       const anyOf = `${field} IN (${values.map(lit).join(', ')})`;
-      return hasNull ? orNull(field, anyOf) : anyOf;
+      return hasNull ? withNull(anyOf) : anyOf;
     }
     default: {
       // notIn
       const { values, hasNull } = splitNull(value);
       if (!values.length) return hasNull ? `${field} IS NOT NULL` : 'TRUE';
       const noneOf = `${field} NOT IN (${values.map(lit).join(', ')})`;
-      return hasNull ? `(${noneOf} AND ${field} IS NOT NULL)` : orNull(field, noneOf);
+      if (!hasNull) return withNull(noneOf);
+      return nullable ? `(${noneOf} AND ${field} IS NOT NULL)` : noneOf;
     }
   }
 };

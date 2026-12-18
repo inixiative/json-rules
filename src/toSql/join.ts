@@ -1,8 +1,9 @@
-import { modelOf } from '@inixiative/field-map';
+import { fieldOf, modelOf } from '@inixiative/field-map';
 import { pastScalarError, toManyHopError } from '../errors';
+import { isRelationEntry } from '../fieldMap/entry';
 import { type FieldShape, fieldShape } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { type MapHop, toManyHop } from '../fieldMap/walk';
+import { forwardFkPath, type MapHop, toManyHop } from '../fieldMap/walk';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { escapeIdentifier } from './escape';
 import { quoteField } from './quoting';
@@ -12,11 +13,28 @@ import { walkField } from './walk';
 /** A field's SQL and what it reads (a JSON path reads text unless `jsonb`). */
 export type FieldSql = { sql: string; shape: FieldShape };
 
+/** Whether a to-one hop is a required forward FK whose owning FK columns are declared non-null
+ *  scalars/enums — under enforced DB FK integrity, the target row is guaranteed to exist so
+ *  `INNER JOIN` preserves exact outer-row cardinality. */
+const isRequiredForwardHop = (
+  map: LensFieldMap,
+  fromModel: string,
+  entry: FieldMapEntry,
+): boolean => {
+  if (entry.isRequired !== true || entry.isList) return false;
+  if (!entry.fromFields?.length || entry.fromFields.length !== entry.toFields?.length) return false;
+  return entry.fromFields.every((fkName) => {
+    const fk = fieldOf(map, fromModel, fkName);
+    return fk !== undefined && !isRelationEntry(fk) && !fk.isList && fk.isRequired === true;
+  });
+};
+
 /**
  * A dot-notation field as SQL. With a map, the path is walked once (walkFieldPath): each relation
- * hop becomes a LEFT JOIN (reused across the query), and the terminal column is qualified by the
- * last hop's alias, with a Json column's tail as a JSON path. Without a map, or for a path the
- * map doesn't declare, the path reads as written. Mutates state.joins / joinCounter / joinRegistry.
+ * hop becomes an `INNER JOIN` when the entire hop chain is a required forward FK or a `LEFT JOIN`
+ * otherwise (reused across the query), and the terminal column is qualified by the last hop's
+ * alias, with a Json column's tail as a JSON path. Without a map, or for a path the map doesn't
+ * declare, the path reads as written. Mutates state.joins / joinCounter / joinRegistry.
  */
 export const resolveField = (
   field: string,
@@ -38,9 +56,15 @@ export const resolveField = (
     return asWritten();
   const toMany = toManyHop(walk.hops);
   if (toMany) throw toManyHopError(field, toMany);
+  if (walk.kind === 'direct' && walk.entry.kind !== 'object') {
+    const fk = forwardFkPath(walk, state.map, 'key');
+    if (fk) return resolveField(fk, state, { jsonb });
+  }
   let alias = state.currentAlias;
+  let allRequired = true;
   for (const hop of walk.hops) {
-    const joined = joinAlias(state, alias, hop);
+    allRequired = allRequired && isRequiredForwardHop(state.map, hop.from, hop.entry);
+    const joined = joinAlias(state, alias, hop, allRequired);
     if (!joined) return asWritten();
     alias = joined;
   }
@@ -54,7 +78,8 @@ export const resolveField = (
       from: walk.model,
     };
     const keys = relationKeys(state.map, walk.model, walk.entry);
-    const joined = joinAlias(state, alias, hop);
+    const inner = allRequired && isRequiredForwardHop(state.map, walk.model, walk.entry);
+    const joined = joinAlias(state, alias, hop, inner);
     if (!keys || !joined) return asWritten();
     return { sql: `${escapeIdentifier(joined)}.${escapeIdentifier(keys[0].there)}`, shape };
   }
@@ -71,13 +96,18 @@ export const resolveFieldSql = (
 ): string => resolveField(field, state, options).sql;
 
 /** The alias a relation hop joins as — reused when the query already joined it. */
-const joinAlias = (state: BuilderState, fromAlias: string, hop: MapHop): string | null => {
+const joinAlias = (
+  state: BuilderState,
+  fromAlias: string,
+  hop: MapHop,
+  inner = false,
+): string | null => {
   const key = `${fromAlias}.${hop.field}`;
   const existing = state.joinRegistry?.get(key);
   if (existing) return existing;
   if (!state.joinCounter || !state.map) return null;
   const alias = `t${state.joinCounter.n + 1}`;
-  const clause = buildJoinClause(state.map, hop.from, fromAlias, hop.entry, alias);
+  const clause = buildJoinClause(state.map, hop.from, fromAlias, hop.entry, alias, inner);
   if (!clause) return null;
   state.joinCounter.n += 1;
   state.joins?.push(clause);
@@ -86,8 +116,9 @@ const joinAlias = (state: BuilderState, fromAlias: string, hop: MapHop): string 
 };
 
 /**
- * Build a LEFT JOIN clause string for a relation field traversal.
- * Returns null when the FK cannot be determined.
+ * Build a JOIN clause string for a relation field traversal (`INNER JOIN` when every hop in the
+ * chain is a required forward FK, otherwise `LEFT JOIN`). Returns null when the FK cannot be
+ * determined.
  */
 const buildJoinClause = (
   map: LensFieldMap,
@@ -95,6 +126,7 @@ const buildJoinClause = (
   currentAlias: string,
   fieldEntry: FieldMapEntry,
   targetAlias: string,
+  inner = false,
 ): string | null => {
   const targetModel = fieldEntry.type;
   const targetDbName = modelOf(map, targetModel)?.dbName ?? targetModel;
@@ -109,5 +141,6 @@ const buildJoinClause = (
     )
     .join(' AND ');
 
-  return `LEFT JOIN ${escapeIdentifier(targetDbName as string)} AS ${escapeIdentifier(targetAlias)} ON ${onCondition}`;
+  const joinType = inner ? 'INNER JOIN' : 'LEFT JOIN';
+  return `${joinType} ${escapeIdentifier(targetDbName as string)} AS ${escapeIdentifier(targetAlias)} ON ${onCondition}`;
 };

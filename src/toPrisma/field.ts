@@ -9,6 +9,7 @@ import {
   ruleShapeOfWalk,
 } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
+import { forwardFkPath } from '../fieldMap/walk';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
 import {
@@ -40,8 +41,18 @@ import { walkField } from './walk';
 const MATCH_ALL = matchAll();
 
 /** A to-one relation as a field: it exists or it doesn't. */
-const buildRelationRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhere => {
+const buildRelationRule = (
+  rule: Rule,
+  fkPath: string | null,
+  options?: ToPrismaOptions,
+): PrismaWhere => {
   if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
+  if (fkPath) {
+    const op = ABSENT_MATCHING_NULL_OPERATORS.includes(rule.operator)
+      ? Operator.notExists
+      : Operator.exists;
+    return buildFieldRule({ field: fkPath, operator: op }, options);
+  }
   const at = (filter: unknown) => buildMapAwareFilter(rule.field, filter, options);
   // `is: {}` holds where the relation (and every hop above it) is there, required or not;
   // Prisma takes no `null` on a required relation's filter.
@@ -122,7 +133,13 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   const arms = () => absentArms(rule, options);
 
-  if (shape === 'relation') return buildRelationRule(rule, options);
+  if (shape === 'relation') {
+    return buildRelationRule(rule, forwardFkPath(walk, map, 'relation'), options);
+  }
+  if (!hasPath(rule)) {
+    const fkPath = forwardFkPath(walk, map, 'key');
+    if (fkPath) return buildFieldRule({ ...rule, field: fkPath }, options);
+  }
 
   // A required column (not Json, which can hold JSON null) is null only where the row it sits on
   // is missing, and Prisma takes no `null` on it: an existence test asks whether that row is there.

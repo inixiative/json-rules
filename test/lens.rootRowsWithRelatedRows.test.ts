@@ -1278,7 +1278,7 @@ describe('composing conditionForRootRowsWithRelatedRows with toPrisma and narrow
       steps: [
         {
           operation: 'where',
-          where: { customerUser: { id: { in: ['u1'] } } },
+          where: { customerUserId: { in: ['u1'] } },
         },
       ],
     });

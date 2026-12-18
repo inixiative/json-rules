@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
-import { type Condition, check, DateOperator, Operator, simplifyCondition, toSql } from '../index';
+import {
+  type Condition,
+  check,
+  DateOperator,
+  Operator,
+  simplifyCondition,
+  toSql,
+  toWhereSql,
+} from '../index';
 import type { LensFieldMap } from '../src/fieldMap/types';
 
 const map: LensFieldMap = {
@@ -331,5 +339,220 @@ describe('toSql optimizations', () => {
         { map, model: 'User' },
       ),
     ).toEqual({ sql: 'FALSE', params: [], joins: [] });
+  });
+
+  it('emits GIN-indexable array/JSONB predicates, FK short-circuits, INNER JOINs, and clean required-column compares (verified on PGlite EXPLAIN)', async () => {
+    const richMap: LensFieldMap = {
+      models: {
+        User: {
+          fields: {
+            id: { kind: 'scalar', type: 'String', isRequired: true },
+            otherId: { kind: 'scalar', type: 'String', isRequired: true },
+            bio: { kind: 'scalar', type: 'String', isRequired: false },
+            tags: { kind: 'scalar', type: 'String', isList: true, isRequired: false },
+            nums: { kind: 'scalar', type: 'Int', isList: true, isRequired: true },
+            meta: { kind: 'scalar', type: 'Json', isRequired: false },
+            orgId: { kind: 'scalar', type: 'String', isRequired: false },
+            org: {
+              kind: 'object',
+              type: 'Org',
+              isRequired: false,
+              fromFields: ['orgId'],
+              toFields: ['id'],
+            },
+            tenantId: { kind: 'scalar', type: 'String', isRequired: true },
+            tenant: {
+              kind: 'object',
+              type: 'Org',
+              isRequired: true,
+              fromFields: ['tenantId'],
+              toFields: ['id'],
+            },
+          },
+        },
+        Org: {
+          fields: {
+            id: { kind: 'scalar', type: 'String', isRequired: true },
+            name: { kind: 'scalar', type: 'String', isRequired: true },
+            parentId: { kind: 'scalar', type: 'String', isRequired: true },
+            parent: {
+              kind: 'object',
+              type: 'Org',
+              isRequired: true,
+              fromFields: ['parentId'],
+              toFields: ['id'],
+            },
+          },
+        },
+      },
+    };
+
+    // Forward-FK short-circuit: zero joins for `org.id`, `org exists`, `org isEmpty`.
+    expect(
+      toSql(
+        { field: 'org.id', operator: Operator.equals, value: 'o1' },
+        { map: richMap, model: 'User', alias: 't0' },
+      ),
+    ).toEqual({ sql: '"t0"."orgId" = $1', params: ['o1'], joins: [] });
+    expect(
+      toSql(
+        { field: 'org', operator: Operator.exists },
+        { map: richMap, model: 'User', alias: 't0' },
+      ),
+    ).toEqual({ sql: '"t0"."orgId" IS NOT NULL', params: [], joins: [] });
+    expect(
+      toSql(
+        { field: 'org', operator: Operator.isEmpty },
+        { map: richMap, model: 'User', alias: 't0' },
+      ),
+    ).toEqual({ sql: '"t0"."orgId" IS NULL', params: [], joins: [] });
+    expect(
+      toSql(
+        { field: 'tenant.id', operator: Operator.notEquals, value: 't1' },
+        { map: richMap, model: 'User', alias: 't0' },
+      ),
+    ).toEqual({ sql: '"t0"."tenantId" <> $1', params: ['t1'], joins: [] });
+
+    // Required forward-FK hop uses INNER JOIN; optional hop (and any hop behind an optional hop) stays LEFT JOIN.
+    expect(
+      toSql(
+        { field: 'tenant.name', operator: Operator.equals, value: 'Acme' },
+        { map: richMap, model: 'User', alias: 't0' },
+      ).joins,
+    ).toEqual(['INNER JOIN "Org" AS "t1" ON "t1"."id" = "t0"."tenantId"']);
+    expect(
+      toSql(
+        { field: 'org.parent.name', operator: Operator.equals, value: 'Root' },
+        { map: richMap, model: 'User', alias: 't0' },
+      ).joins,
+    ).toEqual([
+      'LEFT JOIN "Org" AS "t1" ON "t1"."id" = "t0"."orgId"',
+      'LEFT JOIN "Org" AS "t2" ON "t2"."id" = "t1"."parentId"',
+    ]);
+
+    // Required-vs-required column equality (including FK-short-circuited RHS) uses `=` / `<>`;
+    // nullable stays `IS NOT DISTINCT FROM`.
+    expect(
+      toSql(
+        { field: 'id', operator: Operator.equals, path: 'otherId' },
+        { map: richMap, model: 'User' },
+      ).sql,
+    ).toBe('"t0"."id" = "t0"."otherId"');
+    expect(
+      toSql(
+        { field: 'id', operator: Operator.equals, path: 'tenant.id' },
+        { map: richMap, model: 'User' },
+      ),
+    ).toEqual({ sql: '"t0"."id" = "t0"."tenantId"', params: [], joins: [] });
+    expect(
+      toSql(
+        { field: 'id', operator: Operator.equals, path: 'bio' },
+        { map: richMap, model: 'User' },
+      ).sql,
+    ).toBe('"t0"."id" IS NOT DISTINCT FROM "t0"."bio"');
+
+    // `toWhereSql` folds `any` constants/duplicates and omits `OR IS NULL` on root required columns.
+    const whereSqlOpts = {
+      map: richMap,
+      model: 'User',
+      columns: { id: 'u.id', bio: 'u.bio' },
+    };
+    expect(
+      toWhereSql({ field: 'id', operator: Operator.notEquals, value: 'u1' }, whereSqlOpts),
+    ).toBe("u.id <> 'u1'");
+    expect(
+      toWhereSql({ field: 'bio', operator: Operator.notEquals, value: 'x' }, whereSqlOpts),
+    ).toBe("(u.bio <> 'x' OR u.bio IS NULL)");
+    expect(
+      toWhereSql(
+        {
+          any: [
+            false,
+            { field: 'id', operator: Operator.equals, value: 'u1' },
+            { field: 'id', operator: Operator.equals, value: 'u1' },
+          ],
+        },
+        whereSqlOpts,
+      ),
+    ).toBe("u.id = 'u1'");
+
+    // Real Postgres (PGlite) EXPLAIN & parity verification for GIN-indexed array & JSONB predicates.
+    const db = new PGlite();
+    await db.exec(`
+      CREATE TABLE "User" (
+        "id" text primary key,
+        "tags" text[],
+        "nums" int[] not null,
+        "meta" jsonb
+      );
+      CREATE INDEX user_tags_gin ON "User" USING GIN ("tags");
+      CREATE INDEX user_nums_gin ON "User" USING GIN ("nums");
+      CREATE INDEX user_meta_gin ON "User" USING GIN ("meta");
+    `);
+    const rows = [
+      { id: '1', tags: ['vip', null], nums: [1, 2], meta: ['vip', 1] },
+      { id: '2', tags: ['basic'], nums: [3], meta: null },
+      { id: '3', tags: null, nums: [], meta: null },
+      { id: '4', tags: [], nums: [2], meta: { a: 1 } },
+    ];
+    await db.query(
+      `INSERT INTO "User" VALUES ('1', ARRAY['vip', NULL], ARRAY[1, 2], '["vip", 1]'::jsonb)`,
+    );
+    await db.query(`INSERT INTO "User" VALUES ('2', ARRAY['basic'], ARRAY[3], 'null'::jsonb)`);
+    await db.query(`INSERT INTO "User" VALUES ('3', NULL, ARRAY[]::int[], NULL)`);
+    await db.query(`INSERT INTO "User" VALUES ('4', ARRAY[]::text[], ARRAY[2], '{"a": 1}'::jsonb)`);
+    await db.exec('SET enable_seqscan = off;');
+
+    const tagsContains = toSql(
+      { field: 'tags', operator: Operator.contains, value: 'vip' },
+      { map: richMap, model: 'User' },
+    );
+    const tagsPlan = (
+      await db.query<{ 'QUERY PLAN': string }>(
+        `EXPLAIN SELECT "t0"."id" FROM "User" AS "t0" WHERE ${tagsContains.sql}`,
+        tagsContains.params,
+      )
+    ).rows
+      .map((r) => r['QUERY PLAN'])
+      .join('\n');
+    expect(tagsPlan).toContain('Bitmap Index Scan on user_tags_gin');
+
+    const metaContains = toSql(
+      { field: 'meta', operator: Operator.contains, value: 1 },
+      { map: richMap, model: 'User' },
+    );
+    const metaPlan = (
+      await db.query<{ 'QUERY PLAN': string }>(
+        `EXPLAIN SELECT "t0"."id" FROM "User" AS "t0" WHERE ${metaContains.sql}`,
+        metaContains.params,
+      )
+    ).rows
+      .map((r) => r['QUERY PLAN'])
+      .join('\n');
+    expect(metaPlan).toContain('Bitmap Index Scan on user_meta_gin');
+
+    // Exact check() parity for contains / notContains across NULL, JSON null, and array-with-null.
+    const parityRules: Condition[] = [
+      { field: 'tags', operator: Operator.contains, value: 'vip' },
+      { field: 'tags', operator: Operator.notContains, value: 'vip' },
+      { field: 'nums', operator: Operator.contains, value: 2 },
+      { field: 'nums', operator: Operator.notContains, value: 2 },
+      { field: 'meta', operator: Operator.contains, value: 1 },
+      { field: 'meta', operator: Operator.notContains, value: 1 },
+      { field: 'meta', operator: Operator.equals, value: null },
+      { field: 'meta', operator: Operator.notEquals, value: null },
+    ];
+    for (const rule of parityRules) {
+      const compiled = toSql(rule, { map: richMap, model: 'User' });
+      const pgIds = (
+        await db.query<{ id: string }>(
+          `SELECT "t0"."id" FROM "User" AS "t0" WHERE ${compiled.sql} ORDER BY "t0"."id"`,
+          compiled.params,
+        )
+      ).rows.map((r) => r.id);
+      const memIds = rows.filter((r) => check(rule, r) === true).map((r) => r.id);
+      expect(pgIds).toEqual(memIds);
+    }
+    await db.close();
   });
 });

@@ -699,5 +699,33 @@ describe('toPrisma plan optimizations', () => {
     };
     expect(validateRule(nestedStepPath, { target: 'toPrisma', map, model: 'User' }).ok).toBe(false);
     expect(() => toPrisma(nestedStepPath, opts)).toThrow();
+
+    // Mixed-type Json `in` with `caseInsensitive: true` applies mode per element, never throwing on numeric lists.
+    expect(
+      getWhere(
+        toPrisma(
+          { field: 'meta.tag', operator: Operator.in, value: ['a', [1, 2]], caseInsensitive: true },
+          opts,
+        ),
+      ),
+    ).toEqual({
+      OR: [
+        { meta: { path: ['tag'], equals: 'a', mode: 'insensitive' } },
+        { meta: { path: ['tag'], equals: [1, 2] } },
+      ],
+    });
+    expect(
+      getWhere(
+        toPrisma(
+          { field: 'meta.tag', operator: Operator.in, value: ['a', 42], caseInsensitive: true },
+          opts,
+        ),
+      ),
+    ).toEqual({
+      OR: [
+        { meta: { path: ['tag'], equals: 'a', mode: 'insensitive' } },
+        { meta: { path: ['tag'], equals: 42 } },
+      ],
+    });
   });
 });

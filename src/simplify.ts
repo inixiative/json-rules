@@ -48,6 +48,11 @@ type IntervalLeaf = {
   template: Record<string, unknown>;
 };
 
+type ArmEdits = {
+  drop: Set<number>;
+  replace: Map<number, Condition[]>;
+};
+
 const MEMBERSHIP_KEYS = new Set(['field', 'operator', 'value', 'caseInsensitive', 'coerceType']);
 const DATE_KEYS = new Set(['field', 'dateOperator', 'value']);
 const AGGREGATE_KEYS = new Set([
@@ -59,6 +64,17 @@ const AGGREGATE_KEYS = new Set([
   'filter',
   'coerceType',
 ]);
+
+const BOUND_OPERATORS = {
+  date: {
+    lower: { open: DateOperator.after, closed: DateOperator.onOrAfter },
+    upper: { open: DateOperator.before, closed: DateOperator.onOrBefore },
+  },
+  field: {
+    lower: { open: Operator.greaterThan, closed: Operator.greaterThanEquals },
+    upper: { open: Operator.lessThan, closed: Operator.lessThanEquals },
+  },
+} as const;
 
 const isNumericKind = (kind: string | undefined): boolean =>
   kind !== undefined && NUMERIC_KINDS.includes(kind as FieldKind);
@@ -94,12 +110,9 @@ const intersectLiterals = (
     const key = literalComparisonKey(value, caseInsensitive);
     if (!common.has(key)) common.set(key, value);
   }
-  for (let i = 1; i < groups.length; i++) {
+  for (let i = 1; i < groups.length && common.size > 0; i++) {
     const allowed = new Set(groups[i].map((value) => literalComparisonKey(value, caseInsensitive)));
-    const next = new Map<Literal, Literal>();
-    for (const [key, value] of common) if (allowed.has(key)) next.set(key, value);
-    common = next;
-    if (common.size === 0) return [];
+    common = new Map([...common].filter(([key]) => allowed.has(key)));
   }
   return [...common.values()];
 };
@@ -108,18 +121,50 @@ const unionLiterals = (
   groups: readonly (readonly Literal[])[],
   caseInsensitive: boolean,
 ): Literal[] => {
-  const seen = new Set<Literal>();
-  const out: Literal[] = [];
+  const seen = new Map<Literal, Literal>();
   for (const values of groups) {
     for (const value of values) {
       const key = literalComparisonKey(value, caseInsensitive);
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push(value);
-      }
+      if (!seen.has(key)) seen.set(key, value);
     }
   }
-  return out;
+  return [...seen.values()];
+};
+
+// --- Shared arm grouping & edit helpers ------------------------------------------------------
+
+const newArmEdits = (): ArmEdits => ({ drop: new Set(), replace: new Map() });
+
+const collapseGroup = (
+  indices: readonly number[],
+  replacement: Condition | Condition[],
+  edits: ArmEdits,
+): void => {
+  edits.replace.set(indices[0], Array.isArray(replacement) ? replacement : [replacement]);
+  for (let i = 1; i < indices.length; i++) edits.drop.add(indices[i]);
+};
+
+const applyArmEdits = (arms: Condition[], edits: ArmEdits): Condition[] =>
+  edits.drop.size > 0 || edits.replace.size > 0
+    ? arms.flatMap((arm, index) =>
+        edits.drop.has(index) ? [] : (edits.replace.get(index) ?? [arm]),
+      )
+    : arms;
+
+const groupArms = <T extends { bucket: string }>(
+  arms: readonly Condition[],
+  extract: (arm: Condition) => T | null,
+): Map<string, { indices: number[]; items: T[] }> => {
+  const groups = new Map<string, { indices: number[]; items: T[] }>();
+  for (let i = 0; i < arms.length; i++) {
+    const item = extract(arms[i]);
+    if (!item) continue;
+    const group = groups.get(item.bucket) ?? { indices: [], items: [] };
+    group.indices.push(i);
+    group.items.push(item);
+    groups.set(item.bucket, group);
+  }
+  return groups;
 };
 
 // --- Presence, dead null pruning, and redundant `exists` dropping ----------------------------
@@ -139,7 +184,9 @@ const guaranteedPresentPaths = (condition: Condition): Set<string> => {
     for (const child of (condition as { all: Condition[] }).all) {
       for (const path of guaranteedPresentPaths(child)) out.add(path);
     }
-  } else if (shape === 'any') {
+    return out;
+  }
+  if (shape === 'any') {
     const arms = (condition as { any: Condition[] }).any;
     if (arms.length === 0) return out;
     let common = guaranteedPresentPaths(arms[0]);
@@ -148,7 +195,8 @@ const guaranteedPresentPaths = (condition: Condition): Set<string> => {
       common = new Set([...common].filter((path) => next.has(path)));
     }
     return common;
-  } else if (shape === 'field') {
+  }
+  if (shape === 'field') {
     const rule = condition as Rule;
     if (!isPlainPath(rule.field)) return out;
     if (NON_NULL_EXISTENCE_OPERATORS.includes(rule.operator)) {
@@ -156,24 +204,29 @@ const guaranteedPresentPaths = (condition: Condition): Set<string> => {
     } else if (
       !HOLDS_ON_ABSENT_OPERATORS.includes(rule.operator) &&
       !hasNoOperand(rule, rule.value) &&
-      // `equals` against a `path` or `bind` matches `null === null`, so require a non-null literal.
+      // `equals` against a `path`, `bind`, or `offset` may match `null === null`; require a literal.
       !(
         rule.operator === Operator.equals &&
         (rule.value === null ||
           rule.value === undefined ||
           hasPath(rule) ||
-          typeof rule.bind === 'string')
+          typeof rule.bind === 'string' ||
+          rule.offset !== undefined)
       ) &&
       !(rule.operator === Operator.in && Array.isArray(rule.value) && rule.value.includes(null))
     ) {
       addPrefixes(out, rule.field);
     }
-  } else if (shape === 'date') {
+    return out;
+  }
+  if (shape === 'date') {
     const rule = condition as DateRule;
     if (isPlainPath(rule.field) && !NEGATED_OPERATORS.includes(rule.dateOperator)) {
       addPrefixes(out, rule.field);
     }
-  } else if (shape === 'array') {
+    return out;
+  }
+  if (shape === 'array') {
     const rule = condition as ArrayRule;
     if (
       typeof rule.field === 'string' &&
@@ -200,14 +253,11 @@ const nullCheckField = (arm: Condition): string | null => {
   const rule = plainFieldRule(arm);
   if (!rule || !isPlainPath(rule.field)) return null;
   if (rule.operator === Operator.notExists) return rule.field;
-  if (
-    rule.operator === Operator.equals &&
+  return rule.operator === Operator.equals &&
     rule.value === null &&
     hasOnlyDefinedKeys(rule as unknown as Record<string, unknown>, MEMBERSHIP_KEYS)
-  ) {
-    return rule.field;
-  }
-  return null;
+    ? rule.field
+    : null;
 };
 
 const simplifyAllPresence = (rawArms: Condition[], keyCache: KeyCache): Condition[] | false => {
@@ -266,13 +316,19 @@ const simplifyAllPresence = (rawArms: Condition[], keyCache: KeyCache): Conditio
     arms = next;
   }
 
-  const presence = arms.map(guaranteedPresentPaths);
   const counts = new Map<string, number>();
-  for (const set of presence) for (const path of set) counts.set(path, (counts.get(path) ?? 0) + 1);
-  return arms.filter((arm, index) => {
+  for (const arm of arms) {
+    for (const path of guaranteedPresentPaths(arm)) counts.set(path, (counts.get(path) ?? 0) + 1);
+  }
+  return arms.filter((arm) => {
     const rule = plainFieldRule(arm);
     if (!rule || rule.operator !== Operator.exists || !isPlainPath(rule.field)) return true;
-    return (counts.get(rule.field) ?? 0) - (presence[index].has(rule.field) ? 1 : 0) === 0;
+    const count = counts.get(rule.field) ?? 0;
+    if (count > 1) {
+      counts.set(rule.field, count - 1);
+      return false;
+    }
+    return true;
   });
 };
 
@@ -319,6 +375,11 @@ const asMembershipLeaf = (arm: Condition): MembershipLeaf | 'empty-in' | null =>
   };
 };
 
+const membershipLeafOf = (arm: Condition): MembershipLeaf | null => {
+  const leaf = asMembershipLeaf(arm);
+  return leaf && leaf !== 'empty-in' ? leaf : null;
+};
+
 const emitMembership = (leaf: MembershipLeaf, values: Literal[]): Condition =>
   ({
     field: leaf.field,
@@ -350,19 +411,8 @@ const dropSupersets = (
 };
 
 const simplifyAllMembership = (arms: Condition[]): Condition[] | false => {
-  const groups = new Map<string, { indices: number[]; leaves: MembershipLeaf[] }>();
-  for (let i = 0; i < arms.length; i++) {
-    const leaf = asMembershipLeaf(arms[i]);
-    if (!leaf || leaf === 'empty-in') continue;
-    const group = groups.get(leaf.bucket) ?? { indices: [], leaves: [] };
-    group.indices.push(i);
-    group.leaves.push(leaf);
-    groups.set(leaf.bucket, group);
-  }
-  const drop = new Set<number>();
-  const replace = new Map<number, Condition>();
-
-  for (const { indices, leaves } of groups.values()) {
+  const edits = newArmEdits();
+  for (const { indices, items: leaves } of groupArms(arms, membershipLeafOf).values()) {
     if (leaves.length < 2) continue;
     const first = leaves[0];
     const exactKind =
@@ -376,7 +426,7 @@ const simplifyAllMembership = (arms: Condition[]): Condition[] | false => {
     const caseInsensitive = first.kind === 'string' && first.caseInsensitive === true;
 
     if (!exactKind) {
-      dropSupersets(leaves, indices, caseInsensitive, drop);
+      dropSupersets(leaves, indices, caseInsensitive, edits.drop);
       continue;
     }
     if (first.kind === 'string' && first.caseInsensitive === undefined) {
@@ -387,7 +437,7 @@ const simplifyAllMembership = (arms: Condition[]): Condition[] | false => {
         ).length === 0
       )
         return false;
-      dropSupersets(leaves, indices, false, drop);
+      dropSupersets(leaves, indices, false, edits.drop);
       continue;
     }
     const merged = intersectLiterals(
@@ -395,39 +445,23 @@ const simplifyAllMembership = (arms: Condition[]): Condition[] | false => {
       caseInsensitive,
     );
     if (merged.length === 0) return false;
-    replace.set(indices[0], emitMembership(first, merged));
-    for (let j = 1; j < indices.length; j++) drop.add(indices[j]);
+    collapseGroup(indices, emitMembership(first, merged), edits);
   }
-  return drop.size > 0 || replace.size > 0
-    ? arms.flatMap((arm, index) => (drop.has(index) ? [] : [replace.get(index) ?? arm]))
-    : arms;
+  return applyArmEdits(arms, edits);
 };
 
 const simplifyAnyMembership = (arms: Condition[]): Condition[] => {
-  const groups = new Map<string, { indices: number[]; leaves: MembershipLeaf[] }>();
-  for (let i = 0; i < arms.length; i++) {
-    const leaf = asMembershipLeaf(arms[i]);
-    if (!leaf || leaf === 'empty-in') continue;
-    const group = groups.get(leaf.bucket) ?? { indices: [], leaves: [] };
-    group.indices.push(i);
-    group.leaves.push(leaf);
-    groups.set(leaf.bucket, group);
-  }
-  const drop = new Set<number>();
-  const replace = new Map<number, Condition>();
-  for (const { indices, leaves } of groups.values()) {
+  const edits = newArmEdits();
+  for (const { indices, items: leaves } of groupArms(arms, membershipLeafOf).values()) {
     if (leaves.length < 2) continue;
     const first = leaves[0];
     const merged = unionLiterals(
       leaves.map((leaf) => leaf.values),
       first.kind === 'string' && first.caseInsensitive === true,
     );
-    replace.set(indices[0], emitMembership(first, merged));
-    for (let j = 1; j < indices.length; j++) drop.add(indices[j]);
+    collapseGroup(indices, emitMembership(first, merged), edits);
   }
-  return drop.size > 0
-    ? arms.flatMap((arm, index) => (drop.has(index) ? [] : [replace.get(index) ?? arm]))
-    : arms;
+  return applyArmEdits(arms, edits);
 };
 
 // --- Ordered numeric / Date / Aggregate interval tightening ----------------------------------
@@ -454,18 +488,17 @@ const intervalAtomOf = (
   ) {
     return { kind: 'range', min: value[0] as IntervalPoint, max: value[1] as IntervalPoint };
   }
-  if (family === 'field') {
-    if (operator === Operator.equals && intervalNumberOf(value, kind) !== null) {
-      return { kind: 'equals', value: value as IntervalPoint };
-    }
-    if (
-      operator === Operator.in &&
-      Array.isArray(value) &&
-      value.length > 0 &&
-      value.every((item) => intervalNumberOf(item, kind) !== null)
-    ) {
-      return { kind: 'in', values: value as IntervalPoint[] };
-    }
+  if (family !== 'field') return null;
+  if (operator === Operator.equals && intervalNumberOf(value, kind) !== null) {
+    return { kind: 'equals', value: value as IntervalPoint };
+  }
+  if (
+    operator === Operator.in &&
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((item) => intervalNumberOf(item, kind) !== null)
+  ) {
+    return { kind: 'in', values: value as IntervalPoint[] };
   }
   return null;
 };
@@ -482,7 +515,7 @@ const asIntervalLeaf = (arm: Condition, keyCache: KeyCache): IntervalLeaf | null
     const atom = intervalAtomOf(String(node.operator), 'field', node.value, 'number');
     return atom
       ? {
-          bucket: separatedKey('F', node.field, coerce ?? ''),
+          bucket: separatedKey('field', node.field, coerce ?? ''),
           family: 'field',
           atom,
           template: { field: node.field, ...(coerce !== undefined ? { coerceType: coerce } : {}) },
@@ -493,7 +526,7 @@ const asIntervalLeaf = (arm: Condition, keyCache: KeyCache): IntervalLeaf | null
     const atom = intervalAtomOf(String(node.dateOperator), 'date', node.value, 'date');
     return atom
       ? {
-          bucket: separatedKey('D', node.field),
+          bucket: separatedKey('date', node.field),
           family: 'date',
           atom,
           template: { field: node.field },
@@ -508,7 +541,7 @@ const asIntervalLeaf = (arm: Condition, keyCache: KeyCache): IntervalLeaf | null
     const { operator: _operator, value: _value, ...rest } = node;
     const key = canonicalKey(rest, keyCache);
     return key
-      ? { bucket: separatedKey('A', key), family: 'aggregate', atom, template: rest }
+      ? { bucket: separatedKey('aggregate', key), family: 'aggregate', atom, template: rest }
       : null;
   }
   return null;
@@ -520,75 +553,48 @@ const emitInterval = (
 ): Condition[] => {
   const isDate = leaf.family === 'date';
   const operatorKey = isDate ? 'dateOperator' : 'operator';
+  const build = (operator: string, value: unknown): Condition =>
+    ({ ...leaf.template, [operatorKey]: operator, value }) as unknown as Condition;
+
   if (intersection.exact !== null) {
     return [
       isDate
-        ? {
-            ...leaf.template,
-            dateOperator: DateOperator.between,
-            value: [intersection.exact[0], intersection.exact[0]],
-          }
-        : {
-            ...leaf.template,
-            operator: intersection.exact.length === 1 ? Operator.equals : Operator.in,
-            value: intersection.exact.length === 1 ? intersection.exact[0] : intersection.exact,
-          },
-    ] as unknown as Condition[];
+        ? build(DateOperator.between, [intersection.exact[0], intersection.exact[0]])
+        : build(
+            intersection.exact.length === 1 ? Operator.equals : Operator.in,
+            intersection.exact.length === 1 ? intersection.exact[0] : intersection.exact,
+          ),
+    ];
   }
   if (intersection.lower?.inclusive && intersection.upper?.inclusive) {
-    return [
-      {
-        ...leaf.template,
-        [operatorKey]: Operator.between,
-        value: [intersection.lower.value, intersection.upper.value],
-      },
-    ] as unknown as Condition[];
+    return [build(Operator.between, [intersection.lower.value, intersection.upper.value])];
   }
+  const table = isDate ? BOUND_OPERATORS.date : BOUND_OPERATORS.field;
   const out: Condition[] = [];
   if (intersection.lower) {
-    const operator = isDate
-      ? intersection.lower.inclusive
-        ? DateOperator.onOrAfter
-        : DateOperator.after
-      : intersection.lower.inclusive
-        ? Operator.greaterThanEquals
-        : Operator.greaterThan;
-    out.push({
-      ...leaf.template,
-      [operatorKey]: operator,
-      value: intersection.lower.value,
-    } as unknown as Condition);
+    out.push(
+      build(
+        intersection.lower.inclusive ? table.lower.closed : table.lower.open,
+        intersection.lower.value,
+      ),
+    );
   }
   if (intersection.upper) {
-    const operator = isDate
-      ? intersection.upper.inclusive
-        ? DateOperator.onOrBefore
-        : DateOperator.before
-      : intersection.upper.inclusive
-        ? Operator.lessThanEquals
-        : Operator.lessThan;
-    out.push({
-      ...leaf.template,
-      [operatorKey]: operator,
-      value: intersection.upper.value,
-    } as unknown as Condition);
+    out.push(
+      build(
+        intersection.upper.inclusive ? table.upper.closed : table.upper.open,
+        intersection.upper.value,
+      ),
+    );
   }
   return out;
 };
 
 const simplifyAllIntervals = (arms: Condition[], keyCache: KeyCache): Condition[] | false => {
-  const groups = new Map<string, { indices: number[]; leaves: IntervalLeaf[] }>();
-  for (let i = 0; i < arms.length; i++) {
-    const leaf = asIntervalLeaf(arms[i], keyCache);
-    if (!leaf) continue;
-    const group = groups.get(leaf.bucket) ?? { indices: [], leaves: [] };
-    group.indices.push(i);
-    group.leaves.push(leaf);
-    groups.set(leaf.bucket, group);
-  }
-  const drop = new Set<number>();
-  const replace = new Map<number, Condition[]>();
-  for (const { indices, leaves } of groups.values()) {
+  const edits = newArmEdits();
+  for (const { indices, items: leaves } of groupArms(arms, (arm) =>
+    asIntervalLeaf(arm, keyCache),
+  ).values()) {
     if (leaves.length < 2) continue;
     const intersection = intersectIntervalAtoms(leaves.map((leaf) => leaf.atom));
     if (intersection.empty) return false;
@@ -602,12 +608,9 @@ const simplifyAllIntervals = (arms: Condition[], keyCache: KeyCache): Condition[
     ) {
       continue;
     }
-    replace.set(indices[0], emitted);
-    for (let j = 1; j < indices.length; j++) drop.add(indices[j]);
+    collapseGroup(indices, emitted, edits);
   }
-  return replace.size > 0
-    ? arms.flatMap((arm, index) => (drop.has(index) ? [] : (replace.get(index) ?? [arm])))
-    : arms;
+  return applyArmEdits(arms, edits);
 };
 
 // --- Plain unwindowed ArrayRule merging ------------------------------------------------------
@@ -619,6 +622,29 @@ const isPlainArrayRule = (arm: Condition): arm is ArrayRule & { field: string } 
   typeof (arm as ArrayRule).field === 'string' &&
   (arm as ArrayRule).error === undefined &&
   !hasWindow(arm as WindowFields);
+
+const mergeArrayArms = (
+  field: string,
+  arrayOperator: ArrayOperator,
+  entries: readonly { index: number; condition: Condition }[],
+  combine: (conditions: Condition[], keyCache: KeyCache) => Condition,
+  keyCache: KeyCache,
+  edits: ArmEdits,
+): void => {
+  if (entries.length < 2) return;
+  collapseGroup(
+    entries.map((entry) => entry.index),
+    {
+      field,
+      arrayOperator,
+      condition: combine(
+        entries.map((entry) => entry.condition),
+        keyCache,
+      ),
+    } as Condition,
+    edits,
+  );
+};
 
 const simplifyAllArrays = (arms: Condition[], keyCache: KeyCache): Condition[] | false => {
   type FieldBucket = {
@@ -655,37 +681,14 @@ const simplifyAllArrays = (arms: Condition[], keyCache: KeyCache): Condition[] |
     }
   }
 
-  const drop = new Set<number>();
-  const replace = new Map<number, Condition>();
+  const edits = newArmEdits();
   for (const [field, bucket] of byField) {
     if (bucket.hasEmpty && (bucket.notEmptyIndices.length > 0 || bucket.requiresRow)) return false;
-    if (bucket.requiresRow) for (const index of bucket.notEmptyIndices) drop.add(index);
-    if (bucket.noneArms.length >= 2) {
-      replace.set(bucket.noneArms[0].index, {
-        field,
-        arrayOperator: ArrayOperator.none,
-        condition: simplifyAny(
-          bucket.noneArms.map((entry) => entry.condition),
-          keyCache,
-        ),
-      } as Condition);
-      for (let j = 1; j < bucket.noneArms.length; j++) drop.add(bucket.noneArms[j].index);
-    }
-    if (bucket.allArms.length >= 2) {
-      replace.set(bucket.allArms[0].index, {
-        field,
-        arrayOperator: ArrayOperator.all,
-        condition: simplifyAll(
-          bucket.allArms.map((entry) => entry.condition),
-          keyCache,
-        ),
-      } as Condition);
-      for (let j = 1; j < bucket.allArms.length; j++) drop.add(bucket.allArms[j].index);
-    }
+    if (bucket.requiresRow) for (const index of bucket.notEmptyIndices) edits.drop.add(index);
+    mergeArrayArms(field, ArrayOperator.none, bucket.noneArms, simplifyAny, keyCache, edits);
+    mergeArrayArms(field, ArrayOperator.all, bucket.allArms, simplifyAll, keyCache, edits);
   }
-  return drop.size > 0 || replace.size > 0
-    ? arms.flatMap((arm, index) => (drop.has(index) ? [] : [replace.get(index) ?? arm]))
-    : arms;
+  return applyArmEdits(arms, edits);
 };
 
 const simplifyAnyArrays = (arms: Condition[], keyCache: KeyCache): Condition[] => {
@@ -702,52 +705,35 @@ const simplifyAnyArrays = (arms: Condition[], keyCache: KeyCache): Condition[] =
       bucket.anyArms.push({ index: i, condition: arm.condition });
     else if (arm.arrayOperator === ArrayOperator.notEmpty) bucket.hasNotEmpty = true;
   }
-  const drop = new Set<number>();
-  const replace = new Map<number, Condition>();
+
+  const edits = newArmEdits();
   for (const [field, bucket] of byField) {
-    if (bucket.hasNotEmpty) {
-      for (const entry of bucket.anyArms) drop.add(entry.index);
-    } else if (bucket.anyArms.length >= 2) {
-      replace.set(bucket.anyArms[0].index, {
-        field,
-        arrayOperator: ArrayOperator.any,
-        condition: simplifyAny(
-          bucket.anyArms.map((entry) => entry.condition),
-          keyCache,
-        ),
-      } as Condition);
-      for (let j = 1; j < bucket.anyArms.length; j++) drop.add(bucket.anyArms[j].index);
-    }
+    if (bucket.hasNotEmpty) for (const entry of bucket.anyArms) edits.drop.add(entry.index);
+    else mergeArrayArms(field, ArrayOperator.any, bucket.anyArms, simplifyAny, keyCache, edits);
   }
-  return drop.size > 0 || replace.size > 0
-    ? arms.flatMap((arm, index) => (drop.has(index) ? [] : [replace.get(index) ?? arm]))
-    : arms;
+  return applyArmEdits(arms, edits);
 };
 
 // --- Common-conjunct factoring `(X ∧ A) ∨ (X ∧ B) → X ∧ (A ∨ B)` -----------------------------
 
 const factorAnyConjuncts = (arms: Condition[], keyCache: KeyCache): Condition[] | null => {
+  const counts = new Map<string, { node: Condition; count: number }>();
   const entries = arms.map((arm) => {
     const list = isPlainGroup(arm, 'all') ? arm.all : [arm];
     const keySet = new Set<string>();
     const conjuncts = list.map((node) => {
       const key = canonicalKey(node, keyCache);
-      if (key !== null) keySet.add(key);
+      if (key !== null && !keySet.has(key)) {
+        keySet.add(key);
+        const current = counts.get(key);
+        if (current) current.count += 1;
+        else counts.set(key, { node, count: 1 });
+      }
       return { node, key };
     });
     return { arm, conjuncts, keySet };
   });
-  const counts = new Map<string, { node: Condition; count: number }>();
-  for (const entry of entries) {
-    const seen = new Set<string>();
-    for (const { node, key } of entry.conjuncts) {
-      if (key === null || seen.has(key)) continue;
-      seen.add(key);
-      const current = counts.get(key);
-      if (current) current.count += 1;
-      else counts.set(key, { node, count: 1 });
-    }
-  }
+
   let bestKey: string | null = null;
   let bestCount = 1;
   let bestNode: Condition | undefined;

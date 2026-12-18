@@ -340,16 +340,23 @@ export const buildFieldRule = (
   if (SET_OPERATORS.includes(rule.operator)) {
     const { values, hasNull } = splitNull(value);
     // Json and Boolean filters have no `in` in Prisma: expand to one `equals`/`not` per value.
-    const ci = queryMode(rule, options, shape, values);
     const isBoolean =
       (entry?.kind === 'scalar' && entry.type === 'Boolean') ||
       (!entry && values.length > 0 && values.every((v) => typeof v === 'boolean'));
     const listed =
       isJson(shape) || isBoolean
         ? rule.operator === Operator.in
-          ? orWhere(values.map((v) => at(equalityFilter('equals', v, ci, shape))))
-          : andWhere(values.map((v) => at(equalityFilter('not', v, ci, shape))))
-        : at({ [rule.operator]: values, ...ci });
+          ? orWhere(
+              values.map((v) =>
+                at(equalityFilter('equals', v, queryMode(rule, options, shape, v), shape)),
+              ),
+            )
+          : andWhere(
+              values.map((v) =>
+                at(equalityFilter('not', v, queryMode(rule, options, shape, v), shape)),
+              ),
+            )
+        : at({ [rule.operator]: values, ...queryMode(rule, options, shape, values) });
     if (rule.operator === Operator.in) return hasNull ? orWhere([listed, ...arms()]) : listed;
     return hasNull
       ? andWhere([listed, presenceOfRequired() ?? at({ not: nullOf(shape) })])
@@ -359,29 +366,17 @@ export const buildFieldRule = (
   // A string operator's positive form; a Json value contains a string's substring, or a
   // member of an array.
   const positive = (operator: string): PrismaWhere => {
-    if (!isJson(shape) || operator !== Operator.contains)
-      return at(
-        comparisonFilterWithValue(
-          operator === rule.operator ? rule : { ...rule, operator: operator as Operator },
-          options,
-          shape,
-          value,
-        ),
-      );
+    const leafFilter = at(
+      comparisonFilterWithValue(
+        operator === rule.operator ? rule : { ...rule, operator: operator as Operator },
+        options,
+        shape,
+        value,
+      ),
+    );
+    if (!isJson(shape) || operator !== Operator.contains) return leafFilter;
     const member = at({ array_contains: [jsonMember(rule, value, options, shape)] });
-    return typeof value === 'string'
-      ? orWhere([
-          at(
-            comparisonFilterWithValue(
-              operator === rule.operator ? rule : { ...rule, operator: operator as Operator },
-              options,
-              shape,
-              value,
-            ),
-          ),
-          member,
-        ])
-      : member;
+    return typeof value === 'string' ? orWhere([leafFilter, member]) : member;
   };
   if (rule.operator === Operator.contains) return positive(Operator.contains);
 

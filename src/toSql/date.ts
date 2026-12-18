@@ -17,6 +17,7 @@ import { NEGATED_OPERATORS } from '../operatorCatalog';
 import type { DateExpr, DateRule } from '../types';
 import { compareSql, noOperandSql, orderedSql, orNull, rangeSql } from './compare';
 import { type FieldSql, resolveField } from './join';
+import { restoreState, snapshotState } from './logical';
 import { offsetDate } from './offset';
 import { nextParam } from './params';
 import { asInstant, readsRow, shiftDate } from './shift';
@@ -74,6 +75,7 @@ export const buildDateRule = (
     walk.entry.isRequired === true &&
     field.shape === 'instant'
   );
+  const beforeOperand = snapshotState(state);
   const operand = resolveSource(rule, state);
   if (operand.type === 'column' && !readsDate(operand.shape))
     throw notADate(String(rule.path ?? rule.field));
@@ -86,12 +88,24 @@ export const buildDateRule = (
   }
   const ordered = orderedSql(rule.dateOperator, 'date');
   if (ordered) {
-    const { lhs, ends } = sides(field, [resolvePoint(rule, state)], state);
+    const point = resolvePoint(rule, state);
+    if (isMissing(point)) {
+      restoreState(state, beforeOperand);
+      return noOperandSql(field.sql, ordered.negated, nullable);
+    }
+    const { lhs, ends } = sides(field, [point], state);
     return compareSql(lhs, ordered.symbol, ends[0], ordered.negated, state, nullable);
   }
 
-  const range = (pair: [ResolvedRhs, ResolvedRhs] | null, negated: boolean): string => {
-    if (!pair) return rangeSql(field.sql, null, negated, state, nullable);
+  const range = (
+    resolveEnds: () => [ResolvedRhs, ResolvedRhs] | null,
+    negated: boolean,
+  ): string => {
+    const pair = resolveEnds();
+    if (!pair || pair.some(isMissing)) {
+      restoreState(state, beforeOperand);
+      return rangeSql(field.sql, null, negated, state, nullable);
+    }
     const { lhs, ends } = sides(field, pair, state);
     return rangeSql(lhs, ends as [ResolvedRhs, ResolvedRhs], negated, state, nullable);
   };
@@ -99,11 +113,11 @@ export const buildDateRule = (
   switch (rule.dateOperator) {
     case DateOperator.within:
     case DateOperator.notWithin:
-      return range(resolveWindow(rule, state), NEGATED_OPERATORS.includes(rule.dateOperator));
+      return range(() => resolveWindow(rule, state), NEGATED_OPERATORS.includes(rule.dateOperator));
 
     case DateOperator.between:
     case DateOperator.notBetween:
-      return range(resolveRange(rule, state), NEGATED_OPERATORS.includes(rule.dateOperator));
+      return range(() => resolveRange(rule, state), NEGATED_OPERATORS.includes(rule.dateOperator));
 
     case DateOperator.dayIn:
     case DateOperator.dayNotIn: {

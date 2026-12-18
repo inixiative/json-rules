@@ -4,7 +4,7 @@ import type { All, Any, Condition, IfThenElse } from '../types';
 import { buildCondition } from './recurse';
 import type { BuilderState } from './types';
 
-type StateSnapshot = {
+export type StateSnapshot = {
   paramsLength: number;
   paramIndex: number;
   joinsLength: number;
@@ -12,7 +12,7 @@ type StateSnapshot = {
   joinRegistrySize: number;
 };
 
-const snapshotState = (state: BuilderState): StateSnapshot => ({
+export const snapshotState = (state: BuilderState): StateSnapshot => ({
   paramsLength: state.params.length,
   paramIndex: state.paramIndex,
   joinsLength: state.joins?.length ?? 0,
@@ -20,7 +20,7 @@ const snapshotState = (state: BuilderState): StateSnapshot => ({
   joinRegistrySize: state.joinRegistry?.size ?? 0,
 });
 
-const restoreState = (state: BuilderState, snapshot: StateSnapshot): void => {
+export const restoreState = (state: BuilderState, snapshot: StateSnapshot): void => {
   state.params.length = snapshot.paramsLength;
   state.paramIndex = snapshot.paramIndex;
   if (state.joins) state.joins.length = snapshot.joinsLength;

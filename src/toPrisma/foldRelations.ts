@@ -1,5 +1,6 @@
 import { fieldOf } from '@inixiative/field-map';
 import { isPlainObject } from 'lodash-es';
+import { normalizeBooleanArms } from '../algebra';
 import type { LensFieldMap } from '../fieldMap/types';
 import { canonicalKey } from '../traverse';
 import {
@@ -21,14 +22,14 @@ const TO_MANY_FILTER_KEYS: readonly string[] = ['some', 'every', 'none'];
 
 const isObject = (value: unknown): value is PrismaWhere => isPlainObject(value);
 
-const toOneTarget = (map: LensFieldMap, model: string, key: string): string | null => {
+const relationTarget = (
+  map: LensFieldMap,
+  model: string,
+  key: string,
+  isList: boolean,
+): string | null => {
   const entry = fieldOf(map, model, key);
-  return entry?.kind === 'object' && !entry.isList ? entry.type : null;
-};
-
-const toManyTarget = (map: LensFieldMap, model: string, key: string): string | null => {
-  const entry = fieldOf(map, model, key);
-  return entry?.kind === 'object' && entry.isList ? entry.type : null;
+  return entry?.kind === 'object' && Boolean(entry.isList) === isList ? entry.type : null;
 };
 
 /**
@@ -61,16 +62,12 @@ const conjunctsOf = (where: PrismaWhere): PrismaWhere[] => {
   return out;
 };
 
-const asToOneFilter = (
-  conjunct: PrismaWhere,
-  map: LensFieldMap,
-  model: string,
-): ToOneFilter | null => {
-  const keys = Object.keys(conjunct);
+const asToOneFilter = (arm: PrismaWhere, map: LensFieldMap, model: string): ToOneFilter | null => {
+  const keys = Object.keys(arm);
   if (keys.length !== 1) return null;
-  const target = toOneTarget(map, model, keys[0]);
+  const target = relationTarget(map, model, keys[0], false);
   if (!target) return null;
-  const value = conjunct[keys[0]];
+  const value = arm[keys[0]];
   if (!isObject(value)) return null;
   const valueKeys = Object.keys(value);
   if (valueKeys.includes('isNot')) return null;
@@ -84,16 +81,16 @@ const asToOneFilter = (
 };
 
 const asToManyFilter = (
-  clause: PrismaWhere,
+  arm: PrismaWhere,
   operator: 'some' | 'none',
   map: LensFieldMap,
   model: string,
 ): ToManyFilter | null => {
-  const keys = Object.keys(clause);
+  const keys = Object.keys(arm);
   if (keys.length !== 1) return null;
-  const target = toManyTarget(map, model, keys[0]);
+  const target = relationTarget(map, model, keys[0], true);
   if (!target) return null;
-  const value = clause[keys[0]];
+  const value = arm[keys[0]];
   if (!isObject(value)) return null;
   const valueKeys = Object.keys(value);
   return valueKeys.length === 1 && valueKeys[0] === operator && isObject(value[operator])
@@ -108,30 +105,35 @@ const wrapToOne = (key: string, inner: PrismaWhere, hasIsWrapper: boolean): Pris
       ? { [key]: { is: inner } }
       : { [key]: inner };
 
-const requiredPaths = (conjunct: PrismaWhere, map: LensFieldMap, model: string): string[] => {
-  const relation = asToOneFilter(conjunct, map, model);
+const requiredToOnePaths = (arm: PrismaWhere, map: LensFieldMap, model: string): string[] => {
+  const relation = asToOneFilter(arm, map, model);
   if (!relation) return [];
   const out = [relation.key];
   for (const inner of conjunctsOf(relation.inner)) {
-    for (const sub of requiredPaths(inner, map, relation.target))
+    for (const sub of requiredToOnePaths(inner, map, relation.target))
       out.push(`${relation.key}.${sub}`);
   }
   return out;
 };
 
-const absentPath = (arm: unknown, map: LensFieldMap, model: string): string | null => {
+const absentToOnePath = (arm: unknown, map: LensFieldMap, model: string): string | null => {
   if (!isObject(arm)) return null;
   const keys = Object.keys(arm);
   if (keys.length !== 1) return null;
-  const target = toOneTarget(map, model, keys[0]);
-  if (!target) return null;
-  const value = arm[keys[0]];
-  if (!isObject(value)) return null;
-  const valueKeys = Object.keys(value);
-  if (valueKeys.length === 1 && valueKeys[0] === 'is' && value.is === null) return keys[0];
-  const inner = valueKeys.length === 1 && valueKeys[0] === 'is' ? value.is : value;
-  const deeper = absentPath(inner, map, target);
-  return deeper ? `${keys[0]}.${deeper}` : null;
+  const key = keys[0];
+  const value = arm[key];
+  if (
+    relationTarget(map, model, key, false) &&
+    isObject(value) &&
+    Object.keys(value).length === 1 &&
+    value.is === null
+  ) {
+    return key;
+  }
+  const relation = asToOneFilter(arm, map, model);
+  if (!relation) return null;
+  const deeper = absentToOnePath(relation.inner, map, relation.target);
+  return deeper ? `${relation.key}.${deeper}` : null;
 };
 
 const mapEntries = (
@@ -181,11 +183,14 @@ const foldChild = (key: string, value: unknown, context: FoldContext, model: str
 };
 
 const foldChildren = (where: PrismaWhere, context: FoldContext, model: string): PrismaWhere => {
+  const rawKeys = Object.keys(where);
+  if (rawKeys.length === 1 && rawKeys[0] === 'OR' && Array.isArray(where.OR)) {
+    return foldOr(where, context, model);
+  }
   const next = mapEntries(where, (key, value) => foldChild(key, value, context, model));
   const keys = Object.keys(next);
   if (keys.length === 1) {
     const key = keys[0];
-    if (key === 'OR' && Array.isArray(next.OR)) return foldOr(next, context, model);
     if (key === 'AND' && next !== where && Array.isArray(next.AND) && next.AND.every(isObject)) {
       return andWhere(next.AND);
     }
@@ -213,6 +218,7 @@ const foldRelationGroups = (
     combineToOne: (inners: PrismaWhere[]) => PrismaWhere;
     onEmptyToMany: () => PrismaWhere;
     onResidual?: (arm: PrismaWhere) => PrismaWhere;
+    forceResidual?: boolean;
   },
 ): { arms: PrismaWhere[]; merged: boolean } => {
   const toOneGroups = new Map<string, ToOneFilter[]>();
@@ -237,7 +243,7 @@ const foldRelationGroups = (
   const hasMerge =
     [...toOneGroups.values()].some((group) => group.length > 1) ||
     [...toManyGroups.values()].some((group) => group.inners.length > 1);
-  if (!hasMerge && !options.onResidual) return { arms, merged: false };
+  if (!hasMerge && !options.forceResidual) return { arms, merged: false };
 
   const emittedToOne = new Set<string>();
   const emittedToMany = new Set<string>();
@@ -283,26 +289,21 @@ const foldOr = (where: PrismaWhere, context: FoldContext, model: string): Prisma
   if (raw.length === 0 || raw.some((arm) => !isObject(arm))) return where;
 
   let changed = false;
-  const seen = new Set<string>();
-  const deduped: PrismaWhere[] = [];
-  for (const arm of raw as PrismaWhere[]) {
+  const foldedArms = (raw as PrismaWhere[]).map((arm) => {
     const folded = foldAt(arm, context, model);
     if (folded !== arm) changed = true;
-    if (isMatchAll(folded)) return matchAll();
-    if (isMatchNothing(folded)) {
-      changed = true;
-      continue;
-    }
-    const key = canonicalKey(folded, context.keyCache);
-    if (key !== null) {
-      if (seen.has(key)) {
-        changed = true;
-        continue;
-      }
-      seen.add(key);
-    }
-    deduped.push(folded);
-  }
+    return folded;
+  });
+  const normalized = normalizeBooleanArms(foldedArms, {
+    isAbsorber: isMatchAll,
+    isIdentity: isMatchNothing,
+    sameKindChildren: (arm) => (isPlainWhereGroup(arm, 'OR') ? arm.OR : null),
+    oppositeChildren: (arm) => (isPlainWhereGroup(arm, 'AND') ? arm.AND : null),
+    keyOf: (arm) => canonicalKey(arm, context.keyCache),
+  });
+  if (normalized === 'absorbed') return matchAll();
+  const deduped = normalized.arms;
+  if (deduped.length !== raw.length) changed = true;
   if (deduped.length <= 1) return deduped.length === 0 ? matchNothing() : deduped[0];
 
   const grouped = foldRelationGroups(deduped, context, model, {
@@ -328,30 +329,30 @@ const foldAt = (where: PrismaWhere, context: FoldContext, model: string): Prisma
     }
   }
 
-  let conjuncts = conjunctsOf(where);
-  let mutated = false;
+  let arms = conjunctsOf(where);
+  let pruned = false;
 
   // Prune dead absent-hop arms (`is: null`) beside siblings requiring those hops present.
-  if (conjuncts.length > 1) {
+  if (arms.length > 1) {
     for (let again = true; again; ) {
       again = false;
       const present = new Set<string>();
-      for (const conjunct of conjuncts) {
-        for (const path of requiredPaths(conjunct, map, model)) present.add(path);
+      for (const arm of arms) {
+        for (const path of requiredToOnePaths(arm, map, model)) present.add(path);
       }
       if (present.size === 0) break;
       const next: PrismaWhere[] = [];
-      for (const conjunct of conjuncts) {
-        const directAbsent = absentPath(conjunct, map, model);
+      for (const arm of arms) {
+        const directAbsent = absentToOnePath(arm, map, model);
         if (directAbsent !== null && present.has(directAbsent)) return matchNothing();
-        if (isPlainWhereGroup(conjunct, 'OR')) {
-          const kept = conjunct.OR.filter((arm) => {
-            const path = absentPath(arm, map, model);
+        if (isPlainWhereGroup(arm, 'OR')) {
+          const kept = arm.OR.filter((sub) => {
+            const path = absentToOnePath(sub, map, model);
             return path === null || !present.has(path);
           });
-          if (kept.length !== conjunct.OR.length) {
+          if (kept.length !== arm.OR.length) {
             if (kept.length === 0) return matchNothing();
-            again = mutated = true;
+            again = pruned = true;
             if (kept.length === 1 && isObject(kept[0])) {
               for (const inner of conjunctsOf(kept[0])) next.push(inner);
             } else {
@@ -360,25 +361,21 @@ const foldAt = (where: PrismaWhere, context: FoldContext, model: string): Prisma
             continue;
           }
         }
-        next.push(conjunct);
+        next.push(arm);
       }
-      conjuncts = next;
+      arms = next;
     }
   }
 
-  const probe = foldRelationGroups(conjuncts, context, model, {
+  const grouped = foldRelationGroups(arms, context, model, {
     toManyOperator: 'none',
     combineToOne: andWhere,
     onEmptyToMany: matchAll,
-    onResidual: mutated ? (conjunct) => foldChildren(conjunct, context, model) : undefined,
+    onResidual: (arm) => foldChildren(arm, context, model),
+    forceResidual: pruned,
   });
-  if (mutated) return andWhere(probe.arms);
-  if (probe.merged) {
-    // Fold any residual conjuncts that weren't part of a merged group.
-    return andWhere(
-      probe.arms.map((arm) => (conjuncts.includes(arm) ? foldChildren(arm, context, model) : arm)),
-    );
-  }
+  if (pruned || grouped.merged) return andWhere(grouped.arms);
+
   const childFolded = foldChildren(where, context, model);
   if (childFolded === where) return where;
   return isMatchNothing(childFolded) || isMatchAll(childFolded)

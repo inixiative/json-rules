@@ -65,30 +65,26 @@ const tightenBound = (
   return current;
 };
 
-/** Intersect ordered/equality atoms on one field (`discrete: true` tightens strict integer bounds). */
-export const intersectIntervalAtoms = (
-  atoms: readonly IntervalAtom[],
-  discrete = false,
-): IntersectedInterval => {
+/** Intersect ordered/equality atoms on one field. */
+export const intersectIntervalAtoms = (atoms: readonly IntervalAtom[]): IntersectedInterval => {
   let lower: IntervalBound | null = null;
   let upper: IntervalBound | null = null;
   let allowed: Map<number, IntervalPoint> | null = null;
 
-  const restrict = (points: readonly IntervalPoint[]): boolean => {
+  const intersectAllowed = (
+    current: Map<number, IntervalPoint> | null,
+    points: readonly IntervalPoint[],
+  ): Map<number, IntervalPoint> => {
     const incoming = new Map<number, IntervalPoint>();
     for (const raw of points) {
       const point = normalizePoint(raw);
       const numeric = numericValueOf(point);
       if (!incoming.has(numeric)) incoming.set(numeric, point);
     }
-    if (allowed === null) {
-      allowed = incoming;
-    } else {
-      const next = new Map<number, IntervalPoint>();
-      for (const [numeric, point] of allowed) if (incoming.has(numeric)) next.set(numeric, point);
-      allowed = next;
-    }
-    return allowed.size > 0;
+    if (current === null) return incoming;
+    const next = new Map<number, IntervalPoint>();
+    for (const [numeric, point] of current) if (incoming.has(numeric)) next.set(numeric, point);
+    return next;
   };
 
   for (const atom of atoms) {
@@ -121,36 +117,15 @@ export const intersectIntervalAtoms = (
         { value: upperPoint, numericValue: numericValueOf(upperPoint), inclusive: true },
         false,
       );
-    } else if (!restrict(atom.kind === 'equals' ? [atom.value] : atom.values)) {
-      return { empty: true };
+    } else {
+      allowed = intersectAllowed(allowed, atom.kind === 'equals' ? [atom.value] : atom.values);
+      if (allowed.size === 0) return { empty: true };
     }
   }
 
-  if (discrete) {
-    if (
-      lower &&
-      !lower.inclusive &&
-      Number.isInteger(lower.numericValue) &&
-      Number.isSafeInteger(lower.numericValue + 1)
-    ) {
-      const nextValue = lower.numericValue + 1;
-      lower = { value: nextValue, numericValue: nextValue, inclusive: true };
-    }
-    if (
-      upper &&
-      !upper.inclusive &&
-      Number.isInteger(upper.numericValue) &&
-      Number.isSafeInteger(upper.numericValue - 1)
-    ) {
-      const nextValue = upper.numericValue - 1;
-      upper = { value: nextValue, numericValue: nextValue, inclusive: true };
-    }
-  }
-
-  const exactSet = allowed as Map<number, IntervalPoint> | null;
-  if (exactSet !== null) {
+  if (allowed !== null) {
     const kept: IntervalPoint[] = [];
-    for (const [numeric, point] of exactSet) {
+    for (const [numeric, point] of allowed) {
       const withinLower =
         lower === null ||
         (lower.inclusive ? numeric >= lower.numericValue : numeric > lower.numericValue);

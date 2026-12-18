@@ -632,6 +632,39 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
     };
     expect(simplifyCondition(bindEq)).toEqual(bindEq);
 
+    // `equals` with a row-read `offset` is kept conservative (does not claim presence).
+    const offsetEq: Condition = {
+      all: [
+        { field: 'amount', operator: Operator.equals, value: 10, offset: { path: 'delta' } },
+        { field: 'amount', operator: Operator.exists },
+      ],
+    };
+    expect(simplifyCondition(offsetEq)).toEqual(offsetEq);
+    expect(check(simplifyCondition(offsetEq), { amount: null, delta: null }) === true).toBe(
+      check(offsetEq, { amount: null, delta: null }) === true,
+    );
+
+    // Duplicate `exists` expanded from `any`-pruning keeps one copy instead of dropping both.
+    const dupExists = simplifyCondition({
+      all: [
+        { field: 'a', operator: Operator.exists },
+        {
+          any: [
+            { field: 'a', operator: Operator.notExists },
+            {
+              all: [
+                { field: 'b', operator: Operator.exists },
+                { field: 'c', operator: Operator.equals, value: 1 },
+              ],
+            },
+          ],
+        },
+        { field: 'b', operator: Operator.exists },
+      ],
+    });
+    expect(check(dupExists, { a: 1, b: null, c: 1 })).not.toBe(true);
+    expect(check(dupExists, { a: 1, b: 'ok', c: 1 })).toBe(true);
+
     // `notBefore` / `notAfter` on a bare `PeriodExpr` must NOT flip to `onOrAfter` / `onOrBefore`.
     const periodNotBefore: Condition = {
       all: [

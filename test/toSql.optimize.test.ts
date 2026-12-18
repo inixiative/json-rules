@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { PGlite } from '@electric-sql/pglite';
-import { check, DateOperator, Operator, simplifyCondition, toSql } from '../index';
+import { type Condition, check, DateOperator, Operator, simplifyCondition, toSql } from '../index';
 import type { LensFieldMap } from '../src/fieldMap/types';
 
 const map: LensFieldMap = {
@@ -276,5 +276,49 @@ describe('toSql optimizations', () => {
     expect((rawSql.sql.match(/SELECT COALESCE\(SUM/g) ?? []).length).toBe(2);
     expect((optSql.sql.match(/SELECT COALESCE\(SUM/g) ?? []).length).toBe(1);
     expect(optSql.sql).toContain('BETWEEN $1 AND $2');
+  });
+
+  it('does not leak bind params or joins when a date operand or offset reads nothing', () => {
+    // Missing operand on json-path date rule must not leak a timezone param.
+    const missingJsonDate = toSql(
+      {
+        field: 'meta.createdAt',
+        dateOperator: DateOperator.before,
+        value: null,
+      } as unknown as Condition,
+      { map, model: 'User' },
+    );
+    expect(missingJsonDate).toEqual({ sql: 'FALSE', params: [], joins: [] });
+
+    // Row-read rolling DateExpr paired with a missing range end must roll back params and keep $N aligned.
+    const partialRange = toSql(
+      {
+        all: [
+          { field: 'status', operator: Operator.equals, value: 'active' },
+          {
+            field: 'createdAt',
+            dateOperator: DateOperator.notBetween,
+            value: [{ ago: { days: { path: 'n' } } }, null],
+          },
+          { field: 'bio', operator: Operator.equals, value: 'hi' },
+        ],
+      } as unknown as Condition,
+      { now: new Date('2026-01-01T00:00:00Z') },
+    );
+    expect(partialRange.sql).toBe('("status" = $1 AND "createdAt" IS NULL AND "bio" = $2)');
+    expect(partialRange.params).toEqual(['active', 'hi']);
+    expect(partialRange.joins).toEqual([]);
+
+    // Row-read rolling DateExpr through a relation with a missing offset rolls back both params and joins.
+    const nullOffset = toSql(
+      {
+        field: 'createdAt',
+        dateOperator: DateOperator.notBefore,
+        value: { ago: { days: { path: 'org.id' } } },
+        offset: { bind: 'missing', bindOptional: true },
+      } as unknown as Condition,
+      { map, model: 'User', now: new Date('2026-01-01T00:00:00Z') },
+    );
+    expect(nullOffset).toEqual({ sql: 'FALSE', params: [], joins: [] });
   });
 });

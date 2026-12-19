@@ -171,18 +171,28 @@ export const holdsIn = (condition: Condition, opts: EvalOptions): boolean =>
 
 type AggregateNode = WindowFields & { field: string; condition?: Condition };
 
+const windowedItems = (rawArray: unknown[], node: WindowFields, opts: EvalOptions): unknown[] => {
+  const windowFilter = node.filter;
+  if (
+    windowFilter !== undefined &&
+    typeof windowFilter !== 'boolean' &&
+    !conditionShape(windowFilter)
+  )
+    throw unrecognizedCondition(windowFilter);
+  return applyWindow(
+    rawArray,
+    node,
+    windowFilter !== undefined
+      ? (item) => evaluate(windowFilter, item as Row, enter(opts, item)) === true
+      : undefined,
+  );
+};
+
 /** The items an aggregate reads: its field's rows through the window (filter → order → skip →
  *  take), then its `condition`. Shared by the aggregate rule and the aggregate value. */
 export const aggregateItems = (node: AggregateNode, opts: EvalOptions): unknown[] => {
   const rawArray = readArray(readField(node.field, opts.scopes), node.field);
-  const windowFilter = node.filter;
-  const arrayValue = applyWindow(
-    rawArray,
-    node,
-    windowFilter
-      ? (item) => evaluate(windowFilter, item as Row, enter(opts, item)) === true
-      : undefined,
-  );
+  const arrayValue = windowedItems(rawArray, node, opts);
   const nestedCondition = node.condition;
   return nestedCondition === undefined
     ? arrayValue
@@ -286,14 +296,7 @@ const checkArray = (condition: ArrayRule, opts: EvalOptions): boolean | string =
     condition.field ? readField(condition.field, opts.scopes) : opts.scopes[opts.scopes.length - 1],
     condition.field || '(root)',
   );
-  const windowFilter = condition.filter;
-  const arrayValue = applyWindow(
-    rawArray,
-    condition,
-    windowFilter
-      ? (item) => evaluate(windowFilter, item as Row, enter(opts, item)) === true
-      : undefined,
-  );
+  const arrayValue = windowedItems(rawArray, condition, opts);
 
   const getError = (defaultMsg: string) => condition.error || `${condition.field} ${defaultMsg}`;
 

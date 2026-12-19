@@ -3,6 +3,8 @@ import {
   ArrayOperator,
   type Condition,
   check,
+  evaluateValue,
+  simplifyCondition,
   toPrisma,
   toSql,
   toWhereSql,
@@ -164,6 +166,81 @@ describe("an aggregate's condition: false reads no item, null is invalid", () =>
     const result = await rails.run(sum(null));
     expect(result.check).toContain('Condition must be a boolean or object');
     expect(result.prisma).toContain('Condition must be a boolean or object');
+  });
+});
+
+describe("a window's filter: false keeps no item, null is invalid", () => {
+  const notEmpty = (filter: unknown) =>
+    ({ field: 'posts', arrayOperator: ArrayOperator.notEmpty, filter }) as Condition;
+  const empty = (filter: unknown) =>
+    ({ field: 'posts', arrayOperator: ArrayOperator.empty, filter }) as Condition;
+  const sum = (filter: unknown) =>
+    ({
+      field: 'posts',
+      aggregate: { mode: 'sum', field: 'views' },
+      filter,
+      operator: 'greaterThan',
+      value: 0,
+    }) as Condition;
+
+  test('no filter, and true, keep every post across check and toPrisma', async () => {
+    expect(await rails.run(notEmpty(undefined))).toMatchObject({ check: [1, 3], prisma: [1, 3] });
+    expect(await rails.run(notEmpty(true))).toMatchObject({ check: [1, 3], prisma: [1, 3] });
+    expect(await rails.run(sum(undefined))).toMatchObject({ check: [1], prisma: [1] });
+    expect(await rails.run(sum(true))).toMatchObject({ check: [1], prisma: [1] });
+  });
+
+  test('filter: false keeps no post on array rules, aggregate rules, and evaluateValue', async () => {
+    expect(await rails.run(notEmpty(false))).toMatchObject({ check: [], prisma: [] });
+    expect(await rails.run(empty(false))).toMatchObject({
+      check: [1, 2, 3, 4, 5],
+      prisma: [1, 2, 3, 4, 5],
+    });
+    expect(await rails.run(sum(false))).toMatchObject({ check: [], prisma: [] });
+    expect(
+      evaluateValue(
+        { field: 'posts', aggregate: { mode: 'sum', field: 'views' }, filter: false },
+        { posts: [{ views: 10 }] },
+      ),
+    ).toBe(0);
+  });
+
+  test('simplifyCondition(filter: { any: [] }) preserves check() semantics', () => {
+    const row = { posts: [{ views: 10 }] };
+    const rules: Condition[] = [
+      { field: 'posts', arrayOperator: ArrayOperator.notEmpty, filter: { any: [] } },
+      { field: 'posts', arrayOperator: ArrayOperator.empty, filter: { any: [] } },
+      {
+        field: 'posts',
+        aggregate: { mode: 'sum', field: 'views' },
+        filter: { any: [] },
+        operator: 'greaterThan',
+        value: 0,
+      },
+    ];
+    for (const r of rules) {
+      const simplified = simplifyCondition(r);
+      expect(check(simplified, row) === true).toBe(check(r, row) === true);
+    }
+  });
+
+  test('filter: null is invalid on check (including empty, null, and missing collections) and toPrisma', async () => {
+    expect(validateRule(notEmpty(null)).errors.map((e) => e.code)).toEqual(['invalid_condition']);
+    expect(validateRule(sum(null)).errors.map((e) => e.code)).toEqual(['invalid_condition']);
+    for (const r of [notEmpty(null), empty(null), sum(null)]) {
+      const result = await rails.run(r);
+      expect(result.check).toContain('Condition must be a boolean or object');
+      expect(result.prisma).toContain('Condition must be a boolean or object');
+      for (const row of [{ posts: [] }, { posts: null }, {}]) {
+        expect(() => check(r, row)).toThrow(INVALID);
+      }
+    }
+    expect(() =>
+      evaluateValue(
+        { field: 'posts', aggregate: { mode: 'sum', field: 'views' }, filter: null as never },
+        { posts: [] },
+      ),
+    ).toThrow(INVALID);
   });
 });
 

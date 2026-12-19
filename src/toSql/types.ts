@@ -1,4 +1,5 @@
 import type { LensFieldMap } from '../fieldMap/types';
+import type { MapWalkResult } from '../fieldMap/walk';
 import type { CompileOptions, DateConfig } from '../types';
 
 export type ToSqlResult = {
@@ -19,6 +20,10 @@ export type BuilderState = {
   joins?: string[];
   // Registry: "parentAlias.fieldName" → assigned alias (prevents duplicate JOINs)
   joinRegistry?: Map<string, string>;
+  // Call-scoped memo for canonicalKey during sibling arm deduplication
+  keyCache?: WeakMap<object, string | null>;
+  // Call-scoped memo for walkFieldPath per (model, field)
+  walkCache?: Map<string, MapWalkResult | undefined>;
 };
 
 export type ToSqlOptions = CompileOptions & {

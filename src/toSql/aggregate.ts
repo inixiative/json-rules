@@ -1,6 +1,5 @@
 import { aggregateModeNotCompiled, unknownAggregateMode, windowUnsupported } from '../errors';
-import { ruleShape } from '../fieldMap/shape';
-import { fieldEntry } from '../fieldMap/walk';
+import { fieldShape } from '../fieldMap/shape';
 import { AGGREGATE_MODES, isCompiledAggregateMode } from '../operatorCatalog';
 import type { AggregateRule, Rule } from '../types';
 import { hasWindow, isNullOverNoValues } from '../window';
@@ -8,6 +7,7 @@ import { buildFieldRule } from './field';
 import { resolveFieldSql } from './join';
 import { jsonKey } from './quoting';
 import type { BuilderState } from './types';
+import { walkField } from './walk';
 
 export const buildAggregateRule = (rule: AggregateRule, state: BuilderState): string => {
   const { mode } = rule.aggregate;
@@ -26,7 +26,10 @@ export const buildAggregateRule = (rule: AggregateRule, state: BuilderState): st
   // An aggregate compares like a field whose value the subquery computes; an average can be NULL.
   // Its coerceType parsed the items, which `::numeric` already does; the number compares as is.
   const { coerceType: _parsed, ...comparison } = rule;
-  return buildFieldRule(comparison as unknown as Rule, state, subquery, isNullOverNoValues(rule));
+  return buildFieldRule(comparison as unknown as Rule, state, {
+    lhs: subquery,
+    nullable: isNullOverNoValues(rule),
+  });
 };
 
 const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): string => {
@@ -36,12 +39,11 @@ const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): strin
   const total = (expr: string) =>
     mode === 'sum' ? `COALESCE(${fn}(${expr}), 0)` : `${fn}(${expr})`;
 
-  const shape = ruleShape({ field: rule.field }, state.map, state.currentModel);
+  const walk = walkField(rule.field, state);
+  const shape = fieldShape(walk);
+  const entry = walk?.kind === 'direct' ? walk.entry : undefined;
 
-  if (
-    shape === 'relation' ||
-    fieldEntry(rule.field, state.map, state.currentModel)?.kind === 'object'
-  ) {
+  if (entry?.kind === 'object') {
     throw new Error(
       `Field '${rule.field}' is a relation — toSql() cannot aggregate relation lists. Use toPrisma() instead.`,
     );

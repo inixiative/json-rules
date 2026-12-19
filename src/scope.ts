@@ -6,6 +6,7 @@ const SCOPE_REF = /^(\$+)\.(.*)$/;
 
 /** A `$`-prefixed ref's depth (one per `$`) and the path after it; `null` for a bare ref. */
 export const parseScopeRef = (ref: string): ScopeRef | null => {
+  if (ref.charCodeAt(0) !== 36) return null;
   const match = SCOPE_REF.exec(ref);
   return match ? { depth: match[1].length, path: match[2] } : null;
 };
@@ -34,8 +35,15 @@ const SEGMENT = /\[(\d+)\]|\[(["'])(.*?)\2\]|([^.[\]]+)/g;
 
 /** The keys a path reads, in order, as `check()` reads them: dotted names, bracket indices and
  *  quoted keys (`ids[1]` → `['ids', '1']`, `meta["a.b"]` → `['meta', 'a.b']`). `''` is `['']`. */
-export const pathSegments = (path: string): string[] =>
-  path === '' ? [''] : [...path.matchAll(SEGMENT)].map((m) => m[1] ?? m[3] ?? m[4]);
+export const pathSegments = (path: string): string[] => {
+  if (path === '') return [''];
+  if (!path.includes('[') && !path.includes(']')) {
+    if (!path.includes('.')) return [path];
+    if (!path.startsWith('.') && !path.endsWith('.') && !path.includes('..'))
+      return path.split('.');
+  }
+  return [...path.matchAll(SEGMENT)].map((m) => m[1] ?? m[3] ?? m[4]);
+};
 
 // One step of a path read: an own property only (an array's index or `length`, a string's
 // `length`) — never an inherited one (a class getter, a method, `constructor`, `toString`).

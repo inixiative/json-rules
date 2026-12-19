@@ -1,9 +1,12 @@
-import { fieldOf, modelOf, own } from '@inixiative/field-map';
+import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
+import { relationNotValue } from '../errors';
+import { isExistenceTest, isNullMatchingExistenceTest } from '../field';
+import { Operator } from '../operator';
 import { pathSegments } from '../scope';
 import { someCondition } from '../traverse';
-import type { Condition } from '../types';
+import type { Condition, Rule } from '../types';
 import { parseEndpointKey } from './endpointKey.ts';
-import { isJsonEntry } from './entry';
+import { isJsonEntry, isRelationEntry } from './entry';
 import type { FieldMapEntry, LensFieldMap } from './types';
 
 /** A model a walk stands on, and the relation path that reached it. */
@@ -126,6 +129,20 @@ export const walkWith = (
   model: string | undefined,
 ): MapWalkResult | undefined => (map && model ? walkFieldPath(field, map, model) : undefined);
 
+/** Memoized `walkFieldPath` keyed by `(model, field)` inside a call-scoped cache map. */
+export const walkFieldCached = (
+  cache: Map<string, MapWalkResult | undefined>,
+  field: string,
+  map: LensFieldMap,
+  model: string,
+): MapWalkResult | undefined => {
+  const key = separatedKey(model, field);
+  if (cache.has(key)) return cache.get(key);
+  const walked = walkFieldPath(field, map, model);
+  cache.set(key, walked);
+  return walked;
+};
+
 /** The declared entry a field path ends on, when the map declares it. */
 export const fieldEntry = (
   field: string,
@@ -137,14 +154,138 @@ export const fieldEntry = (
 };
 
 /**
- * The dotted prefixes of `field` that end on an OPTIONAL to-one relation, outermost first —
- * every hop at which the path can be absent as a whole. Same licensing authority as
- * `isRequired` on a column.
+ * The dotted prefixes of an already-computed walk that end on an OPTIONAL to-one relation,
+ * outermost first — every hop at which the path can be absent as a whole. Same licensing
+ * authority as `isRequired` on a column.
  */
-export const optionalToOneHops = (field: string, map: LensFieldMap, rootModel: string): string[] =>
-  walkFieldPath(field, map, rootModel)
-    .hops.filter((hop) => !hop.entry.isList && hop.entry.isRequired === false)
-    .map((hop) => hop.prefix);
+export const optionalToOneHops = (walk: MapWalkResult): string[] => {
+  if (walk.hops.length === 0) return [];
+  const out: string[] = [];
+  for (const hop of walk.hops) {
+    if (!hop.entry.isList && hop.entry.isRequired === false) out.push(hop.prefix);
+  }
+  return out;
+};
+
+/**
+ * The declared scalar/enum FK column entries on `fromModel` for a forward to-one relation
+ * (`fromFields` matching `toFields`, every FK column declared non-relation, non-list, non-Json).
+ * Null when the relation is a list, a reverse relation, or lacks matching declared FK columns.
+ */
+export const forwardFkColumns = (
+  map: LensFieldMap,
+  fromModel: string,
+  entry: FieldMapEntry,
+): FieldMapEntry[] | null => {
+  if (entry.kind !== 'object' || entry.isList) return null;
+  if (!entry.fromFields?.length || entry.fromFields.length !== entry.toFields?.length) return null;
+  const columns: FieldMapEntry[] = [];
+  for (const fkName of entry.fromFields) {
+    const fk = fieldOf(map, fromModel, fkName);
+    if (!fk || isRelationEntry(fk) || fk.isList || isJsonEntry(fk)) return null;
+    columns.push(fk);
+  }
+  return columns;
+};
+
+const nextForwardFkPath = (
+  walk: MapWalkResult | undefined,
+  map: LensFieldMap,
+  allowRelation: boolean,
+): string | null => {
+  if (walk?.kind !== 'direct' || toManyHop(walk.hops)) return null;
+  const isRelation = walk.entry.kind === 'object';
+  let fromModel: string;
+  let relation: FieldMapEntry;
+  let prefix: string | undefined;
+  if (isRelation) {
+    if (!allowRelation) return null;
+    fromModel = walk.model;
+    relation = walk.entry;
+    prefix = walk.hops.at(-1)?.prefix;
+  } else {
+    if (walk.hops.length === 0 || isRelationEntry(walk.entry) || walk.entry.isList) return null;
+    const lastHop = walk.hops[walk.hops.length - 1];
+    if (lastHop.entry.toFields?.[0] !== walk.column) return null;
+    fromModel = lastHop.from;
+    relation = lastHop.entry;
+    prefix = walk.hops.at(-2)?.prefix;
+  }
+  const fks = forwardFkColumns(map, fromModel, relation);
+  if (fks?.length !== 1) return null;
+  if (!isRelation && (fks[0].kind !== walk.entry.kind || fks[0].type !== walk.entry.type)) {
+    return null;
+  }
+  const fkName = relation.fromFields?.[0];
+  if (!fkName) return null;
+  return prefix ? `${prefix}.${fkName}` : fkName;
+};
+
+/**
+ * Under enforced DB FK referential integrity, unwrap a `direct` walk across any chain of
+ * single-column forward FKs to the terminal owning FK column so SQL and Prisma query the FK
+ * directly without joining the related table:
+ * - target-key walk: `org.id` → `orgId`, `a.org.id` → `a.orgId`
+ * - relation walk (when `allowRelation` is true, for existence tests): `org` → `orgId`
+ */
+export const forwardFkWalk = (
+  walk: MapWalkResult | undefined,
+  map: LensFieldMap | undefined,
+  options: {
+    allowRelation?: boolean;
+    walkField?: (field: string) => MapWalkResult | undefined;
+  } = {},
+): { path: string; walk: MapWalkResult } | null => {
+  if (!map || walk?.kind !== 'direct') return null;
+  const rootModel = walk.hops[0]?.from ?? walk.model;
+  const walkField = options.walkField ?? ((field: string) => walkFieldPath(field, map, rootModel));
+  let current: MapWalkResult | undefined = walk;
+  let path: string | null = null;
+  let allowRelation = options.allowRelation === true;
+  for (;;) {
+    const nextPath = nextForwardFkPath(current, map, allowRelation);
+    if (!nextPath) break;
+    const nextWalk = walkField(nextPath);
+    if (!nextWalk) break;
+    path = nextPath;
+    current = nextWalk;
+    allowRelation = false;
+  }
+  return path && current ? { path, walk: current } : null;
+};
+
+/** Walk `field` and unwrap across any chain of single-column forward FKs. */
+export const walkFieldUnwrappingForwardFk = (
+  field: string,
+  map: LensFieldMap | undefined,
+  model: string | undefined,
+  walkField?: (field: string) => MapWalkResult | undefined,
+): { path: string; walk: MapWalkResult | undefined } => {
+  const walkPath = walkField ?? ((path: string) => walkWith(path, map, model));
+  const walk = walkPath(field);
+  const fk = forwardFkWalk(walk, map, { walkField: walkPath });
+  return fk ?? { path: field, walk };
+};
+
+/** Rewrite a field rule targeting a forward-FK relation (existence) or target key onto its
+ *  terminal local FK column; throws `relationNotValue` on non-existence ops over a relation. */
+export const rewriteForwardFkRule = (
+  rule: Rule,
+  walk: MapWalkResult | undefined,
+  map: LensFieldMap | undefined,
+  walkField?: (field: string) => MapWalkResult | undefined,
+): Rule | null => {
+  if (walk?.kind !== 'direct') return null;
+  if (walk.entry.kind === 'object') {
+    if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
+    const fk = forwardFkWalk(walk, map, { allowRelation: true, walkField });
+    if (!fk) return null;
+    const op = isNullMatchingExistenceTest(rule) ? Operator.notExists : Operator.exists;
+    return { field: fk.path, operator: op };
+  }
+  const fk = forwardFkWalk(walk, map, { walkField });
+  return fk ? { ...rule, field: fk.path } : null;
+};
 
 /** The model a path of relations leads to; null when a segment isn't a declared relation. */
 export const relationTarget = (field: string, map: LensFieldMap, model: string): string | null => {

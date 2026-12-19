@@ -1,247 +1,158 @@
-import { check } from '../check';
-import { compileFieldLiteral } from '../compileLiteral';
-import {
-  engineGlobals,
-  type PrismaProvider,
-  resolveCaseInsensitive,
-  supportsQueryMode,
-} from '../engineGlobals';
+import { resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
+import { noCompiledForm } from '../errors';
 import {
-  assertNotFuzzy,
-  assertOrderableOperand,
-  noCompiledForm,
-  pastScalarError,
-  relationNotValue,
-  toManyHopError,
-} from '../errors';
-import { hasNoOperand, isExistenceTest, listMembership } from '../field';
-import { acceptsEmptyString, comparesText, type FieldShape, ruleShape } from '../fieldMap/shape';
+  hasNoOperand,
+  isExistenceTest,
+  isNullMatchingExistenceTest,
+  listMembership,
+} from '../field';
+import {
+  acceptsEmptyString,
+  comparesText,
+  type FieldShape,
+  isJsonShape,
+  ruleShapeOfWalk,
+} from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import {
-  fieldEntry,
-  optionalToOneHops,
-  toManyHop,
-  walkFieldPath,
-  walkWith,
-} from '../fieldMap/walk';
-import { orderPair, readPair, splitNull } from '../number';
+import { rewriteForwardFkRule } from '../fieldMap/walk';
+import { splitNull } from '../number';
 import { Operator } from '../operator';
 import {
   COMPLEMENT_OPERATORS,
-  comparatorOf,
   EQUALITY_OPERATORS,
   NEGATED_OPERATORS,
   NEGATED_RANGE_OPERATORS,
   NEGATED_STRING_OPERATORS,
-  ORDERED_OPERATORS,
   SET_OPERATORS,
 } from '../operatorCatalog';
-import { escapeLikePattern } from '../toSql/quoting';
-import type { Condition, Rule } from '../types';
+import type { Rule } from '../types';
 import { hasPath } from '../valueSource';
-import { prismaAnyNull } from './anyNull';
 import { columnCompare, columnCompareError, isNestedScope, isStepScope } from './columnRef';
-import { andWhere, matchAll, matchNothing, notLeaf, orWhere, overFetch } from './logical';
-import { offsetNumber } from './offset';
+import {
+  comparisonFilterWithValue,
+  compileRuleValue,
+  equalityFilter,
+  jsonMember,
+  queryMode,
+} from './comparisonFilter';
+import { emptinessWhere } from './emptiness';
+import { andWhere, matchAll, matchNothing, notLeaf, orWhere } from './logical';
+import { absentArms, buildMapAwareFilter, hopArms, nullOf } from './mapFilter';
 import { buildCondition } from './recurse';
 import type { PrismaWhere, ToPrismaOptions } from './types';
-import { buildNestedFilter } from './utils';
-import { dateConfigOf, readSource } from './valueSource';
+import { walkField } from './walk';
 
-const shapeOf = (rule: Pick<Rule, 'field' | 'coerceType'>, options?: ToPrismaOptions): FieldShape =>
-  ruleShape(rule, options?.map as LensFieldMap | undefined, options?.model);
-
-const isJson = (shape: FieldShape): boolean => shape === 'json' || shape === 'json-path';
-
-/** The filter value that matches a field's NULL: on Json, Prisma's AnyNull — a DB NULL, a JSON
- *  null, and an absent path all read as null in check(). */
-const nullOf = (shape: FieldShape): unknown => {
-  if (!isJson(shape)) return null;
-  return prismaAnyNull();
-};
-
-/** Each optional to-one hop on the path NULL: `{ rel: { col: { equals: null } } }` requires the
- *  relation to exist, so a row without it needs its own arm. */
-export const hopArms = (field: string, options?: ToPrismaOptions): PrismaWhere[] =>
-  options?.map && options?.model
-    ? optionalToOneHops(field, options.map as LensFieldMap, options.model).map((hop) =>
-        buildNestedFilter(hop, { is: null }),
-      )
-    : [];
-
-/**
- * The arms that make a negation match the rows where the path is ABSENT — what check() reads as
- * null: the leaf NULL where the map licenses it (a nullable column, a Json path, a scalar list;
- * an `equals: null` arm on a NOT NULL column is a Prisma validation error), and each optional
- * to-one hop NULL.
- */
-export const absentArms = (
-  rule: Pick<Rule, 'field' | 'coerceType'>,
-  options?: ToPrismaOptions,
-): PrismaWhere[] => {
-  const shape = shapeOf(rule, options);
-  const nullable =
-    isJson(shape) ||
-    shape === 'list' ||
-    fieldEntry(rule.field, options?.map as LensFieldMap | undefined, options?.model)?.isRequired ===
-      false;
-  return [
-    ...(nullable ? [buildMapAwareFilter(rule.field, { equals: nullOf(shape) }, options)] : []),
-    ...hopArms(rule.field, options),
-  ];
-};
-
-/** An equality filter. Prisma compiles an insensitive one to ILIKE and passes %, _ and backslash
- *  through: escape them, so the value matches only itself. On Json it matches the JSON text, which
- *  escapes quotes and control characters and doubles any escape, so a value holding one of those,
- *  or a % or _, has no Prisma form. */
-const equalityFilter = (
-  key: 'equals' | 'not',
-  value: unknown,
-  mode: { mode?: 'insensitive' },
-  shape: FieldShape,
-): PrismaWhere => {
-  if (mode.mode && isJson(shape) && Array.isArray(value))
-    throw noCompiledForm(
-      'toPrisma',
-      `A case-insensitive comparison of a Json value with the list ${JSON.stringify(value)}`,
-    );
-  if (!mode.mode || typeof value !== 'string') return { [key]: value, ...mode };
-  if (!isJson(shape)) return { [key]: escapeLikePattern(value), ...mode };
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: JSON text escapes them.
-  if (/[%_\\"\u0000-\u001f]/.test(value))
-    throw noCompiledForm(
-      'toPrisma',
-      `A case-insensitive equality on Json against '${value}'`,
-      `Prisma matches the JSON text, where %, _, a backslash, a quote or a control character doesn't read as itself`,
-    );
-  return { [key]: value, ...mode };
-};
-
-/**
- * `mode: 'insensitive'` when the rule is case-insensitive and compares text: a String column, or a
- * string (or strings) against Json or an undeclared field — and only where the connector accepts
- * QueryMode (MySQL/SQLite are case-insensitive by collation and reject it).
- */
-const queryMode = (
-  rule: Rule,
-  options: ToPrismaOptions | undefined,
-  shape: FieldShape,
-  value: unknown,
-): { mode?: 'insensitive' } => {
-  const provider = (options?.datasource?.provider ??
-    engineGlobals.get('prismaOptions.datasource.provider')) as PrismaProvider;
-  return resolveCaseInsensitive(rule.caseInsensitive) &&
-    supportsQueryMode(provider) &&
-    comparesText(shape, value)
-    ? { mode: 'insensitive' }
-    : {};
-};
-
-/** The non-null values that read as empty, as filters: `''`, and `[]` on a list or Json. */
-const emptyValues = (shape: FieldShape, emptyString: boolean): Record<string, unknown>[] => {
-  if (shape === 'list') return [{ isEmpty: true }];
-  const values: Record<string, unknown>[] = emptyString ? [{ equals: '' }] : [];
-  return isJson(shape) ? [...values, { equals: [] }] : values;
-};
-
-const notEmpty = (empty: Record<string, unknown>): Record<string, unknown> =>
-  'isEmpty' in empty ? { isEmpty: false } : { not: empty.equals };
-
-/**
- * Whether a field is empty — null (or absent through an optional relation), '', or an empty list
- * or Json array, as check() reads it — or, with `empty` false, not. One form for the emptiness
- * operators and the array ones.
- */
-export const emptinessWhere = (
-  field: string,
-  shape: FieldShape,
-  empty: boolean,
-  emptyString: boolean,
-  options?: ToPrismaOptions,
-): PrismaWhere => {
-  const at = (filter: unknown) => buildMapAwareFilter(field, filter, options);
-  const values = emptyValues(shape, emptyString);
-  if (empty)
-    return orWhere([
-      at({ equals: nullOf(shape) }),
-      ...hopArms(field, options),
-      ...values.map((value) => at(value)),
-    ]);
-  // A list has no `not`; `isEmpty: false` is NULL — so false — for a NULL list.
-  return andWhere([
-    ...(shape === 'list' ? [] : [at({ not: nullOf(shape) })]),
-    ...values.map((value) => at(notEmpty(value))),
-  ]);
-};
+const MATCH_ALL = matchAll();
 
 /** A to-one relation as a field: it exists or it doesn't. */
 const buildRelationRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhere => {
-  if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
   const at = (filter: unknown) => buildMapAwareFilter(rule.field, filter, options);
-  // check() answers which way it asks: for a missing relation, or a present one. `is: {}` holds
-  // where the relation (and every hop above it) is there, required or not; Prisma takes no
-  // `null` on a required relation's filter.
+  // `is: {}` holds where the relation (and every hop above it) is there, required or not;
+  // Prisma takes no `null` on a required relation's filter.
   const present = at({ is: {} });
-  return check({ ...rule, field: 'relation' } as Condition, { relation: null }) === true
-    ? notLeaf(present)
-    : present;
+  return isNullMatchingExistenceTest(rule) ? notLeaf(present) : present;
 };
-
-const entryOf = (rule: Rule, options?: ToPrismaOptions) =>
-  fieldEntry(rule.field, options?.map as LensFieldMap | undefined, options?.model);
-
-const MATCH_ALL = matchAll();
 
 // Where a required, non-Json column holds a value: wherever the row it sits on is there.
 const requiredPresence = (
   rule: Rule,
   shape: FieldShape,
+  entry: FieldMapEntry | undefined,
   options?: ToPrismaOptions,
 ): PrismaWhere | null => {
-  if (shape === 'list' || isJson(shape) || entryOf(rule, options)?.isRequired !== true) return null;
-  const parent = rule.field.split('.').slice(0, -1).join('.');
-  return parent ? buildMapAwareFilter(parent, { is: {} }, options) : MATCH_ALL;
+  if (shape === 'list' || isJsonShape(shape) || entry?.isRequired !== true) return null;
+  const dot = rule.field.lastIndexOf('.');
+  if (dot === -1) return MATCH_ALL;
+  return buildMapAwareFilter(rule.field.slice(0, dot), { is: {} }, options);
+};
+
+const requiredPresenceWhere = (
+  rule: Rule,
+  present: PrismaWhere,
+  shape: FieldShape,
+  entry: FieldMapEntry | undefined,
+  options?: ToPrismaOptions,
+): PrismaWhere => {
+  switch (rule.operator) {
+    case Operator.isEmpty:
+    case Operator.notEmpty:
+      return emptinessWhere(
+        rule.field,
+        shape,
+        {
+          empty: rule.operator === Operator.isEmpty,
+          emptyString: acceptsEmptyString(rule.coerceType, entry),
+          present,
+        },
+        options,
+      );
+    default: {
+      const missing = present === MATCH_ALL ? matchNothing() : notLeaf(present);
+      return isNullMatchingExistenceTest(rule) ? missing : present;
+    }
+  }
+};
+
+const buildColumnCompareRule = (
+  rule: Rule,
+  map: LensFieldMap | undefined,
+  options: ToPrismaOptions | undefined,
+): PrismaWhere => {
+  const compare = columnCompare(rule, map, options?.model, {
+    nested: isNestedScope(options),
+    inStep: isStepScope(options),
+  });
+  if ('problem' in compare) throw columnCompareError(rule.path as string, compare.problem);
+  const filter = buildMapAwareFilter(rule.field, { [compare.key]: compare.ref }, options);
+  // Equality compares as IS NOT DISTINCT FROM, as check() and toSql do: two NULLs are equal, a
+  // NULL and a value are not; an ordered comparison with a NULL holds for no row.
+  const isNull = (path: string, columnEntry: FieldMapEntry) =>
+    columnEntry.isRequired === false ? buildMapAwareFilter(path, { equals: null }, options) : null;
+  const isSet = (path: string, columnEntry: FieldMapEntry) =>
+    columnEntry.isRequired === false
+      ? buildMapAwareFilter(path, { not: null }, options)
+      : MATCH_ALL;
+  const fieldNull = isNull(rule.field, compare.field);
+  const columnNull = isNull(compare.columnPath, compare.column);
+  if (rule.operator === Operator.equals) {
+    if (!fieldNull || !columnNull) return filter;
+    return orWhere([filter, andWhere([fieldNull, columnNull])]);
+  }
+  if (rule.operator === Operator.notEquals) {
+    const branches: PrismaWhere[] = [notLeaf(filter)];
+    if (fieldNull) branches.push(andWhere([fieldNull, isSet(compare.columnPath, compare.column)]));
+    if (columnNull) branches.push(andWhere([isSet(rule.field, compare.field), columnNull]));
+    return orWhere(branches);
+  }
+  return filter;
 };
 
 export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhere => {
+  const map = options?.map as LensFieldMap | undefined;
+  const walk = walkField(rule.field, options);
   const at = (filter: unknown) => buildMapAwareFilter(rule.field, filter, options);
-  const shape = shapeOf(rule, options);
+  const shape = ruleShapeOfWalk(walk, rule.coerceType);
+  const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   const arms = () => absentArms(rule, options);
-  const emptyString = acceptsEmptyString(
-    rule,
-    options?.map as LensFieldMap | undefined,
-    options?.model,
-  );
 
+  const fkRule = rewriteForwardFkRule(rule, walk, map, (path) => walkField(path, options));
+  if (fkRule) return buildFieldRule(fkRule, options);
   if (shape === 'relation') return buildRelationRule(rule, options);
 
   // A required column (not Json, which can hold JSON null) is null only where the row it sits on
   // is missing, and Prisma takes no `null` on it: an existence test asks whether that row is there.
-  const present = requiredPresence(rule, shape, options);
-  const missing = present && (present === MATCH_ALL ? matchNothing() : notLeaf(present));
-  // check() says which side a null-reading test holds on: the row missing, or there.
-  const byPresence = (operator: string): PrismaWhere | null =>
-    present && missing
-      ? check({ field: 'f', operator, value: null } as Condition, { f: null }) === true
-        ? missing
-        : present
-      : null;
-  if (present && missing && isExistenceTest(rule)) {
-    const empties = emptyValues(shape, emptyString);
-    if (rule.operator === Operator.isEmpty) return orWhere([missing, ...empties.map(at)]);
-    if (rule.operator === Operator.notEmpty)
-      return andWhere([present, ...empties.map((value) => at(notEmpty(value)))]);
-    return byPresence(rule.operator) as PrismaWhere;
+  const presenceOfRequired = () => requiredPresence(rule, shape, entry, options);
+  if (isExistenceTest(rule)) {
+    const present = presenceOfRequired();
+    if (present) return requiredPresenceWhere(rule, present, shape, entry, options);
   }
 
   switch (rule.operator) {
     // A list filter has no `not`: its complements negate `equals` at the WHERE level.
     case Operator.exists:
+      return shape === 'list' ? notLeaf(at({ equals: null })) : at({ not: nullOf(shape) });
     case Operator.notExists: {
-      if (rule.operator === Operator.exists)
-        return shape === 'list' ? notLeaf(at({ equals: null })) : at({ not: nullOf(shape) });
       const absent = arms();
       return absent.length ? orWhere(absent) : at({ equals: nullOf(shape) });
     }
@@ -253,77 +164,47 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
       return emptinessWhere(
         rule.field,
         shape,
-        rule.operator === Operator.isEmpty,
-        emptyString,
+        {
+          empty: rule.operator === Operator.isEmpty,
+          emptyString: acceptsEmptyString(rule.coerceType, entry),
+        },
         options,
       );
   }
 
   // A column compared with a column: a Prisma field reference, NULL rows kept on a negation.
-  if (hasPath(rule)) {
-    const compare = columnCompare(
-      rule,
-      options?.map as LensFieldMap | undefined,
-      options?.model,
-      isNestedScope(options),
-      isStepScope(options),
-    );
-    if ('problem' in compare) throw columnCompareError(rule.path, compare.problem);
-    const filter = at({ [compare.key]: compare.ref });
-    // Equality compares as IS NOT DISTINCT FROM, as check() and toSql do: two NULLs are equal, a
-    // NULL and a value are not; an ordered comparison with a NULL holds for no row.
-    const isNull = (path: string, entry: FieldMapEntry) =>
-      entry.isRequired === false ? buildMapAwareFilter(path, { equals: null }, options) : null;
-    const isSet = (path: string, entry: FieldMapEntry) =>
-      entry.isRequired === false ? buildMapAwareFilter(path, { not: null }, options) : MATCH_ALL;
-    const fieldNull = isNull(rule.field, compare.field);
-    const columnNull = isNull(compare.columnPath, compare.column);
-    if (rule.operator === Operator.equals)
-      return fieldNull && columnNull
-        ? orWhere([filter, andWhere([fieldNull, columnNull])])
-        : filter;
-    if (rule.operator === Operator.notEquals)
-      return orWhere([
-        notLeaf(filter),
-        ...(fieldNull ? [andWhere([fieldNull, isSet(compare.columnPath, compare.column)])] : []),
-        ...(columnNull ? [andWhere([isSet(rule.field, compare.field), columnNull])] : []),
-      ]);
-    return filter;
-  }
+  if (hasPath(rule)) return buildColumnCompareRule(rule, map, options);
 
   // Nothing to compare against (see hasNoOperand): no row matches; a negation keeps the absent
   // rows only.
-  const value = resolveRuleValue(rule, options);
-  if (hasNoOperand(rule, value))
+  const value = compileRuleValue(rule, options);
+  if (hasNoOperand(rule, value)) {
     return orWhere(NEGATED_OPERATORS.includes(rule.operator) ? arms() : []);
+  }
   // A null read from a bind or a path is the same test as a literal one.
   if (value === null && EQUALITY_OPERATORS.includes(rule.operator)) {
-    const where = byPresence(rule.operator);
-    if (where) return where;
+    const present = presenceOfRequired();
+    if (present) return requiredPresenceWhere(rule, present, shape, entry, options);
   }
 
-  if (shape === 'list' && SET_OPERATORS.includes(rule.operator) && Array.isArray(value))
+  if (shape === 'list' && SET_OPERATORS.includes(rule.operator) && Array.isArray(value)) {
     return buildCondition(listMembership(rule, value), options);
-  // Prisma's list filters take no null element.
-  if (shape === 'list' && Array.isArray(value) && value.includes(null))
+  }
+  // Prisma's list filters take no null element or case-insensitive mode.
+  if (shape === 'list' && Array.isArray(value) && value.includes(null)) {
     throw noCompiledForm('toPrisma', `A list holding null in '${rule.field}'`);
-
-  // Prisma's list filters have no case-insensitive mode.
+  }
   if (
     shape === 'list' &&
     resolveCaseInsensitive(rule.caseInsensitive) &&
     comparesText('text', value)
-  )
+  ) {
     throw noCompiledForm('toPrisma', `A case-insensitive comparison on the list '${rule.field}'`);
+  }
 
   // An enum compares against its declared values (see enumMatches).
-  const enumEntry =
-    shape === 'enum'
-      ? fieldEntry(rule.field, options?.map as LensFieldMap | undefined, options?.model)
-      : undefined;
-  const matched = enumEntry
-    ? enumMatches(rule, value, enumEntry, options?.map as LensFieldMap | undefined)
-    : null;
+  const enumEntry = shape === 'enum' ? entry : undefined;
+  const matched = enumEntry ? enumMatches(rule, value, enumEntry, map) : null;
   if (matched) {
     const listed = at({ in: matched.values });
     return matched.matchesNull ? orWhere([listed, ...arms()]) : listed;
@@ -334,195 +215,67 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   // carries the absent arms.
   if (SET_OPERATORS.includes(rule.operator)) {
     const { values, hasNull } = splitNull(value);
-    // Json has no `in`: one `equals` per value.
-    const ci = queryMode(rule, options, shape, values);
-    const listed = isJson(shape)
-      ? rule.operator === Operator.in
-        ? orWhere(values.map((v) => at(equalityFilter('equals', v, ci, shape))))
-        : andWhere(values.map((v) => at(equalityFilter('not', v, ci, shape))))
-      : at({ [rule.operator]: values, ...ci });
+    // Json and Boolean filters have no `in` in Prisma: expand to one `equals`/`not` per value.
+    const isBoolean =
+      (entry?.kind === 'scalar' && entry.type === 'Boolean') ||
+      (!entry && values.length > 0 && values.every((v) => typeof v === 'boolean'));
+    let listed: PrismaWhere;
+    if (isJsonShape(shape) || isBoolean) {
+      const key = rule.operator === Operator.in ? 'equals' : 'not';
+      const perValue = values.map((v) =>
+        at(equalityFilter(key, v, queryMode(rule, options, shape, v), shape)),
+      );
+      listed = rule.operator === Operator.in ? orWhere(perValue) : andWhere(perValue);
+    } else {
+      listed = at({ [rule.operator]: values, ...queryMode(rule, options, shape, values) });
+    }
     if (rule.operator === Operator.in) return hasNull ? orWhere([listed, ...arms()]) : listed;
-    return hasNull
-      ? andWhere([listed, present ?? at({ not: nullOf(shape) })])
-      : orWhere([listed, ...arms()]);
+    if (hasNull) return andWhere([listed, presenceOfRequired() ?? at({ not: nullOf(shape) })]);
+    return orWhere([listed, ...arms()]);
   }
 
   // A string operator's positive form; a Json value contains a string's substring, or a
   // member of an array.
   const positive = (operator: string): PrismaWhere => {
-    if (!isJson(shape) || operator !== Operator.contains)
-      return at(comparisonFilter({ ...rule, operator: operator as Operator }, options));
+    const targetRule =
+      operator === rule.operator ? rule : { ...rule, operator: operator as Operator };
+    const leafFilter = at(comparisonFilterWithValue(targetRule, options, shape, value));
+    if (!isJsonShape(shape) || operator !== Operator.contains) return leafFilter;
     const member = at({ array_contains: [jsonMember(rule, value, options, shape)] });
-    return typeof value === 'string'
-      ? orWhere([at(comparisonFilter({ ...rule, operator }, options)), member])
-      : member;
+    return typeof value === 'string' ? orWhere([leafFilter, member]) : member;
   };
   if (rule.operator === Operator.contains) return positive(Operator.contains);
 
   // A negated string operator or range negates its positive form at the WHERE level: no field
-  // filter carries it on Json or a list. Prisma's Json filters can't test a value's type — the
-  // positive is NULL for the other types — so on Json the complement, which keeps them, has no
-  // form.
-  const complemented = NEGATED_STRING_OPERATORS.includes(rule.operator)
-    ? COMPLEMENT_OPERATORS[rule.operator]
-    : NEGATED_RANGE_OPERATORS.includes(rule.operator)
-      ? Operator.between
-      : undefined;
+  // filter carries it on Json or a list.
+  let complemented: string | undefined;
+  if (NEGATED_STRING_OPERATORS.includes(rule.operator)) {
+    complemented = COMPLEMENT_OPERATORS[rule.operator];
+  } else if (NEGATED_RANGE_OPERATORS.includes(rule.operator)) {
+    complemented = Operator.between;
+  }
   if (complemented) {
-    if (isJson(shape))
+    if (isJsonShape(shape)) {
       throw noCompiledForm(
         'toPrisma',
         `'${rule.operator}' on the Json value '${rule.field}'`,
         `it keeps values of other types`,
       );
+    }
     return orWhere([notLeaf(positive(complemented)), ...arms()]);
   }
 
-  const filter = at(comparisonFilter(rule, options));
+  const filter = at(comparisonFilterWithValue(rule, options, shape, value));
   // `equals null` is the is-null sentinel: a path through an absent relation is null too.
-  if (rule.operator === Operator.equals && value === null)
+  if (rule.operator === Operator.equals && value === null) {
     return orWhere([filter, ...hopArms(rule.field, options)]);
-  if (rule.operator === Operator.notEquals && shape === 'list')
-    return value === null
-      ? notLeaf(at({ equals: null }))
-      : orWhere([notLeaf(at({ equals: value })), ...arms()]);
-  return rule.operator === Operator.notEquals && value !== null
-    ? orWhere([filter, ...arms()])
-    : filter;
-};
-
-/** The comparison value: the rule's value source, coerced to the field, moved by its offset. */
-const resolveRuleValue = (rule: Rule, options?: ToPrismaOptions): unknown => {
-  const value = compileFieldLiteral(
-    rule,
-    readSource(rule),
-    walkWith(rule.field, options?.map as LensFieldMap | undefined, options?.model),
-    'toPrisma',
-    () => dateConfigOf(options).timeZone,
-  );
-  return rule.offset === undefined ? value : offsetNumber(value, rule.offset);
-};
-
-/** A leaf's comparison as a Prisma field filter, in the form its field's shape takes (a negated
- *  range is its positive form; the caller negates the clause). */
-export const comparisonFilter = (rule: Rule, options?: ToPrismaOptions): unknown => {
-  assertNotFuzzy(rule);
-  const shape = shapeOf(rule, options);
-  const val = () => resolveRuleValue(rule, options);
-  const ci = (value: unknown) => queryMode(rule, options, shape, value);
-  // String matching on Json is `string_*`; containment on a list is `has`.
-  const match = (op: 'contains' | 'startsWith' | 'endsWith') => {
-    const value = val();
-    if (shape === 'list') {
-      if (op !== 'contains')
-        throw new Error(`Operator '${op}' does not apply to the list '${rule.field}'.`);
-      return { has: value };
-    }
-    const key = isJson(shape) ? JSON_MATCH[op] : op;
-    // Prisma matches with LIKE and passes % and _ through: escape them, as toSql does.
-    const literal = typeof value === 'string' ? escapeLikePattern(value) : value;
-    return { [key]: literal, ...ci(value) };
-  };
-
-  assertOrderableOperand(rule.operator, val());
-  const comparator = comparatorOf(rule.operator, 'field');
-  if (comparator && ORDERED_OPERATORS.includes(rule.operator)) return { [comparator]: val() };
-
-  switch (rule.operator) {
-    case Operator.equals: {
-      const value = val() ?? nullOf(shape);
-      return equalityFilter('equals', value, ci(value), shape);
-    }
-    case Operator.notEquals: {
-      const value = val() ?? nullOf(shape);
-      return equalityFilter('not', value, ci(value), shape);
-    }
-    // A field's set membership is built by buildFieldRule; an aggregate's `having` takes it here.
-    case Operator.in:
-    case Operator.notIn:
-      return { [rule.operator]: val() };
-    case Operator.contains:
-      return match('contains');
-    case Operator.startsWith:
-      return match('startsWith');
-    case Operator.endsWith:
-      return match('endsWith');
-    case Operator.matches:
-    case Operator.notMatches:
-      throw noCompiledForm('toPrisma', `'${rule.operator}'`, 'Prisma has no pattern filter');
-    // The POSITIVE range for both: `buildFieldRule` negates the whole clause for notBetween,
-    // because a field filter cannot carry a two-sided negation.
-    case Operator.between:
-    case Operator.notBetween: {
-      const [min, max] = orderPair(readPair(val(), rule.operator));
-      return { gte: min, lte: max };
-    }
-    default:
-      // Negated string operators / emptiness / existence are built at the WHERE level.
-      throw new Error(`Operator '${rule.operator}' is built by buildFieldRule`);
   }
-};
-
-/** A Json array member Prisma can match exactly: `array_contains` reads an object or a list
- *  partially (its fields / members contained), unlike check()'s equal member, and compares a
- *  string case-sensitively. */
-const jsonMember = (
-  rule: Rule,
-  value: unknown,
-  options: ToPrismaOptions | undefined,
-  shape: FieldShape,
-): unknown => {
-  if (typeof value === 'object' && value !== null)
-    throw new Error(
-      `Membership of an object or a list in the Json array '${rule.field}' has no exact Prisma form; use toSql() or check().`,
-    );
-  if (queryMode(rule, options, shape, value).mode)
-    throw noCompiledForm('toPrisma', `A case-insensitive member of the Json array '${rule.field}'`);
-  return value;
-};
-
-const JSON_MATCH = {
-  contains: 'string_contains',
-  startsWith: 'string_starts_with',
-  endsWith: 'string_ends_with',
-} as const;
-
-/**
- * Build the Prisma WHERE for a leaf filter on `field`, map-aware when a map+model is available —
- * the one place every toPrisma leaf (field, date, array) nests its filter.
- * - JSON field mid-path → Prisma JSON path syntax: { metadata: { path: ['theme'], equals: 'dark' } }
- * - All other paths → standard nested relation filter
- */
-export const buildMapAwareFilter = (
-  field: string,
-  filter: unknown,
-  options?: ToPrismaOptions,
-): PrismaWhere => {
-  if (!options?.map || !options?.model) {
-    return buildNestedFilter(field, filter);
+  if (rule.operator === Operator.notEquals && shape === 'list') {
+    if (value === null) return notLeaf(at({ equals: null }));
+    return orWhere([notLeaf(at({ equals: value })), ...arms()]);
   }
-
-  const walkResult = walkFieldPath(field, options.map as LensFieldMap, options.model);
-  const toMany = toManyHop(walkResult.hops);
-  if (toMany) throw toManyHopError(field, toMany);
-  const parts = field.split('.');
-
-  switch (walkResult.kind) {
-    case 'fallback':
-    case 'direct':
-      return buildNestedFilter(field, filter);
-
-    case 'bridge':
-      return overFetch();
-
-    case 'past-scalar':
-      throw pastScalarError(field, walkResult.column);
-
-    case 'json-path': {
-      // Merge the json path array into the leaf filter, then nest normally
-      const jsonFilter = { path: walkResult.jsonPath, ...(filter as object) };
-      const fieldUpToJson = parts.slice(0, walkResult.stopIndex).join('.');
-      return buildNestedFilter(fieldUpToJson, jsonFilter);
-    }
+  if (rule.operator === Operator.notEquals && value !== null) {
+    return orWhere([filter, ...arms()]);
   }
+  return filter;
 };

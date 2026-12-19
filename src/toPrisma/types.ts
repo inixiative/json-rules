@@ -41,4 +41,6 @@ export type ToPrismaOptions = CompileOptions & {
 // Mutable state threaded through build calls to accumulate intermediate groupBy steps
 export type PrismaBuildState = {
   steps: GroupByStep[];
+  /** Canonical key → step index for deduplicating identical groupBy steps within one compile. */
+  stepIndexByKey?: Map<string, number>;
 };

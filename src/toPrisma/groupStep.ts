@@ -1,6 +1,8 @@
 import { modelOf } from '@inixiative/field-map';
 import type { LensFieldMap } from '../fieldMap/types';
 import { toManyHop, walkFieldPath } from '../fieldMap/walk';
+import { pathSegments } from '../scope';
+import { canonicalKey } from '../traverse';
 import { notLeaf } from './logical';
 import { relationKeys } from './relationUtils';
 import { emit } from './sentinels';
@@ -27,7 +29,7 @@ export const groupPath = (
   model: string,
   rule: 'Count operators' | 'Aggregate rules',
 ): GroupPath => {
-  const segments = field.split('.');
+  const segments = pathSegments(field);
   const walk = walkFieldPath(field, map, model);
   // A count or aggregate groups the related rows in one database; across a bridge none holds them.
   if (walk.kind === 'bridge')
@@ -75,6 +77,21 @@ export const groupPath = (
   };
 };
 
+const registerGroupStep = (state: PrismaBuildState, step: GroupByStep): number => {
+  const key = canonicalKey(step);
+  if (key !== null) {
+    const existing = state.stepIndexByKey?.get(key);
+    if (existing !== undefined) return existing;
+  }
+  const index = state.steps.length;
+  state.steps.push(step);
+  if (key !== null) {
+    state.stepIndexByKey ??= new Map();
+    state.stepIndexByKey.set(key, index);
+  }
+  return index;
+};
+
 /**
  * Push a groupBy step and return the parents it selects — or, with `complement`, the parents it
  * doesn't. A groupBy only yields groups with at least one row, so a parent with no (matching)
@@ -94,8 +111,8 @@ export const groupMembership = (
     args: { by: [path.targetKey], where, ...(having && { having }) },
     extract: path.targetKey,
   };
-  const ref = emit({ __step: state.steps.length });
-  state.steps.push(step);
+  const stepIndex = registerGroupStep(state, step);
+  const ref = emit({ __step: stepIndex });
   const membership = { [path.parentKey]: { in: ref } };
   const selected = complement ? notLeaf(membership) : membership;
   return path.through ? buildNestedFilter(path.through, selected) : selected;

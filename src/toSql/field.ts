@@ -2,10 +2,16 @@ import { columnCompareProblem } from '../columnCompare';
 import { compileFieldLiteral } from '../compileLiteral';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
-import { assertNotFuzzy, noCompiledForm, relationNotValue } from '../errors';
-import { hasNoOperand, isExistenceTest, listMembership, lowerStrings } from '../field';
-import { acceptsEmptyString, comparesText, readsText } from '../fieldMap/shape';
-import { fieldEntry, walkWith } from '../fieldMap/walk';
+import { assertNotFuzzy, noCompiledForm } from '../errors';
+import { hasNoOperand, listMembership, lowerStrings } from '../field';
+import {
+  acceptsEmptyString,
+  comparesText,
+  isJsonShape,
+  isRootRequiredColumn,
+  readsText,
+} from '../fieldMap/shape';
+import { rewriteForwardFkRule } from '../fieldMap/walk';
 import { isOrderedValue, orderPair, readOrderedPair, readPair, splitNull } from '../number';
 import { Operator } from '../operator';
 import {
@@ -21,7 +27,15 @@ import { postgresSource, readPattern } from '../pattern';
 import { parseScopeRef } from '../scope';
 import type { Rule } from '../types';
 import { hasPath } from '../valueSource';
-import { compareSql, noOperandSql, orderedSql, orNull as orNullSql, rangeSql } from './compare';
+import {
+  compareSql,
+  membershipSql,
+  noOperandSql,
+  orderedSql,
+  orNull as orNullSql,
+  rangeSql,
+} from './compare';
+import { emptinessSql } from './emptiness';
 import { type FieldSql, resolveField, resolveFieldSql } from './join';
 import { buildJsonComparison } from './json';
 import { offsetNumber } from './offset';
@@ -30,32 +44,42 @@ import { escapeLikePattern } from './quoting';
 import { buildCondition } from './recurse';
 import type { BuilderState } from './types';
 import { dateConfigOf, type ResolvedRhs, resolveSource } from './valueSource';
+import { walkField, walkFieldUnwrappingForwardFk } from './walk';
 
-/** A field rule as SQL; `lhs` compiles a computed left-hand side (an aggregate) in the column's place. */
+/** A field rule as SQL; `computed` compiles a computed left-hand side (an aggregate) in the column's place. */
 export const buildFieldRule = (
   rule: Rule,
   state: BuilderState,
-  lhs?: string,
-  lhsNullable = false,
+  computed?: { lhs: string; nullable?: boolean },
 ): string => {
   assertNotFuzzy(rule);
-  const resolved: FieldSql =
-    lhs === undefined ? resolveField(rule.field, state) : { sql: lhs, shape: 'scalar' };
-  // A to-one relation as a field exists or not: its key is not a value to compare.
-  if (resolved.shape === 'relation' && !isExistenceTest(rule)) throw relationNotValue(rule.field);
-  // A column can be NULL; a computed left-hand side only when its computation says so (a sum
-  // coalesces to 0, an average over no values is NULL).
-  const nullable = lhs === undefined || lhsNullable;
+  const walk = computed ? undefined : walkField(rule.field, state);
+  if (!computed) {
+    const fkRule = rewriteForwardFkRule(rule, walk, state.map, (path) => walkField(path, state));
+    if (fkRule) return buildFieldRule(fkRule, state);
+  }
+  const entry = walk?.kind === 'direct' ? walk.entry : undefined;
+  const resolved: FieldSql = computed
+    ? { sql: computed.lhs, shape: 'scalar' }
+    : resolveField(rule.field, state);
+  // A column can be NULL unless the map declares a non-Json root column NOT NULL; a computed
+  // left-hand side is nullable only when its computation says so (a sum coalesces to 0, an
+  // average over no values is NULL).
+  const isJson = isJsonShape(resolved.shape);
+  const rootRequired = isRootRequiredColumn(walk) && !isJson;
+  const nullable = computed ? (computed.nullable ?? false) : !rootRequired;
   // A column compared with a column: an enum on either side compares exactly, natively, or not at
   // all.
   const columnPath =
     hasPath(rule) && state.map && state.currentModel
       ? (parseScopeRef(rule.path) ?? { depth: 1, path: rule.path }).path
       : null;
+  const rhsWalk =
+    columnPath === null ? undefined : walkFieldUnwrappingForwardFk(columnPath, state).walk;
   if (columnPath !== null) {
     const problem = columnCompareProblem(
-      fieldEntry(rule.field, state.map, state.currentModel),
-      fieldEntry(columnPath, state.map, state.currentModel),
+      entry,
+      rhsWalk?.kind === 'direct' ? rhsWalk.entry : undefined,
       rule.operator,
     );
     if (problem)
@@ -68,14 +92,13 @@ export const buildFieldRule = (
   // An enum compares against its declared values (see enumMatches).
   if (resolved.shape === 'enum' && !NO_VALUE_OPERATORS.includes(rule.operator)) {
     const operand = knownOperand(rule, state);
-    const entry = fieldEntry(rule.field, state.map, state.currentModel);
     const matched =
       operand !== NOT_KNOWN && entry && !hasNoOperand(rule, operand)
         ? enumMatches(rule, operand, entry, state.map)
         : null;
     if (matched) {
       const listed = `${resolved.sql}::text = ANY(${nextParam(state, matched.values)})`;
-      return matched.matchesNull ? orNullSql(resolved.sql, listed) : listed;
+      return matched.matchesNull && nullable ? orNullSql(resolved.sql, listed) : listed;
     }
   }
   // An enum's exact comparisons read its value as text, which a string parameter matches.
@@ -84,7 +107,6 @@ export const buildFieldRule = (
       ? { ...resolved, sql: `${resolved.sql}::text` }
       : resolved;
   // A Json value against an operand known now compares as JSON.
-  const isJson = resolved.shape === 'json' || resolved.shape === 'json-path';
   if (isJson && !NO_VALUE_OPERATORS.includes(rule.operator)) {
     const operand = knownOperand(rule, state);
     // A Json value compares by its type, which a per-row operand doesn't fix at compile time.
@@ -101,11 +123,7 @@ export const buildFieldRule = (
   }
   // check() compares a Json value as JSON, never across types; SQL would compare its text.
   const refuseJsonOperand = (operand: ResolvedRhs): void => {
-    if (
-      operand.type === 'column' &&
-      !operand.computed &&
-      (operand.shape === 'json' || operand.shape === 'json-path')
-    )
+    if (operand.type === 'column' && !operand.computed && isJsonShape(operand.shape))
       throw noCompiledForm(
         'toSql',
         `'${rule.field}' compared with a Json value read per row`,
@@ -115,7 +133,12 @@ export const buildFieldRule = (
   if (RANGE_OPERATORS.includes(rule.operator)) {
     const ends = resolveRange(rule, state);
     ends?.forEach(refuseJsonOperand);
-    return rangeSql(compared.sql, ends, NEGATED_OPERATORS.includes(rule.operator), state, nullable);
+    return rangeSql(
+      compared.sql,
+      ends,
+      { negated: NEGATED_OPERATORS.includes(rule.operator), nullable },
+      state,
+    );
   }
   const rhs = resolveComparison(rule, state);
   refuseJsonOperand(rhs);
@@ -127,7 +150,7 @@ export const buildFieldRule = (
     resolved.shape !== 'list'
   )
     throw noCompiledForm('toSql', `'${rule.operator}' on '${rule.field}'`, 'it is not text');
-  if (rhs.type === 'column' && rhs.computed && resolved.shape === 'text' && lhs === undefined)
+  if (rhs.type === 'column' && rhs.computed && resolved.shape === 'text' && !computed)
     throw noCompiledForm(
       'toSql',
       `'${rule.field}' against a value moved by an offset`,
@@ -135,10 +158,10 @@ export const buildFieldRule = (
     );
   const field = compared.sql;
   const ordered = orderedSql(rule.operator, 'field');
-  if (ordered) return compareSql(field, ordered.symbol, rhs, false, state);
+  if (ordered) return compareSql(field, ordered.symbol, rhs, { negated: false, nullable }, state);
   // Nothing to compare against (see hasNoOperand): no row, or the NULL fields for a negation.
   if (rhs.type === 'value' && hasNoOperand(rule, rhs.value))
-    return noOperandSql(field, NEGATED_OPERATORS.includes(rule.operator), nullable);
+    return noOperandSql(field, { negated: NEGATED_OPERATORS.includes(rule.operator), nullable });
   const arithmetic = rhs.type === 'column' && rhs.computed === true;
   const lower =
     resolveCaseInsensitive(rule.caseInsensitive) &&
@@ -147,6 +170,10 @@ export const buildFieldRule = (
       : comparesText(resolved.shape, rhs.value));
   const lc = (expr: string): string => (lower ? `LOWER(${expr})` : expr);
   const lowered = (values: unknown[]): unknown => (lower ? lowerStrings(values) : values);
+  // Lowercase compile-time constant string params in JS (matching `in`/`notIn`), so Postgres sees a
+  // bare param on the RHS (e.g. `LOWER("col") LIKE $1`) and can use functional B-tree prefix indexes.
+  const textParam = (v: unknown): string =>
+    nextParam(state, lower && typeof v === 'string' ? v.toLowerCase() : v);
 
   // A member read per row: a NULL one is nothing to look for, so only a NULL list is without it.
   // Postgres matches it only against a list of its own type: a text member in a String list.
@@ -155,22 +182,17 @@ export const buildFieldRule = (
     rhs.type === 'column' &&
     CONTAINS_OPERATORS.includes(rule.operator)
   ) {
-    if (
-      fieldEntry(rule.field, state.map, state.currentModel)?.type !== 'String' ||
-      !readsText(rhs.shape)
-    )
+    if (entry?.type !== 'String' || !readsText(rhs.shape))
       throw noCompiledForm(
         'toSql',
         `'${rule.operator}' on the list '${rule.field}' with a member read per row ('${rule.path}')`,
         "Postgres matches a member of the list's own type only",
       );
-    const has =
-      resolveCaseInsensitive(rule.caseInsensitive) && readsText(rhs.shape)
-        ? `EXISTS (SELECT 1 FROM unnest(${field}) AS e WHERE LOWER(e) = LOWER(${rhs.sql}))`
-        : `array_position(${field}, ${rhs.sql}) IS NOT NULL`;
-    return rule.operator === Operator.contains
-      ? `(${rhs.sql} IS NOT NULL AND ${has})`
-      : `(${field} IS NULL OR (${rhs.sql} IS NOT NULL AND NOT ${has}))`;
+    const has = resolveCaseInsensitive(rule.caseInsensitive)
+      ? `EXISTS (SELECT 1 FROM unnest(${field}) AS e WHERE LOWER(e) = LOWER(${rhs.sql}))`
+      : `array_position(${field}, ${rhs.sql}) IS NOT NULL`;
+    if (rule.operator === Operator.contains) return `(${rhs.sql} IS NOT NULL AND ${has})`;
+    return `(${field} IS NULL OR (${rhs.sql} IS NOT NULL AND NOT ${has}))`;
   }
 
   // A scalar list contains a member, as check() reads a list; NULL elements and a NULL list
@@ -179,10 +201,22 @@ export const buildFieldRule = (
     const listLower =
       resolveCaseInsensitive(rule.caseInsensitive) && comparesText('text', rhs.value);
     if (CONTAINS_OPERATORS.includes(rule.operator)) {
+      if (listLower) {
+        const member = nextParam(
+          state,
+          typeof rhs.value === 'string' ? rhs.value.toLowerCase() : rhs.value,
+        );
+        const has = `EXISTS (SELECT 1 FROM unnest(${field}) AS e WHERE LOWER(e) = ${member})`;
+        return rule.operator === Operator.contains ? has : `NOT ${has}`;
+      }
+      if (entry?.kind !== 'enum') {
+        const memberArray = nextParam(state, [rhs.value]);
+        const has = `${field} @> ${memberArray}`;
+        if (rule.operator === Operator.contains) return has;
+        return nullable ? orNullSql(field, `NOT (${has})`) : `NOT (${has})`;
+      }
       const member = nextParam(state, rhs.value);
-      const has = listLower
-        ? `EXISTS (SELECT 1 FROM unnest(${field}) AS e WHERE LOWER(e) = LOWER(${member}))`
-        : `array_position(${field}, ${member}) IS NOT NULL`;
+      const has = `array_position(${field}, ${member}) IS NOT NULL`;
       return rule.operator === Operator.contains ? has : `NOT ${has}`;
     }
     if (SET_OPERATORS.includes(rule.operator) && Array.isArray(rhs.value))
@@ -192,8 +226,8 @@ export const buildFieldRule = (
         `'${rule.operator}' does not apply to the list '${rule.field}'; test its members with contains.`,
       );
     if (listLower && EQUALITY_OPERATORS.includes(rule.operator) && Array.isArray(rhs.value)) {
-      const lowered = nextParam(state, lowerStrings(rhs.value));
-      const same = `(${field} IS NOT NULL AND ARRAY(SELECT LOWER(e) FROM unnest(${field}) AS e) = ${lowered})`;
+      const loweredList = nextParam(state, lowerStrings(rhs.value));
+      const same = `(${field} IS NOT NULL AND ARRAY(SELECT LOWER(e) FROM unnest(${field}) AS e) = ${loweredList})`;
       return rule.operator === Operator.equals ? same : orNullSql(field, `NOT ${same}`);
     }
   }
@@ -216,57 +250,63 @@ export const buildFieldRule = (
 
   // Every negation carries the NULL rows explicitly (see ./compare).
   const orNull = (expr: string): string => (nullable ? orNullSql(field, expr) : expr);
+  const rhsNullable = columnPath === null || !isRootRequiredColumn(rhsWalk);
+  const bothRequired = !nullable && !rhsNullable;
 
   switch (rule.operator) {
     case Operator.equals:
       if (arithmetic) return `${field} = ${rhsCol}`;
-      if (rhsCol !== undefined) return `${lc(field)} IS NOT DISTINCT FROM ${lc(rhsCol)}`;
+      if (rhsCol !== undefined) {
+        const op = bothRequired ? '=' : 'IS NOT DISTINCT FROM';
+        return `${lc(field)} ${op} ${lc(rhsCol)}`;
+      }
       if (rhsVal === null) return `${field} IS NULL`;
-      return `${lc(field)} = ${lc(nextParam(state, rhsVal))}`;
+      return `${lc(field)} = ${textParam(rhsVal)}`;
 
     case Operator.notEquals:
       if (arithmetic) return orNull(`${field} <> ${rhsCol}`);
-      if (rhsCol !== undefined) return `${lc(field)} IS DISTINCT FROM ${lc(rhsCol)}`;
+      if (rhsCol !== undefined) {
+        const op = bothRequired ? '<>' : 'IS DISTINCT FROM';
+        return `${lc(field)} ${op} ${lc(rhsCol)}`;
+      }
       if (rhsVal === null) return `${field} IS NOT NULL`;
-      return orNull(`${lc(field)} <> ${lc(nextParam(state, rhsVal))}`);
+      return orNull(`${lc(field)} <> ${textParam(rhsVal)}`);
 
-    case Operator.in: {
-      const { values, hasNull } = splitNull(rhsVal);
-      if (!values.length) return hasNull ? `${field} IS NULL` : 'FALSE';
-      const anyOf = `${lc(field)} = ANY(${nextParam(state, lowered(values))})`;
-      return hasNull ? orNull(anyOf) : anyOf;
-    }
+    case Operator.in:
+      return membershipSql(
+        field,
+        'in',
+        splitNull(rhsVal),
+        (values) => `${lc(field)} = ANY(${nextParam(state, lowered(values))})`,
+        nullable,
+      );
 
-    case Operator.notIn: {
-      const { values, hasNull } = splitNull(rhsVal);
-      if (!values.length) return hasNull ? `${field} IS NOT NULL` : 'TRUE';
-      const noneOf = `${lc(field)} <> ALL(${nextParam(state, lowered(values))})`;
-      return hasNull ? `(${noneOf} AND ${field} IS NOT NULL)` : orNull(noneOf);
-    }
+    case Operator.notIn:
+      return membershipSql(
+        field,
+        'notIn',
+        splitNull(rhsVal),
+        (values) => `${lc(field)} <> ALL(${nextParam(state, lowered(values))})`,
+        nullable,
+      );
 
     case Operator.contains:
-      return `${lc(field)} LIKE ${lc(nextParam(state, `%${escapeLikePattern(String(rhsVal))}%`))}`;
+      return `${lc(field)} LIKE ${textParam(`%${escapeLikePattern(String(rhsVal))}%`)}`;
 
     case Operator.notContains:
-      return orNull(
-        `${lc(field)} NOT LIKE ${lc(nextParam(state, `%${escapeLikePattern(String(rhsVal))}%`))}`,
-      );
+      return orNull(`${lc(field)} NOT LIKE ${textParam(`%${escapeLikePattern(String(rhsVal))}%`)}`);
 
     case Operator.startsWith:
-      return `${lc(field)} LIKE ${lc(nextParam(state, `${escapeLikePattern(String(rhsVal))}%`))}`;
+      return `${lc(field)} LIKE ${textParam(`${escapeLikePattern(String(rhsVal))}%`)}`;
 
     case Operator.endsWith:
-      return `${lc(field)} LIKE ${lc(nextParam(state, `%${escapeLikePattern(String(rhsVal))}`))}`;
+      return `${lc(field)} LIKE ${textParam(`%${escapeLikePattern(String(rhsVal))}`)}`;
 
     case Operator.notStartsWith:
-      return orNull(
-        `${lc(field)} NOT LIKE ${lc(nextParam(state, `${escapeLikePattern(String(rhsVal))}%`))}`,
-      );
+      return orNull(`${lc(field)} NOT LIKE ${textParam(`${escapeLikePattern(String(rhsVal))}%`)}`);
 
     case Operator.notEndsWith:
-      return orNull(
-        `${lc(field)} NOT LIKE ${lc(nextParam(state, `%${escapeLikePattern(String(rhsVal))}`))}`,
-      );
+      return orNull(`${lc(field)} NOT LIKE ${textParam(`%${escapeLikePattern(String(rhsVal))}`)}`);
 
     case Operator.matches:
       return sqlMatch(field, rhsVal, false, state);
@@ -279,9 +319,11 @@ export const buildFieldRule = (
       return emptinessSql(
         rule.field,
         resolved,
-        rule.operator === Operator.isEmpty,
+        {
+          empty: rule.operator === Operator.isEmpty,
+          emptyString: acceptsEmptyString(rule.coerceType, entry),
+        },
         state,
-        acceptsEmptyString(rule, state.map, state.currentModel),
       );
 
     case Operator.exists:
@@ -310,7 +352,7 @@ const coerce = (rule: Rule, rhs: ResolvedRhs, state: BuilderState): ResolvedRhs 
         value: compileFieldLiteral(
           rule,
           rhs.value,
-          walkWith(rule.field, state.map, state.currentModel),
+          walkField(rule.field, state),
           'toSql',
           () => dateConfigOf(state).timeZone,
         ),
@@ -353,31 +395,6 @@ const knownOperand = (rule: Rule, state: BuilderState): unknown => {
   }
   const rhs = resolveComparison(rule, state);
   return rhs.type === 'value' ? rhs.value : NOT_KNOWN;
-};
-
-/**
- * Whether a field is empty — NULL, '', or an empty list or Json array, as check() reads it — or,
- * with `empty` false, not. One form for the emptiness operators and the array ones.
- */
-export const emptinessSql = (
-  path: string,
-  field: FieldSql,
-  empty: boolean,
-  state: BuilderState,
-  emptyString: boolean,
-): string => {
-  const { sql, shape } = field;
-  if (shape === 'list')
-    return empty ? `(${sql} IS NULL OR cardinality(${sql}) = 0)` : `cardinality(${sql}) > 0`;
-  if (shape === 'json' || shape === 'json-path') {
-    const j = resolveFieldSql(path, state, { jsonb: true });
-    const values = [`'null'::jsonb`, ...(emptyString ? [`'""'::jsonb`] : []), `'[]'::jsonb`].join(
-      ', ',
-    );
-    return empty ? `(${j} IS NULL OR ${j} IN (${values}))` : `${j} NOT IN (${values})`;
-  }
-  if (!emptyString) return empty ? `${sql} IS NULL` : `${sql} IS NOT NULL`;
-  return empty ? `(${sql} IS NULL OR ${sql} = '')` : `(${sql} IS NOT NULL AND ${sql} <> '')`;
 };
 
 /** A string operator other than containment: a list has no prefix or suffix. */

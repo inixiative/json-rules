@@ -2,10 +2,11 @@ import { columnCompareProblem } from '../columnCompare';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { isJsonEntry, isRelationEntry } from '../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { walkFieldPath } from '../fieldMap/walk';
+import { walkFieldUnwrappingForwardFk } from '../fieldMap/walk';
 import { Operator } from '../operator';
+import { comparatorOf, positiveOperatorForComparator } from '../operatorCatalog';
 import { parseScopeRef } from '../scope';
-import type { Rule } from '../types';
+import type { DateRule, Rule } from '../types';
 import { emit } from './sentinels';
 
 /**
@@ -37,16 +38,21 @@ export type ColumnCompare = {
   columnPath: string;
 };
 
-// A column of the visit's own model: one segment, a scalar or enum, not a list or Json.
-const ownColumn = (path: string, map: LensFieldMap, model: string): FieldMapEntry | string => {
-  const walk = walkFieldPath(path, map, model);
-  if (walk.kind !== 'direct' || walk.hops.length > 0)
+// A column of the visit's own model: one segment (or a single-column forward FK target key),
+// scalar or enum, not a list or Json.
+const ownColumn = (
+  path: string,
+  map: LensFieldMap,
+  model: string,
+): { entry: FieldMapEntry; path: string } | string => {
+  const { path: columnPath, walk } = walkFieldUnwrappingForwardFk(path, map, model);
+  if (walk?.kind !== 'direct' || walk.hops.length > 0)
     return `'${path}' is not a column of ${model} (a relation hop or an undeclared path)`;
   const { entry } = walk;
   if (isRelationEntry(entry)) return `'${path}' is a relation`;
   if (isJsonEntry(entry)) return `'${path}' is a Json column`;
   if (entry.isList) return `'${path}' is a list column`;
-  return entry;
+  return { entry, path: columnPath };
 };
 
 /**
@@ -57,14 +63,13 @@ const ownColumn = (path: string, map: LensFieldMap, model: string): FieldMapEntr
  * case-sensitively (an insensitive one compiles to ILIKE, where the column's % and _ are wildcards).
  */
 export const columnCompare = (
-  rule: Pick<Rule, 'field' | 'operator' | 'path' | 'offset' | 'caseInsensitive'>,
+  rule: Pick<Rule, 'field' | 'operator' | 'path' | 'caseInsensitive'> & { offset?: unknown },
   map: LensFieldMap | undefined,
   model: string | undefined,
-  nested: boolean,
-  inStep = false,
+  scope: { nested: boolean; inStep?: boolean } = { nested: false },
 ): ColumnCompare | { problem: string } => {
   const ref = rule.path as string;
-  if (inStep)
+  if (scope.inStep)
     return {
       problem:
         'inside a counting step (a count or relation aggregate) a groupBy carries no column reference',
@@ -72,7 +77,7 @@ export const columnCompare = (
   const scoped = parseScopeRef(ref);
   if (scoped && scoped.depth > 1)
     return { problem: `'${ref}' reads an enclosing scope, which a Prisma filter can't reach` };
-  if (!scoped && nested)
+  if (!scoped && scope.nested)
     return {
       problem: `'${ref}' reads the root row, which a Prisma relation filter can't reach`,
     };
@@ -85,21 +90,45 @@ export const columnCompare = (
   const columnPath = scoped ? scoped.path : ref;
   const column = ownColumn(columnPath, map, model);
   if (typeof column === 'string') return { problem: column };
-  if (field.kind !== column.kind || field.type !== column.type)
+  if (field.entry.kind !== column.entry.kind || field.entry.type !== column.entry.type)
     return {
-      problem: `'${rule.field}' (${field.type}) and '${columnPath}' (${column.type}) are not the same type`,
+      problem: `'${rule.field}' (${field.entry.type}) and '${columnPath}' (${column.entry.type}) are not the same type`,
     };
-  const enumProblem = columnCompareProblem(field, column, rule.operator);
+  const enumProblem = columnCompareProblem(field.entry, column.entry, rule.operator);
   if (enumProblem) return { problem: enumProblem };
-  if (field.type === 'String' && resolveCaseInsensitive(rule.caseInsensitive))
+  if (field.entry.type === 'String' && resolveCaseInsensitive(rule.caseInsensitive))
     return { problem: 'a case-insensitive column comparison compiles to ILIKE' };
   return {
     key: op,
-    ref: emit({ __field: { model, field: columnPath } }),
-    field,
-    column,
-    columnPath,
+    ref: emit({ __field: { model, field: column.path } }),
+    field: field.entry,
+    column: column.entry,
+    columnPath: column.path,
   };
+};
+
+/** Same-model `DateTime`-to-`DateTime` column comparison for ordered `DateOperator` rules. */
+export const dateColumnCompare = (
+  rule: Pick<DateRule, 'field' | 'dateOperator' | 'path' | 'offset'>,
+  map: LensFieldMap | undefined,
+  model: string | undefined,
+  scope: { nested: boolean; inStep?: boolean } = { nested: false },
+): ColumnCompare | { problem: string } => {
+  const comparator = comparatorOf(rule.dateOperator, 'date');
+  const operator = comparator ? positiveOperatorForComparator(comparator, 'field') : undefined;
+  if (!operator) return { problem: `'${rule.dateOperator}' takes no column reference in Prisma` };
+  const compare = columnCompare(
+    { field: rule.field, operator, path: rule.path, offset: rule.offset },
+    map,
+    model,
+    scope,
+  );
+  if ('problem' in compare) return compare;
+  if (compare.field.type !== 'DateTime')
+    return {
+      problem: `'${rule.field}' (${compare.field.type}) is not a DateTime column`,
+    };
+  return compare;
 };
 
 /** The message a column comparison Prisma can't compile throws with. */

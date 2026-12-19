@@ -81,7 +81,7 @@ describe('toSourceQueries', () => {
 
     // sql: a real DISTINCT statement
     expect(q.sql.sql).toBe(
-      'SELECT DISTINCT "t0"."code" FROM "Region" AS "t0" WHERE ("t0"."active" = $1)',
+      'SELECT DISTINCT "t0"."code" FROM "Region" AS "t0" WHERE "t0"."active" = $1',
     );
     expect(q.sql.params).toEqual([true]);
   });
@@ -145,7 +145,7 @@ describe('toSourceQueries', () => {
     expect(q.prisma?.distinct).toEqual(['code', 'name']);
     expect(q.prisma?.select).toEqual({ code: true, name: true });
     expect(q.sql.sql).toBe(
-      'SELECT DISTINCT "t0"."code", "t0"."name" FROM "Region" AS "t0" WHERE ("t0"."active" = $1)',
+      'SELECT DISTINCT "t0"."code", "t0"."name" FROM "Region" AS "t0" WHERE "t0"."active" = $1',
     );
     expect(q.sql.params).toEqual([true]);
   });
@@ -198,7 +198,7 @@ describe('toSourceQueries', () => {
     // scoped by the target's own narrowing (country.where)
     expect(q.composedWhere).toEqual(countryActive);
     expect(q.sql.sql).toBe(
-      'SELECT DISTINCT "t0"."id", "t0"."name" FROM "Country" AS "t0" WHERE ("t0"."active" = $1)',
+      'SELECT DISTINCT "t0"."id", "t0"."name" FROM "Country" AS "t0" WHERE "t0"."active" = $1',
     );
     expect(q.sql.params).toEqual([true]);
   });

@@ -4,8 +4,10 @@ import { compileWithLens } from '../lens/compileUnderLens';
 import type { Condition } from '../types';
 import { buildCondition } from './condition';
 import { foldRelationFilters } from './foldRelations';
-import { recordRefs } from './sentinels';
-import type { PrismaBuildState, PrismaStep, ToPrismaOptions, ToPrismaResult } from './types';
+import { pruneUnreachableSteps } from './pruneSteps';
+import { scopeGroupBySteps } from './scopeSteps';
+import { withRefs } from './sentinels';
+import type { PrismaBuildState, ToPrismaOptions, ToPrismaResult } from './types';
 
 const normalizeOptions = (options?: ToPrismaOptions): ToPrismaOptions | undefined =>
   options?.map
@@ -49,21 +51,14 @@ export const toPrisma = (rule: Condition, compileOptions?: ToPrismaOptions): ToP
 const compilePrisma = (condition: Condition, options?: ToPrismaOptions): ToPrismaResult => {
   const state: PrismaBuildState = { steps: [] };
   const normalized = normalizeOptions(options);
-  // One relation filter per to-one hop: Prisma joins once per filter object.
-  const where = foldRelationFilters(
-    buildCondition(condition, normalized, state),
-    normalized?.map as LensFieldMap | undefined,
-    normalized?.model,
-  );
+  const map = normalized?.map as LensFieldMap | undefined;
+  const model = normalized?.model;
+  const built = buildCondition(condition, normalized, state);
+  const where = foldRelationFilters(built, map, model);
   // Each step records where its own references sit; nothing else is ever resolved.
-  const withRefs = <S extends PrismaStep>(step: S, root: unknown): S => {
-    const refs = recordRefs(root);
-    return refs.length ? { ...step, refs } : step;
-  };
-  return {
-    steps: [
-      ...state.steps.map((step) => withRefs(step, step.args)),
-      withRefs({ operation: 'where' as const, where }, where),
-    ],
-  };
+  const whereStep = withRefs({ operation: 'where' as const, where }, where);
+  if (state.steps.length === 0) return { steps: [whereStep] };
+  const initialSteps = state.steps.map((step) => withRefs(step, step.args));
+  const scopedSteps = scopeGroupBySteps(initialSteps, whereStep, map, model);
+  return { steps: pruneUnreachableSteps(scopedSteps, whereStep) };
 };

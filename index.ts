@@ -154,6 +154,7 @@ export {
   type ScopeOutOfBounds,
   type ScopeRef,
 } from './src/scope';
+export { simplifyCondition } from './src/simplify';
 export type {
   GroupByStep,
   PrismaStep,

@@ -98,12 +98,14 @@ export const shiftDate = (
       value: shiftByUnits(rhs.value as Date, resolved, direction, zone),
     };
   }
-  const base =
-    rhs.type === 'column'
-      ? rhs.computed
-        ? rhs.sql
-        : asInstant(rhs, state)
-      : `${nextParam(state, rhs.value ?? null)}::timestamptz`;
+  let base: string;
+  if (rhs.type !== 'column') {
+    base = `${nextParam(state, rhs.value ?? null)}::timestamptz`;
+  } else if (rhs.computed) {
+    base = rhs.sql;
+  } else {
+    base = asInstant(rhs, state);
+  }
   const z = nextParam(state, zone);
   const sign = direction === 1 ? '+' : '-';
   return {

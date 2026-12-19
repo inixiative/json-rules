@@ -18,6 +18,8 @@ export const FieldKind = {
 export type FieldKind = (typeof FieldKind)[keyof typeof FieldKind];
 
 export const NUMERIC_KINDS: readonly FieldKind[] = ['Int', 'Float', 'Decimal', 'BigInt'];
+export const isNumericKind = (kind: string | null | undefined): boolean =>
+  kind != null && NUMERIC_KINDS.includes(kind as FieldKind);
 const ORDERABLE_KINDS: readonly FieldKind[] = ['String', ...NUMERIC_KINDS, 'DateTime'];
 const STRINGY_KINDS: readonly FieldKind[] = ['String'];
 const EQUATABLE_KINDS: readonly FieldKind[] = [
@@ -304,12 +306,15 @@ export const catalogEntry = (
 export const leafCatalogEntry = (node: {
   operator?: unknown;
   dateOperator?: unknown;
-}): CatalogEntry | undefined =>
-  (typeof node.operator === 'string'
-    ? catalogEntry(node.operator, 'field')
-    : typeof node.dateOperator === 'string'
-      ? catalogEntry(node.dateOperator, 'date')
-      : undefined) as CatalogEntry | undefined;
+}): CatalogEntry | undefined => {
+  if (typeof node.operator === 'string') {
+    return catalogEntry(node.operator, 'field') as CatalogEntry | undefined;
+  }
+  if (typeof node.dateOperator === 'string') {
+    return catalogEntry(node.dateOperator, 'date') as CatalogEntry | undefined;
+  }
+  return undefined;
+};
 
 /** How an operator compares its field with one operand; undefined when it doesn't. */
 export const comparatorOf = (operator: string, family: OperatorFamily): Comparator | undefined =>
@@ -540,6 +545,22 @@ export const VALUE_READING_AGGREGATE_MODES = VALUE_AGGREGATE_MODES.filter(
 export const EQUALITY_OPERATORS = withShape('scalar');
 /** Membership in a list: `in` / `notIn`. */
 export const SET_OPERATORS = withShape('array');
+/** Whether an array rule holds over an empty array (one shared definition across check/simplify/toPrisma). */
+export const holdsForEmpty = (rule: { arrayOperator: ArrayOperator; count?: unknown }): boolean => {
+  const entry = catalogEntry(rule.arrayOperator, 'array') as ArrayCatalogEntry | undefined;
+  if (!entry?.holdsOnNoRows) return false;
+  if (entry.valueShape !== 'count') return true;
+  switch (rule.arrayOperator) {
+    case ArrayOperator.atMost:
+      return typeof rule.count === 'number' && rule.count >= 0;
+    case ArrayOperator.atLeast:
+      return typeof rule.count === 'number' && rule.count <= 0;
+    case ArrayOperator.exactly:
+      return rule.count === 0;
+    default:
+      return false;
+  }
+};
 
 /** What a `pick` rule asks of the value it picks, as a field holding it is asked: the aggregate
  *  comparisons, membership and containment. */
@@ -654,6 +675,36 @@ const bounding = (...comparators: Comparator[]): readonly string[] =>
   );
 export const UPPER_BOUND_OPERATORS = bounding('lt', 'lte');
 export const LOWER_BOUND_OPERATORS = bounding('gt', 'gte');
+/** Positive exact equality or set membership: `equals` / `in`. */
+export const POSITIVE_EXACT_OPERATORS: readonly string[] = EXACT_OPERATORS.filter(
+  (op) => !NEGATED_OPERATORS.includes(op),
+);
+/** Existence operators that strictly require a non-null value: `exists` / `notEmpty`. */
+export const NON_NULL_EXISTENCE_OPERATORS: readonly string[] = NO_VALUE_OPERATORS.filter(
+  (op) => !HOLDS_ON_ABSENT_OPERATORS.includes(op),
+);
+
+const POSITIVE_BY_COMPARATOR = {
+  field: Object.fromEntries(
+    Object.entries(FIELD_OPERATOR_CATALOG).flatMap(([op, entry]) =>
+      entry.comparator && !entry.negates ? [[entry.comparator, op as Operator]] : [],
+    ),
+  ) as Partial<Record<Comparator, Operator>>,
+  date: Object.fromEntries(
+    Object.entries(DATE_OPERATOR_CATALOG).flatMap(([op, entry]) =>
+      entry.comparator && !entry.negates ? [[entry.comparator, op as DateOperator]] : [],
+    ),
+  ) as Partial<Record<Comparator, DateOperator>>,
+};
+
+/** Positive operator for a comparator (`lt` / `lte` / `gt` / `gte`) in its family. */
+export const positiveOperatorForComparator = <F extends 'field' | 'date'>(
+  comparator: Comparator,
+  family: F,
+): (F extends 'field' ? Operator : DateOperator) | undefined =>
+  POSITIVE_BY_COMPARATOR[family][comparator] as
+    | (F extends 'field' ? Operator : DateOperator)
+    | undefined;
 
 // --- Kind sets -------------------------------------------------------------------------------
 
@@ -790,6 +841,15 @@ export const OPPOSITE_OPERATORS: Readonly<Record<string, string>> = {
   [DateOperator.onOrBefore]: DateOperator.after,
   [DateOperator.onOrAfter]: DateOperator.before,
 };
+
+/** Non-null equivalents of negated date boundary operators when the field is guaranteed present. */
+export const NON_NULL_DATE_COMPLEMENTS: Readonly<Record<string, DateOperator>> = Object.fromEntries(
+  Object.entries(OPPOSITE_OPERATORS).flatMap(([op, opp]) =>
+    Object.hasOwn(COMPLEMENT_DATE_OPERATORS, opp)
+      ? [[COMPLEMENT_DATE_OPERATORS[opp], op as DateOperator]]
+      : [],
+  ),
+);
 
 /** How a categorization picks its cases (`categorize`): `first` (the default) or `all`. */
 export const CATEGORIZATION_MATCHES: readonly CategorizationMatch[] = ['first', 'all'];

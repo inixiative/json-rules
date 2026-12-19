@@ -76,16 +76,25 @@ export const hasNoOperand = (
   );
 };
 
+const isLiteralNull = (rule: Pick<Rule, 'value' | 'path' | 'bind'>): boolean =>
+  rule.value === null && rule.path === undefined && rule.bind === undefined;
+
 /** A field rule that only asks whether its field is there: existence or emptiness, or equality
  *  with a null literal. */
 export const isExistenceTest = (
   rule: Pick<Rule, 'operator' | 'value' | 'path' | 'bind'>,
 ): boolean =>
   NO_VALUE_OPERATORS.includes(rule.operator) ||
-  (EQUALITY_OPERATORS.includes(rule.operator) &&
-    rule.value === null &&
-    rule.path === undefined &&
-    rule.bind === undefined);
+  (EQUALITY_OPERATORS.includes(rule.operator) && isLiteralNull(rule));
+
+/** Whether an existence test holds when its field is null/absent (`notExists`, `isEmpty`, or
+ *  literal `equals: null`). */
+export const isNullMatchingExistenceTest = (
+  rule: Pick<Rule, 'operator' | 'value' | 'path' | 'bind'>,
+): boolean =>
+  (NO_VALUE_OPERATORS.includes(rule.operator) &&
+    HOLDS_ON_ABSENT_OPERATORS.includes(rule.operator)) ||
+  (rule.operator === Operator.equals && isLiteralNull(rule));
 
 /** A list's membership in a set of lists, as the equalities it means: the compilers have no list
  *  `in`. A member that isn't a list (or null) never equals one. */

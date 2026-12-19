@@ -1,4 +1,3 @@
-import { check } from '../check';
 import {
   conditionRequired,
   fieldlessArrayError,
@@ -6,9 +5,9 @@ import {
   unknownOperator,
   windowUnsupported,
 } from '../errors';
-import { type FieldShape, ruleShape } from '../fieldMap/shape';
+import { type FieldShape, fieldShape, isJsonShape } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
-import { conditionTouchesBridge, relationTarget, toManyHop, walkFieldPath } from '../fieldMap/walk';
+import { conditionTouchesBridge, toManyHop } from '../fieldMap/walk';
 import { arrayFitViolation } from '../lens/fieldFit';
 import { negate } from '../negate';
 import { ArrayOperator } from '../operator';
@@ -16,16 +15,19 @@ import {
   ARRAY_COUNT_OPERATORS,
   ARRAY_MONOTONE_OPERATORS,
   countPresenceOperator,
+  holdsForEmpty,
 } from '../operatorCatalog';
-import type { AggregateRule, ArrayRule, Condition } from '../types';
+import type { ArrayRule } from '../types';
 import { hasWindow, windowRewrite } from '../window';
 import { nestedScope } from './columnRef';
 import { buildCountStep } from './countStep';
-import { buildMapAwareFilter, emptinessWhere, hopArms } from './field';
+import { emptinessWhere } from './emptiness';
 import { andWhere, matchAll, matchNothing, orWhere, overFetch } from './logical';
+import { buildMapAwareFilter, hopArms } from './mapFilter';
 import { buildCondition } from './recurse';
 import type { PrismaBuildState, PrismaWhere, ToPrismaOptions } from './types';
 import { settleLeaf } from './valueSource';
+import { walkField } from './walk';
 
 /** A rule over an array, which check() reads as empty when a to-one relation on its path is
  *  absent: where the rule holds for an empty array, so does the row with no such relation. */
@@ -36,14 +38,12 @@ export const buildArrayRule = (
 ): PrismaWhere => {
   const where = compileArrayRule(rule, options, state);
   // An array held in a column carries its own absent arms (see emptinessWhere).
-  return rule.field && holdsForEmpty(rule) && !isValueArray(rule.field, options)
-    ? orWhere([where, ...hopArms(rule.field, options)])
-    : where;
+  const shape = fieldShape(rule.field ? walkField(rule.field, options) : undefined);
+  if (rule.field && holdsForEmpty(rule) && !isValueArrayShape(shape)) {
+    return orWhere([where, ...hopArms(rule.field, options)]);
+  }
+  return where;
 };
-
-/** Whether a rule holds over an empty array — check() answers, as it reads one. */
-export const holdsForEmpty = (rule: ArrayRule | AggregateRule): boolean =>
-  check({ ...rule, field: 'items' } as Condition, { items: [] }) === true;
 
 const countPresence = (rule: ArrayRule): ArrayRule | null => {
   const operator = countPresenceOperator(rule);
@@ -100,25 +100,21 @@ const compileArrayRule = (
     throw fieldlessArrayError('toPrisma');
   }
   const { field } = rule;
-  if (isValueArray(field, options))
-    return buildValueArrayRule(
-      rule,
-      field,
-      ruleShape({ field }, options?.map as LensFieldMap | undefined, options?.model),
-      options,
-    );
+  const shape = fieldShape(walkField(field, options));
+  if (isValueArrayShape(shape)) return buildValueArrayRule(rule, field, shape, options);
   const where = buildMapAwareFilter(field, buildArrayLeafFilter(rule, options, state), options);
   const constant = constantArrayRule(rule);
-  return constant === null ? where : constant ? matchAll() : matchNothing();
+  if (constant === null) return where;
+  return constant ? matchAll() : matchNothing();
 };
 
 /** A declared field that is not a list: a scalar column or a to-one relation, which check()
  *  refuses to iterate. A path through a to-many relation is left to buildMapAwareFilter's own
  *  refusal, which names the relation. */
 const refuseArrayOverSingleValue = (rule: ArrayRule, options?: ToPrismaOptions): void => {
-  if (!rule.field || !options?.map || !options?.model) return;
-  const walk = walkFieldPath(rule.field, options.map as LensFieldMap, options.model);
-  if (walk.kind !== 'direct' || toManyHop(walk.hops)) return;
+  if (!rule.field) return;
+  const walk = walkField(rule.field, options);
+  if (walk?.kind !== 'direct' || toManyHop(walk.hops)) return;
   const misfit = arrayFitViolation(rule.field, rule.arrayOperator, walk.entry);
   if (misfit) throw new Error(`toPrisma: ${misfit.message}`);
 };
@@ -134,10 +130,7 @@ const constantArrayRule = (rule: ArrayRule): boolean | null => {
   return null;
 };
 
-const isValueArray = (field: string, options?: ToPrismaOptions): boolean => {
-  const shape = ruleShape({ field }, options?.map as LensFieldMap | undefined, options?.model);
-  return shape === 'list' || shape === 'json' || shape === 'json-path';
-};
+const isValueArrayShape = (shape: FieldShape): boolean => shape === 'list' || isJsonShape(shape);
 
 /** An array held in a column — a scalar list or a Json array. An absent or NULL one is empty,
  *  as in check(); Prisma has no filter over its elements. */
@@ -149,20 +142,19 @@ const buildValueArrayRule = (
 ): PrismaWhere => {
   switch (rule.arrayOperator) {
     case ArrayOperator.empty:
-      return emptinessWhere(field, shape, true, false, options);
+      return emptinessWhere(field, shape, { empty: true, emptyString: false }, options);
     case ArrayOperator.notEmpty: {
-      const notEmpty = emptinessWhere(field, shape, false, false, options);
+      const notEmpty = emptinessWhere(field, shape, { empty: false, emptyString: false }, options);
       if (shape === 'list') return notEmpty;
       // A Json value that isn't an array reads as empty, as on SQL: `array_contains: []` holds on
       // an array only. Prisma has no filter for "not an array", so `empty` can't take them in.
       return andWhere([notEmpty, buildMapAwareFilter(field, { array_contains: [] }, options)]);
     }
-    default:
-      throw noCompiledForm(
-        'toPrisma',
-        `'${rule.arrayOperator}' over the ${shape === 'list' ? 'list' : 'Json array'} '${field}'`,
-        shape === 'list' ? "test a list's membership with 'contains'" : undefined,
-      );
+    default: {
+      const kind = shape === 'list' ? 'list' : 'Json array';
+      const hint = shape === 'list' ? "test a list's membership with 'contains'" : undefined;
+      throw noCompiledForm('toPrisma', `'${rule.arrayOperator}' over the ${kind} '${field}'`, hint);
+    }
   }
 };
 
@@ -170,10 +162,15 @@ const childOptionsFor = (
   rule: ArrayRule,
   options?: ToPrismaOptions,
 ): ToPrismaOptions | undefined => {
-  if (!options?.map || !options?.model || !rule.field)
-    return options && nestedScope({ ...options });
-  const target = relationTarget(rule.field, options.map as LensFieldMap, options.model);
-  return nestedScope(target ? { ...options, model: target } : { ...options });
+  if (!options?.map || !options?.model || !rule.field) {
+    return options && nestedScope({ ...options }, options);
+  }
+  const walk = walkField(rule.field, options);
+  const nextOptions =
+    walk?.kind === 'direct' && walk.entry.kind === 'object'
+      ? { ...options, model: walk.entry.type }
+      : { ...options };
+  return nestedScope(nextOptions, options);
 };
 
 const buildArrayLeafFilter = (

@@ -1,23 +1,20 @@
 import { fieldlessArrayError, unknownOperator, windowUnsupported } from '../errors';
-import { ruleShape } from '../fieldMap/shape';
-import { fieldEntry } from '../fieldMap/walk';
 import { ArrayOperator } from '../operator';
 import type { ArrayRule } from '../types';
 import { hasWindow } from '../window';
-import { emptinessSql } from './field';
+import { emptinessSql } from './emptiness';
 import { resolveField, resolveFieldSql } from './join';
 import type { BuilderState } from './types';
+import { walkField } from './walk';
 
 export const buildArrayRule = (rule: ArrayRule, state: BuilderState): string => {
   if (hasWindow(rule)) throw windowUnsupported('toSql');
   if (!rule.field) {
     throw fieldlessArrayError('toSql');
   }
-  const shape = ruleShape({ field: rule.field }, state.map, state.currentModel);
-  if (
-    shape === 'relation' ||
-    fieldEntry(rule.field, state.map, state.currentModel)?.kind === 'object'
-  )
+  const walk = walkField(rule.field, state);
+  const entry = walk?.kind === 'direct' ? walk.entry : undefined;
+  if (entry?.kind === 'object')
     throw new Error(
       `Field '${rule.field}' is a relation — relation arrays are not supported in SQL; use toPrisma().`,
     );
@@ -29,7 +26,9 @@ export const buildArrayRule = (rule: ArrayRule, state: BuilderState): string => 
       // array reads as empty, as an aggregate reads it (check() refuses it as malformed data).
       const field = resolveField(rule.field, state);
       const empty = rule.arrayOperator === ArrayOperator.empty;
-      if (field.shape === 'list') return emptinessSql(rule.field, field, empty, state, false);
+      if (field.shape === 'list') {
+        return emptinessSql(rule.field, field, { empty, emptyString: false }, state);
+      }
       const j = resolveFieldSql(rule.field, state, { jsonb: true });
       return `(CASE WHEN jsonb_typeof(${j}) = 'array' THEN jsonb_array_length(${j}) ${empty ? '=' : '>'} 0 ELSE ${empty ? 'TRUE' : 'FALSE'} END)`;
     }

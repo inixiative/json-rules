@@ -1,7 +1,13 @@
 import { isDateExpr, rollingShift } from '../dateExpr';
 import { invalidValueExpression } from '../errors';
 import type { Lens, LensNarrowing } from '../lens/types';
-import { FieldKind, isCalendarUnit, NUMERIC_KINDS, ORDERED_VALUE_KINDS } from '../operatorCatalog';
+import {
+  FieldKind,
+  isCalendarUnit,
+  isNumericKind,
+  NUMERIC_KINDS,
+  ORDERED_VALUE_KINDS,
+} from '../operatorCatalog';
 import { isCoercedLiteral, listItems, valueExpressionShape } from '../traverse';
 import type {
   AggregateValue,
@@ -24,9 +30,6 @@ import { refuse } from './valueTypeIssue';
 type Lensish = Lens | LensNarrowing | undefined;
 
 const WHOLE_KINDS: readonly FieldKind[] = [FieldKind.Int, FieldKind.BigInt];
-
-const isNumericKind = (kind: FieldKind | null): boolean =>
-  kind !== null && NUMERIC_KINDS.includes(kind);
 
 const isDateOffsetBase = (kind: FieldKind | null): boolean =>
   kind === null || kind === FieldKind.Json || ORDERED_VALUE_KINDS.includes(kind);

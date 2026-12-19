@@ -49,7 +49,7 @@ describe('toSql bridge handling', () => {
     expect(result.sql).toContain('TRUE');
   });
 
-  test('AND with bridge: bridge slot is TRUE', () => {
+  test('AND with bridge: bridge TRUE folds away, keeping local predicate', () => {
     const result = toSql(
       {
         all: [
@@ -59,7 +59,7 @@ describe('toSql bridge handling', () => {
       },
       { map: stitched.maps.prisma, model: 'FanUser' },
     );
-    expect(result.sql).toContain('TRUE');
-    expect(result.sql.toLowerCase()).toContain('email');
+    expect(result.sql).toBe('"t0"."email" = $1');
+    expect(result.params).toEqual(['x']);
   });
 });

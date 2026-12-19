@@ -1,5 +1,5 @@
 import type { FieldRef } from './columnRef';
-import type { SentinelRef } from './sentinels';
+import { readRefAt, referencedStepIndices, type SentinelRef } from './sentinels';
 import type { GroupByStep, ToPrismaResult, WhereStep } from './types';
 
 /**
@@ -34,9 +34,22 @@ export const executePrismaPlan = async (
     throw new Error('executePrismaPlan: result has no where step');
   }
 
-  const stepResults: unknown[][] = [];
+  const stepResults = await runStepWaves(groupBySteps, prismaDelegate);
 
-  for (const step of groupBySteps) {
+  return resolveRefs(whereStep.where, whereStep.refs, stepResults, prismaDelegate) as Record<
+    string,
+    unknown
+  >;
+};
+
+const runStepWaves = async (
+  groupBySteps: readonly GroupByStep[],
+  prismaDelegate: Record<string, object>,
+): Promise<unknown[][]> => {
+  const stepResults: unknown[][] = [];
+  if (groupBySteps.length === 0) return stepResults;
+
+  const runStep = async (step: GroupByStep): Promise<unknown[]> => {
     const delegate = delegateOf(prismaDelegate, step.model) as Record<
       string,
       (...args: unknown[]) => unknown
@@ -48,17 +61,35 @@ export const executePrismaPlan = async (
     // null group, and Prisma rejects a mixed null+string array in `in`/`notIn`,
     // so drop nulls here at the gather point. An empty result stays a real `[]`:
     // `in: []` matches nothing and `notIn: []` matches everything, both correct.
-    stepResults.push(
-      (rows as Record<string, unknown>[])
-        .map((r) => r[step.extract])
-        .filter((v) => v !== null && v !== undefined),
-    );
-  }
+    return (rows as Record<string, unknown>[])
+      .map((r) => r[step.extract])
+      .filter((v) => v !== null && v !== undefined);
+  };
 
-  return resolveRefs(whereStep.where, whereStep.refs, stepResults, prismaDelegate) as Record<
-    string,
-    unknown
-  >;
+  // Run independent groupBy steps concurrently in dependency waves.
+  const dependencies: number[][] = groupBySteps.map((step) =>
+    referencedStepIndices(step.args, step.refs),
+  );
+  const done = new Array<boolean>(groupBySteps.length).fill(false);
+  stepResults.length = groupBySteps.length;
+  let remaining = groupBySteps.length;
+  while (remaining > 0) {
+    const wave: number[] = [];
+    for (let i = 0; i < groupBySteps.length; i++) {
+      if (done[i]) continue;
+      if (dependencies[i].every((dep) => dep >= groupBySteps.length || done[dep])) wave.push(i);
+    }
+    // Fallback to sequential order if a malformed plan carries an out-of-range or cyclic ref
+    // so resolveRefs surfaces the exact out-of-range error.
+    if (wave.length === 0) wave.push(done.indexOf(false));
+    const waveResults = await Promise.all(wave.map((i) => runStep(groupBySteps[i])));
+    for (let j = 0; j < wave.length; j++) {
+      stepResults[wave[j]] = waveResults[j];
+      done[wave[j]] = true;
+    }
+    remaining -= wave.length;
+  }
+  return stepResults;
 };
 
 const delegateOf = (prismaDelegate: Record<string, object>, model: string): object => {
@@ -84,15 +115,6 @@ const fieldRef = (prismaDelegate: Record<string, object>, ref: FieldRef['__field
     );
   return field;
 };
-
-const readAt = (root: unknown, path: readonly (string | number)[]): unknown =>
-  path.reduce<unknown>(
-    (at, key) =>
-      at !== null && typeof at === 'object' && Object.hasOwn(at, key)
-        ? (at as Record<string | number, unknown>)[key]
-        : undefined,
-    root,
-  );
 
 // A copy of `root` with `value` at `path`, copying each container on the way (the plan is not
 // mutated).
@@ -121,10 +143,10 @@ const resolveRefs = (
 ): unknown => {
   let out = root;
   for (const { path } of refs ?? []) {
-    const sentinel = readAt(root, path) as Record<string, unknown> | undefined;
+    const sentinel = readRefAt(root, path) as Record<string, unknown> | undefined;
     if (sentinel && typeof sentinel.__step === 'number') {
       const idx = sentinel.__step;
-      if (idx >= stepResults.length)
+      if (idx >= stepResults.length || stepResults[idx] === undefined)
         throw new Error(
           `Step ref __step: ${idx} out of range (${stepResults.length} steps executed)`,
         );

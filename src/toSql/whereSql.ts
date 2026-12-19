@@ -1,11 +1,12 @@
 import { modelOf } from '@inixiative/field-map';
+import { normalizeBooleanArms } from '../algebra';
 import { compileFieldLiteral } from '../compileLiteral';
 import { DEFAULT_ZONE } from '../dateExpr';
 import { engineGlobals, isSqlDialect, SqlDialect } from '../engineGlobals';
 import { relationNotValue, UsageError, unrecognizedCondition } from '../errors';
 import { hasNoOperand, isExistenceTest } from '../field';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
-import { entryKind, fieldShape } from '../fieldMap/shape';
+import { entryKind, fieldShape, isJsonShape, isRootRequiredColumn } from '../fieldMap/shape';
 import type { FieldMapSet, LensFieldMap } from '../fieldMap/types';
 import type { MapWalkResult } from '../fieldMap/walk';
 import { leafFitViolations } from '../lens/fieldFit';
@@ -15,9 +16,10 @@ import { type ArrayOperator, Operator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
 import { pathSegments } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
-import { conditionShape } from '../traverse';
+import { conditionShape, isPlainGroup } from '../traverse';
 import type { ArrayRule, Condition, Rule } from '../types';
-import { noOperandSql, orNull } from './compare';
+import { membershipSql, noOperandSql, orNull } from './compare';
+import { foldSqlArms } from './logical';
 import {
   buildAll,
   buildArray,
@@ -70,6 +72,7 @@ export type RelationReads = {
 
 export type WhereSqlContext = {
   build: (condition: Condition, ctx: WhereSqlContext) => string;
+  dialect: SqlDialect;
   column: (path: string, hint?: string) => string;
   tables: Record<string, RelationTable>;
   /** Key prefix in `tables` (e.g. `''`, `'FanUsersGroup.'`, `'fanUser.'`). */
@@ -119,7 +122,7 @@ export const whereSql = (
   prefix: string,
   reads: RelationReads = BARE_READS,
 ): string => {
-  sqlDialect();
+  const dialect = sqlDialect();
   const { columns, tables = {}, map: schema, mapName, model } = options ?? ({} as WhereSqlOptions);
   if (typeof columns !== 'object' || columns === null)
     throw new UsageError('toWhereSql: `columns` maps each field path to its SQL');
@@ -135,6 +138,7 @@ export const whereSql = (
   if (!modelOf(map, model)) throw new UsageError(`toWhereSql: the map has no model '${model}'`);
   return buildWhere(condition, {
     build: buildWhere,
+    dialect,
     map,
     model,
     column: (field, hint) => readColumn(columns, 'columns', `${prefix}${field}`, hint),
@@ -156,8 +160,13 @@ const buildWhere = (condition: Condition, ctx: WhereSqlContext): string => {
       return buildAll(condition, ctx);
     case 'any': {
       if (!Array.isArray(node.any)) throw unrecognizedCondition(condition);
-      const arms = node.any as Condition[];
-      return arms.length ? `(${arms.map((c) => buildWhere(c, ctx)).join(' OR ')})` : 'FALSE';
+      const { arms } = normalizeBooleanArms(node.any as Condition[], {
+        sameKindChildren: (arm) => (isPlainGroup(arm, 'any') ? arm.any : null),
+      });
+      return foldSqlArms(
+        arms.map((c) => buildWhere(c, ctx)),
+        'OR',
+      );
     }
     case 'field':
       return buildField(condition as Rule, ctx);
@@ -194,28 +203,36 @@ const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
   // No operand at all is an authoring error on every rail, never a NULL test.
   if (rule.value === undefined) throw new Error('No value, path or bind specified');
   const value = compileFieldLiteral(rule, rule.value, walk, 'toWhereSql', () => DEFAULT_ZONE);
+  const nullable = ctx.joinedRelation !== null || !isRootRequiredColumn(walk);
   if (hasNoOperand(rule, value))
-    return noOperandSql(field, NEGATED_OPERATORS.includes(rule.operator));
-  const lit = (v: unknown): string => literal(v, rule.field);
+    return noOperandSql(field, { negated: NEGATED_OPERATORS.includes(rule.operator), nullable });
+  const lit = (v: unknown): string => literal(v, rule.field, ctx.dialect);
 
   switch (rule.operator) {
     case Operator.equals:
       return value === null ? `${field} IS NULL` : `${field} = ${lit(value)}`;
-    case Operator.notEquals:
-      return value === null ? `${field} IS NOT NULL` : orNull(field, `${field} <> ${lit(value)}`);
-    case Operator.in: {
-      const { values, hasNull } = splitNull(value);
-      if (!values.length) return hasNull ? `${field} IS NULL` : 'FALSE';
-      const anyOf = `${field} IN (${values.map(lit).join(', ')})`;
-      return hasNull ? orNull(field, anyOf) : anyOf;
+    case Operator.notEquals: {
+      if (value === null) return `${field} IS NOT NULL`;
+      const neq = `${field} <> ${lit(value)}`;
+      return nullable ? orNull(field, neq) : neq;
     }
-    default: {
+    case Operator.in:
+      return membershipSql(
+        field,
+        'in',
+        splitNull(value),
+        (values) => `${field} IN (${values.map(lit).join(', ')})`,
+        nullable,
+      );
+    default:
       // notIn
-      const { values, hasNull } = splitNull(value);
-      if (!values.length) return hasNull ? `${field} IS NOT NULL` : 'TRUE';
-      const noneOf = `${field} NOT IN (${values.map(lit).join(', ')})`;
-      return hasNull ? `(${noneOf} AND ${field} IS NOT NULL)` : orNull(field, noneOf);
-    }
+      return membershipSql(
+        field,
+        'notIn',
+        splitNull(value),
+        (values) => `${field} NOT IN (${values.map(lit).join(', ')})`,
+        nullable,
+      );
   }
 };
 
@@ -238,7 +255,7 @@ const columnOf = (rule: Rule, walk: MapWalkResult, ctx: WhereSqlContext): string
     );
   // A Json column's existence is not `IS NULL` either: a stored JSON null is a value to SQL and
   // null to check() (toSql writes NULLIF(col, 'null'::jsonb); toPrisma, AnyNull).
-  if (shape === 'json' || shape === 'json-path') throw refuse(`the Json value '${rule.field}'`);
+  if (isJsonShape(shape)) throw refuse(`the Json value '${rule.field}'`);
   if (existence) return ctx.column(rule.field);
   if (shape === 'instant') throw refuse(`the date '${rule.field}'`);
   if (shape === 'list') throw refuse(`the list '${rule.field}'`);
@@ -247,10 +264,10 @@ const columnOf = (rule: Rule, walk: MapWalkResult, ctx: WhereSqlContext): string
 
 /** A value as a SQL literal in the engine's `sql.dialect`. A string doubles `'` everywhere;
  *  MySQL's default mode also reads a backslash as an escape, so it is doubled there. */
-const literal = (value: unknown, field: string): string => {
+const literal = (value: unknown, field: string, dialect: SqlDialect): string => {
   if (typeof value === 'string') {
     const quoted = value.replace(/'/g, "''");
-    return `'${sqlDialect() === SqlDialect.mysql ? quoted.replace(/\\/g, '\\\\') : quoted}'`;
+    return `'${dialect === SqlDialect.mysql ? quoted.replace(/\\/g, '\\\\') : quoted}'`;
   }
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value === 'bigint') return String(value);

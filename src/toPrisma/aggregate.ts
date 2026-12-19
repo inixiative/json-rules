@@ -25,9 +25,10 @@ import type { AggregateRule, Condition, Rule } from '../types';
 import { hasPath } from '../valueSource';
 import { hasWindow, isNullOverNoValues, windowRewrite } from '../window';
 import { nestedScope } from './columnRef';
-import { comparisonFilter, hopArms } from './field';
+import { comparisonFilter } from './comparisonFilter';
 import { groupMembership, groupPath } from './groupStep';
 import { andWhere, matchAll, matchNothing, notLeaf, orWhere, overFetch } from './logical';
+import { buildMapAwareFilter, hopArms } from './mapFilter';
 import { buildCondition } from './recurse';
 import type { PrismaBuildState, PrismaWhere, ToPrismaOptions } from './types';
 import { settleLeaf } from './valueSource';
@@ -108,7 +109,9 @@ const buildAggregateStep = (
 
   // The comparison as check() makes it, with its operand read; nothing to compare against
   // matches nothing.
-  // Built only where a group step reads it: a step the condition pushes runs whether read or not.
+  // Built lazily so callers that resolve presence directly do not run an unused condition build.
+  // Aggregate inner conditions stay step-scoped uniformly so validateRule and toPrisma agree
+  // regardless of whether a runtime binding resolves to null or a number.
   const where = () =>
     rule.condition === undefined
       ? matchAll()
@@ -117,8 +120,9 @@ const buildAggregateStep = (
           nestedScope({ ...options, model: path.target }, options, true),
           state,
         );
-  if (NO_VALUE_OPERATORS.includes(rule.operator))
-    return presence(rule, rule.operator === Operator.exists, where, path, options, state);
+  if (NO_VALUE_OPERATORS.includes(rule.operator)) {
+    return presence(rule, rule.operator === Operator.exists, where, options);
+  }
 
   // The Prisma rail reads every operand at compile time: nothing is left UNREAD. The items are a
   // numeric column, so a coerceType parses nothing; the number compares as is.
@@ -129,14 +133,17 @@ const buildAggregateStep = (
   > | null;
   // Against null, equals / notEquals ask whether the aggregate has a number, as on a field: a sum
   // always has one, though Prisma's _sum over only NULL items is NULL.
-  if (leaf !== null && leaf.value === null && EQUALITY_OPERATORS.includes(rule.operator))
-    return presence(rule, rule.operator === Operator.notEquals, where, path, options, state);
+  if (leaf !== null && leaf.value === null && EQUALITY_OPERATORS.includes(rule.operator)) {
+    return presence(rule, rule.operator === Operator.notEquals, where, options);
+  }
   // Nothing to compare against: a negation holds where the aggregate has no number, as it does on
   // a NULL field; a positive comparison holds nowhere.
-  if (leaf === null || hasNoOperand(leaf as unknown as Rule, leaf.value))
-    return NEGATED_OPERATORS.includes(rule.operator)
-      ? presence(rule, false, where, path, options, state)
-      : matchNothing();
+  if (leaf === null || hasNoOperand(leaf as unknown as Rule, leaf.value)) {
+    if (NEGATED_OPERATORS.includes(rule.operator)) {
+      return presence(rule, false, where, options);
+    }
+    return matchNothing();
+  }
   const empty = isNullOverNoValues(rule) ? null : 0;
   const holdsEmpty =
     checkField(leaf as unknown as Rule, [{}], undefined, {}, { value: empty }) === true;
@@ -152,17 +159,19 @@ const buildAggregateStep = (
 };
 
 /** Whether the aggregate has a number: a sum always does (0 over nothing); an average where at
- *  least one item it reads has a value. */
+ *  least one item it reads has a value — compiled directly as `some` / `none` with no groupBy. */
 const presence = (
   rule: AggregateRule,
   exists: boolean,
   where: () => PrismaWhere,
-  path: ReturnType<typeof groupPath>,
   options: ToPrismaOptions & { map: LensFieldMap; model: string },
-  state: PrismaBuildState,
 ): PrismaWhere => {
   if (rule.aggregate.mode === 'sum') return exists ? matchAll() : matchNothing();
   const valued = andWhere([where(), { [rule.aggregate.field as string]: { not: null } }]);
-  const membership = groupMembership(state, path, valued, undefined, !exists);
+  const membership = buildMapAwareFilter(
+    rule.field,
+    { [exists ? 'some' : 'none']: valued },
+    options,
+  );
   return exists ? membership : orWhere([membership, ...hopArms(rule.field, options)]);
 };

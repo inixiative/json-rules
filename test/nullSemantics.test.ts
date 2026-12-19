@@ -200,7 +200,7 @@ describe('NULL semantics — toPrisma adds a null arm on nullable columns', () =
     expect(
       getWhere(toPrisma({ field: 'profile.bio', operator: Operator.notEquals, value: 'x' }, opts)),
     ).toEqual({
-      OR: [{ profile: { bio: { not: 'x' } } }, { profile: { bio: { equals: null } } }],
+      profile: { OR: [{ bio: { not: 'x' } }, { bio: { equals: null } }] },
     });
   });
 });

@@ -1,8 +1,7 @@
 import { resolveDateConfig } from '../date';
 import type { ResolvedDateConfig } from '../dateExpr';
 import { noCompiledForm } from '../errors';
-import { ruleShape } from '../fieldMap/shape';
-import type { LensFieldMap } from '../fieldMap/types';
+import { fieldShape, isJsonShape } from '../fieldMap/shape';
 import { type Settle, settleWith } from '../negate';
 import { ORDERED_OPERATORS } from '../operatorCatalog';
 import { checkOnlyScopeRef, parseScopeRef } from '../scope';
@@ -10,6 +9,7 @@ import type { ValueSourceFields } from '../types';
 import { compileBinding, hasPath, matchSource, type ReadSource } from '../valueSource';
 import { holdsReservedKey } from './sentinels';
 import type { ToPrismaOptions } from './types';
+import { walkField } from './walk';
 
 /** A path reads a column, bare (the root row) or `$.`: Prisma WHERE has no general
  *  column-to-column comparison or arithmetic, so it has no form here. */
@@ -49,7 +49,10 @@ export const settleLeaf = (options?: ToPrismaOptions): Settle => {
   const settle = settleWith((source) => readSource(source));
   return (leaf, depth) => {
     // A column compared with a column stays one: its complement compiles to a field reference.
-    if (typeof leaf.operator === 'string' && hasPath(leaf as ValueSourceFields<unknown>))
+    if (
+      (typeof leaf.operator === 'string' || typeof leaf.dateOperator === 'string') &&
+      hasPath(leaf as ValueSourceFields<unknown>)
+    )
       return leaf;
     // The complement of an ordered comparison keeps the values of other types, which Prisma's
     // Json filters can't test for.
@@ -60,12 +63,8 @@ export const settleLeaf = (options?: ToPrismaOptions): Settle => {
       typeof leaf.operator === 'string' &&
       ORDERED_OPERATORS.includes(leaf.operator)
     ) {
-      const shape = ruleShape(
-        { field: String(leaf.field) },
-        options?.map as LensFieldMap | undefined,
-        options?.model,
-      );
-      if (shape === 'json' || shape === 'json-path')
+      const shape = fieldShape(walkField(String(leaf.field), options));
+      if (isJsonShape(shape))
         throw noCompiledForm(
           'toPrisma',
           `The complement of '${leaf.operator}' on the Json value '${leaf.field}'`,

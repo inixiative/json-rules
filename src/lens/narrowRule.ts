@@ -13,7 +13,7 @@ import {
 } from '../traverse';
 import type { Condition, WindowFields } from '../types.ts';
 import { hasPath } from '../valueSource';
-import { hasWindow } from '../window.ts';
+import { hasWindow } from '../window';
 import type { Policy } from './policy.ts';
 import {
   clampRefs,
@@ -119,11 +119,12 @@ export const prefixConditionFields = (
                 `'${clampRefs(inner).escaping}' inside it reads the row being re-rooted. Anchor such clamps at the relation's own model.`,
               'unsupported_clamp',
             );
-      const moved = paths
-        ? mapLeafSources(node, (source) =>
-            hasPath(source) ? { ...source, path: `${prefix}.${source.path}` } : source,
-          )
-        : node;
+      let moved = node;
+      if (paths) {
+        moved = mapLeafSources(node, (source) =>
+          hasPath(source) ? { ...source, path: `${prefix}.${source.path}` } : source,
+        );
+      }
       return { ...moved, field: `${prefix}.${node.field}` };
     },
     // A relation node's `filter` is relative to its elements, not to the anchor.
@@ -258,10 +259,8 @@ export const narrowAt = (rule: Condition, policy: Policy, root: Visit): Conditio
     [root],
   );
 
-/** A rule with the lens's clamps (`where`s) injected at their anchors: the root's around it, each
- *  relation's where the rule descends into it — under an `all`, into its window `filter`. */
-export const narrowRule = (rule: Condition, lensOrNarrowing: Lens | LensNarrowing): Condition => {
-  const policy = resolvePolicy(lensOrNarrowing);
+/** Narrow a rule under an already-resolved policy (shared by validateRuleInLens / compileUnderLens). */
+export const narrowRuleWithPolicy = (rule: Condition, policy: Policy): Condition => {
   const rootEffect = resolveVisit(policy, policy.lens.mapName, policy.lens.model, []);
 
   // First rewrite the rule, injecting where clauses at their anchors.
@@ -275,3 +274,8 @@ export const narrowRule = (rule: Condition, lensOrNarrowing: Lens | LensNarrowin
   // mapDefaults[lens.mapName].models[lens.model].where).
   return wrapWithWheres(rewritten, rootEffect.whereClauses);
 };
+
+/** A rule with the lens's clamps (`where`s) injected at their anchors: the root's around it, each
+ *  relation's where the rule descends into it — under an `all`, into its window `filter`. */
+export const narrowRule = (rule: Condition, lensOrNarrowing: Lens | LensNarrowing): Condition =>
+  narrowRuleWithPolicy(rule, resolvePolicy(lensOrNarrowing));

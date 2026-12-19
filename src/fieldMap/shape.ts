@@ -2,8 +2,8 @@ import { relationsNotValue } from '../errors';
 import { FieldKind, isFieldKind } from '../operatorCatalog';
 import type { Rule } from '../types';
 import { isJsonEntry } from './entry';
-import type { FieldMapEntry, LensFieldMap } from './types';
-import { fieldEntry, type MapWalkResult, walkWith } from './walk';
+import type { FieldMapEntry } from './types';
+import type { MapWalkResult } from './walk';
 
 /**
  * What a field reads, for the operators whose form depends on it: `text` (a String column),
@@ -47,24 +47,23 @@ const kindShape = (kind: string): FieldShape => {
  * the fallback; with neither, an untyped field keeps its `''` branch.
  */
 export const acceptsEmptyString = (
-  rule: Pick<Rule, 'field' | 'coerceType'>,
-  map: LensFieldMap | undefined,
-  model: string | undefined,
+  coerceType: Rule['coerceType'],
+  entry: FieldMapEntry | undefined,
 ): boolean => {
-  const entry = fieldEntry(rule.field, map, model);
   if (entry) return entry.kind === 'scalar' && (entry.type === 'String' || entry.type === 'Json');
-  return (
-    rule.coerceType === undefined || rule.coerceType === 'String' || rule.coerceType === 'Json'
-  );
+  return coerceType === undefined || coerceType === 'String' || coerceType === 'Json';
 };
 
+export const isJsonShape = (shape: FieldShape | undefined): boolean =>
+  shape === 'json' || shape === 'json-path';
+
+/** Whether a walk lands directly on a NOT NULL column of the root model (zero relation hops). */
+export const isRootRequiredColumn = (walk: MapWalkResult | undefined): boolean =>
+  walk?.kind === 'direct' && walk.hops.length === 0 && walk.entry.isRequired === true;
+
 /** A field or date rule on a to-many relation: rows, which an array operator reads. */
-export const refuseRelationsValue = (
-  field: string,
-  map: LensFieldMap | undefined,
-  model: string | undefined,
-): void => {
-  if (fieldShape(walkWith(field, map, model)) === 'relations') throw relationsNotValue(field);
+export const refuseRelationsValue = (field: string, walk: MapWalkResult | undefined): void => {
+  if (fieldShape(walk) === 'relations') throw relationsNotValue(field);
 };
 
 /** A shape whose values read as text (an undeclared field may). */
@@ -85,14 +84,13 @@ export const comparesText = (shape: FieldShape | undefined, operand: unknown): b
 const holdsString = (v: unknown): boolean =>
   typeof v === 'string' || (Array.isArray(v) && v.some(holdsString));
 
-/** A rule's field shape: the map's authority, a stamped `coerceType` the fallback. */
-export const ruleShape = (
-  rule: Pick<Rule, 'field' | 'coerceType'>,
-  map: LensFieldMap | undefined,
-  model: string | undefined,
+/** A rule's field shape from an already-computed walk. */
+export const ruleShapeOfWalk = (
+  walk: MapWalkResult | undefined,
+  coerceType: Rule['coerceType'],
 ): FieldShape => {
-  const shape = fieldShape(walkWith(rule.field, map, model));
-  return shape === 'unknown' && rule.coerceType !== undefined ? kindShape(rule.coerceType) : shape;
+  const shape = fieldShape(walk);
+  return shape === 'unknown' && coerceType !== undefined ? kindShape(coerceType) : shape;
 };
 
 /** The kind of a column's values (or of each item of a scalar list), preserving `Json`;

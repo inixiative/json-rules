@@ -33,25 +33,20 @@ const opts = { map, model: 'User', now: NOW };
 const ABSENT_PROFILE = { profile: { is: null } };
 
 describe('toPrisma — negations through an optional to-one carry an `is: null` arm per hop', () => {
-  it('notEquals: nullable leaf arm AND the hop arm', () => {
+  it('notEquals: nullable leaf arm folded into one profile filter AND the hop arm', () => {
     expect(
       getWhere(toPrisma({ field: 'profile.bio', operator: Operator.notEquals, value: 'x' }, opts)),
     ).toEqual({
-      OR: [
-        { profile: { bio: { not: 'x' } } },
-        { profile: { bio: { equals: null } } },
-        ABSENT_PROFILE,
-      ],
+      OR: [{ profile: { OR: [{ bio: { not: 'x' } }, { bio: { equals: null } }] } }, ABSENT_PROFILE],
     });
   });
 
-  it('notIn: same arms', () => {
+  it('notIn: same folded arms', () => {
     expect(
       getWhere(toPrisma({ field: 'profile.bio', operator: Operator.notIn, value: ['x'] }, opts)),
     ).toEqual({
       OR: [
-        { profile: { bio: { notIn: ['x'] } } },
-        { profile: { bio: { equals: null } } },
+        { profile: { OR: [{ bio: { notIn: ['x'] } }, { bio: { equals: null } }] } },
         ABSENT_PROFILE,
       ],
     });
@@ -115,25 +110,30 @@ describe('toPrisma — negations through an optional to-one carry an `is: null` 
     });
   });
 
-  it('a required to-one hop licenses no hop arm', () => {
+  it('a required to-one hop licenses no hop arm and folds into one relation filter', () => {
     expect(
       getWhere(toPrisma({ field: 'account.plan', operator: Operator.notEquals, value: 'x' }, opts)),
     ).toEqual({
-      OR: [{ account: { plan: { not: 'x' } } }, { account: { plan: { equals: null } } }],
+      account: { OR: [{ plan: { not: 'x' } }, { plan: { equals: null } }] },
     });
   });
 
-  it('two optional hops → one arm per hop, outermost first', () => {
+  it('two optional hops → folded per hop with one absent arm each', () => {
     expect(
       getWhere(
         toPrisma({ field: 'profile.org.name', operator: Operator.notEquals, value: 'x' }, opts),
       ),
     ).toEqual({
       OR: [
-        { profile: { org: { name: { not: 'x' } } } },
-        { profile: { org: { name: { equals: null } } } },
+        {
+          profile: {
+            OR: [
+              { org: { OR: [{ name: { not: 'x' } }, { name: { equals: null } }] } },
+              { org: { is: null } },
+            ],
+          },
+        },
         ABSENT_PROFILE,
-        { profile: { org: { is: null } } },
       ],
     });
   });

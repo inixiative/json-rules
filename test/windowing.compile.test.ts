@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { ArrayOperator, DateOperator, Operator, toPrisma, toSql, validateRule } from '../index';
+import {
+  ArrayOperator,
+  DateOperator,
+  type LensFieldMap,
+  Operator,
+  toPrisma,
+  toSql,
+  validateRule,
+} from '../index';
 
 const windowedArray = {
   field: 'fanMissions',
@@ -31,8 +39,8 @@ describe('Windowing — compilers reject windowed rules (no silent miscompile)',
   });
 });
 
-describe('Windowing — pre-window filter is check-only', () => {
-  const filtered = {
+describe('Windowing — pre-window filter with ordering', () => {
+  const filteredExtremal = {
     field: 'fanMissions',
     filter: { field: 'status', operator: Operator.equals, value: 'completed' },
     orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
@@ -44,22 +52,29 @@ describe('Windowing — pre-window filter is check-only', () => {
       value: { ago: { days: 30 } },
     },
   };
+  const filteredNonExtremal = { ...filteredExtremal, take: 2 };
 
-  test('toPrisma throws for a filtered window (extremal rewrite bails on filter)', () => {
-    expect(() => toPrisma(filtered, { now: new Date('2026-06-11T00:00:00Z') })).toThrow(
+  test('toPrisma compiles an aligned filtered extremal window (take:1)', () => {
+    const plan = toPrisma(filteredExtremal, { now: new Date('2026-06-11T00:00:00Z') });
+    expect(plan.steps).toHaveLength(1);
+    expect(validateRule(filteredExtremal, { target: 'toPrisma' }).ok).toBe(true);
+  });
+
+  test('toPrisma throws for a non-extremal filtered window (take:2)', () => {
+    expect(() => toPrisma(filteredNonExtremal, { now: new Date('2026-06-11T00:00:00Z') })).toThrow(
       /window|filter|check/i,
     );
   });
 
   test('toSql throws for a filtered window', () => {
-    expect(() => toSql(filtered, { now: new Date('2026-06-11T00:00:00Z') })).toThrow(
+    expect(() => toSql(filteredExtremal, { now: new Date('2026-06-11T00:00:00Z') })).toThrow(
       /window|filter|check/i,
     );
   });
 
-  test('validateRule flags a filtered window for toPrisma but allows it for check', () => {
-    expect(validateRule(filtered, { target: 'toPrisma' }).ok).toBe(false);
-    expect(validateRule(filtered, { target: 'check' }).ok).toBe(true);
+  test('validateRule flags a non-extremal filtered window for toPrisma but allows it for check', () => {
+    expect(validateRule(filteredNonExtremal, { target: 'toPrisma' }).ok).toBe(false);
+    expect(validateRule(filteredNonExtremal, { target: 'check' }).ok).toBe(true);
   });
 });
 
@@ -198,5 +213,71 @@ describe('Windowing — extremal rewrite to Prisma (take:1, aligned)', () => {
       },
     };
     expect(() => toSql(rule, { now })).toThrow(/window|check/i);
+  });
+
+  test('filter-only array rules preserve missing-condition errors and validateRule/toPrisma parity', () => {
+    const map: LensFieldMap = {
+      models: {
+        User: {
+          fields: {
+            id: { kind: 'scalar', type: 'String', isRequired: true },
+            amount: { kind: 'scalar', type: 'Int', isRequired: true },
+            tags: { kind: 'scalar', type: 'String', isList: true, isRequired: true },
+            posts: {
+              kind: 'object',
+              type: 'Post',
+              isList: true,
+              relationName: 'PostToUser',
+            },
+          },
+        },
+        Post: {
+          fields: {
+            id: { kind: 'scalar', type: 'String', isRequired: true },
+            authorId: { kind: 'scalar', type: 'String', isRequired: true },
+            published: { kind: 'scalar', type: 'Boolean', isRequired: true },
+            views: { kind: 'scalar', type: 'Int', isRequired: true },
+            amount: { kind: 'scalar', type: 'Int', isRequired: true },
+            author: {
+              kind: 'object',
+              type: 'User',
+              relationName: 'PostToUser',
+              fromFields: ['authorId'],
+              toFields: ['id'],
+            },
+          },
+        },
+      },
+    };
+
+    // Omitting `condition` on a predicate/count array operator still throws even when `filter` is set.
+    const missingCond = {
+      field: 'posts',
+      filter: { field: 'published', operator: Operator.equals, value: true },
+      arrayOperator: ArrayOperator.any,
+    };
+    expect(() => toPrisma(missingCond, { map, model: 'User' })).toThrow(/condition/i);
+
+    // Filtered `empty` over a scalar list fails validation just as toPrisma rejects it.
+    const filteredList = {
+      field: 'tags',
+      filter: { field: 'value', operator: Operator.equals, value: 'a' },
+      arrayOperator: ArrayOperator.empty,
+    };
+    expect(validateRule(filteredList, { target: 'toPrisma', map, model: 'User' }).ok).toBe(false);
+    expect(() => toPrisma(filteredList, { map, model: 'User' })).toThrow();
+
+    // `atLeast: 1` with `filter` + boolean `condition: true` compiles as presence (`some`), not a groupBy step.
+    const presenceFiltered = {
+      field: 'posts',
+      filter: { field: 'views', operator: Operator.greaterThan, path: '$.amount' },
+      arrayOperator: ArrayOperator.atLeast,
+      count: 1,
+      condition: true,
+    };
+    expect(validateRule(presenceFiltered, { target: 'toPrisma', map, model: 'User' }).ok).toBe(
+      true,
+    );
+    expect(toPrisma(presenceFiltered, { map, model: 'User' }).steps).toHaveLength(1);
   });
 });

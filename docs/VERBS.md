@@ -17,8 +17,9 @@ modules allowed to implement it, and every exported function must appear in this
 | compile | `toWhereSql`, `toLensWhereSql` | Compile a condition, or a lens's `where`s where the lens wrote them (`root`, `relations` by path, `mapDefaults` by map and model), to a predicate in the engine's `sql.dialect`: values inline, no correlated `EXISTS`. Equality, membership and existence inside `all` / `any`, and `any` / `all` / `none` / `empty` / `notEmpty` over to-many relations. Every relation follows one rule: absent from `tables` reads the caller's join (`columns`); named in `tables` (`RelationTable = { from, columns }`) compiles to an uncorrelated `<key> IN (SELECT …)` / `IS NOT TRUE` subquery carrying its lens clamps (so hidden hops are allowed when subqueried, and one call can mix joined and subqueried relations); anything else throws. |
 | compile | `toSourceQueries` | Compile a lens's sources to option queries (Prisma and SQL). |
 | execute | `executePrismaPlan` | Run a Prisma query plan's steps and return its final WHERE. |
-| compose | `andWhere`, `orWhere`, `matchAll`, `matchNothing` | AND / OR compiled WHEREs with a consumer's own filters, folding the boolean constants the way the compiler does — Prisma drops `{ OR: [] }` as an AND arm, so a hand-written `AND: [x, { OR: [] }]` is just `x`, not match-nothing. |
+| compose | `andWhere`, `orWhere`, `matchAll`, `matchNothing` | AND / OR compiled WHEREs with a consumer's own filters, flattening plain nested groups and folding the boolean constants the way the compiler does — Prisma drops `{ OR: [] }` as an AND arm, so a hand-written `AND: [x, { OR: [] }]` is just `x`, not match-nothing. |
 | compose | `andCondition`, `orCondition` | AND / OR conditions, folding `true` / `false` (and plain empty `all` / `any`), flattening plain nested groups of the same kind, and dropping structurally duplicate arms in first-seen order. |
+| simplify | `simplifyCondition` | Algebraically simplify a condition for evaluation or compilation (`check`, `toSql`, `toPrisma`): folds constants and `if`/`then`/`else`, flattens and deduplicates groups, absorbs redundant clauses, prunes dead null / negated-date / `exists` checks, merges/intersects same-field `equals` / `in` literals, tightens ordered numeric/Date/`sum`/`avg` intervals, merges plain same-field `arrayOperator` arms, and factors common conjuncts out of `any`. Not for authoring UIs. |
 | classify | `isMatchAll`, `isMatchNothing` | Whether a compiled WHERE is the constant that holds on every row, or on none — the same test `andWhere` / `orWhere` fold by, so a consumer asks the library instead of comparing shapes (a lens source a `false` turned off compiles to match-nothing). |
 | classify | `hasNoOperand` | Whether a field or date rule's operand or offset reads nothing (null/undefined on a date rule, an ordered, string, pattern, set, or range operator, or a null offset), so no row matches on any rail. |
 | classify | `conditionShape` | Which condition node shape a value is (`all`, `any`, `if`, `field`, `date`, `array`, `aggregate`), or null when it is not a plain object or names more than one. |
@@ -97,11 +98,11 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 
 | Verb | Owner | Rule (`test/verbs.test.ts`) |
 | --- | --- | --- |
-| traverse a condition tree | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
+| traverse a condition tree / structural key | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`, `canonicalKey`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
 | read a path, a row by key | `src/scope.ts` (`readOwnPath`, `readPath`) | No lodash `get` / `has` / `keyBy` / `groupBy` / `property` anywhere: they read `Object.prototype`. |
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |
-| walk a field path | `src/fieldMap/walk.ts` (`walkMaps`, under `walkFieldPath`, the lens's `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |
+| walk a field path | `src/fieldMap/walk.ts` (`walkMaps`, under `walkFieldPath`, `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |
 | cross a relation under a lens | `src/lens/policy.ts` (`resolveVisit`: the first narrowing turns relations on, every layer's `omits` hides, a model-default relation crosses each edge once per path; read by `resolvePolicyPath`, `hiddenHop` and `shownVisits`) | — (convention; not checked) The exposure is computed in one place; a `clamp` policy (the first narrowing's `where`) is the only reader that crosses a relation that is off. |
 | compare a column with a column on Prisma | `src/toPrisma/columnRef.ts` (`columnCompare`, `{ __field }` resolved by `executePrismaPlan`), `src/columnCompare.ts` (`columnCompareProblem`) | — (convention; not checked) `toPrisma` and `validateRule` judge Prisma support through it. |
 | classify a field-map entry | `src/fieldMap/entry.ts` (`isJsonEntry`, `isRelationEntry`, `declaredEnumValues`) | No `kind === 'object' \|\| … 'bridge'` (or its negation) elsewhere. |
@@ -116,5 +117,13 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | re-export a module | — | No `export * from`: every public name is listed. |
 | compare (SQL) | `src/toSql/compare.ts` | — |
 | offset | `src/offset.ts`, one module per rail | — |
+| normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`) | Shared by `src/traverse.ts`, `src/simplify/`, `src/toPrisma/logical.ts`, `src/toPrisma/foldRelations/`, and `src/toSql/logical.ts`. |
+| prune absent arms in a conjunction | `src/algebra.ts` (`pruneAbsentArms`) | Shared by `src/simplify/presence.ts` and `src/toPrisma/foldRelations/index.ts`. |
+| tighten ordered intervals | `src/simplify/intervals.ts` (`simplifyAllIntervals`) | Tightens ordered numeric, Date, and `sum`/`avg` aggregate intervals under `all`. |
+| fold Prisma relation filters | `src/toPrisma/foldRelations/` | Post-compile Prisma to-one/to-many and absent-hop folding. |
+| prune Prisma plan steps | `src/toPrisma/pruneSteps.ts` (`pruneUnreachableSteps`) | Drops unreachable `groupBy` steps and compacts `{ __step }` refs. |
+| scope Prisma groupBy steps | `src/toPrisma/scopeSteps.ts` (`scopeGroupBySteps`) | Pushes sibling parent-key filters into unshared `groupBy` steps to narrow scans by FK. |
+| short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkWalk`, `walkFieldUnwrappingForwardFk`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
+| memoize field-map walks per compile | `src/fieldMap/walk.ts` (`walkFieldCached`), `src/toPrisma/walk.ts`, `src/toSql/walk.ts` | Call-scoped memo over `walkFieldPath`, keeping `walk` out of compiler leaf signatures. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

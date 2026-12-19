@@ -4,7 +4,6 @@ import type {
   Bridge,
   FieldMapEntry,
   FieldMapSet,
-  LensFieldMap,
   LensModelEntry,
   SourceOption,
 } from '../fieldMap/types';

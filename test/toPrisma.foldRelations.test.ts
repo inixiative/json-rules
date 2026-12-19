@@ -1,14 +1,25 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
-import { type Condition, createLens, type LensNarrowing, Operator, toPrisma } from '../index';
+import {
+  ArrayOperator,
+  type Condition,
+  check,
+  createLens,
+  DateOperator,
+  executePrismaPlan,
+  type LensNarrowing,
+  Operator,
+  simplifyCondition,
+  toPrisma,
+} from '../index';
 import { foldRelationFilters } from '../src/toPrisma/foldRelations';
 import { getWhere } from './fixtures/helpers';
 import { agree, openRails, map as railsMap } from './rails/harness';
 
 // Prisma emits one LEFT JOIN per relation-filter object. Sibling filters on the same to-one
-// relation under one AND read the same (at most one) related row, so they fold into one object:
-// `{ AND: [{ rel: A }, { rel: B }] }` → `{ rel: { AND: [A, B] } }`. A to-many filter, an OR and a
-// NOT are never folded across. An OR arm asking for the relation to be absent, beside a sibling
-// that requires it present, can never hold and drops out.
+// relation under one AND or OR read the same (at most one) related row, so they fold into one
+// object. Sibling to-many `some` under OR and `none` under AND fold into one subquery, while
+// `every`, `isNot`, and `NOT` boundaries stay intact. An OR arm asking for a relation to be
+// absent, beside a sibling that requires it present, can never hold and drops out.
 
 const map = {
   models: {
@@ -111,16 +122,37 @@ describe('foldRelationFilters — siblings on one to-one relation share one filt
     expect(fold(where)).toBe(where);
   });
 
-  it('never folds across OR', () => {
+  it('folds to-one siblings under OR into one filter', () => {
     const where = { OR: [{ integrationMap: BRAND }, { integrationMap: LIVE }] };
-    expect(fold(where)).toBe(where);
+    expect(fold(where)).toEqual({ integrationMap: { OR: [BRAND, LIVE] } });
   });
 
-  it('leaves `isNot`, a bare `{}` and an `is: null` sibling alone', () => {
-    for (const other of [{ isNot: LIVE }, {}, { is: null }]) {
+  it('folds to-many `some` siblings under OR and `none` siblings under AND', () => {
+    expect(
+      fold({
+        OR: [
+          { tags: { some: { name: { equals: 'a' } } } },
+          { tags: { some: { name: { equals: 'b' } } } },
+        ],
+      }),
+    ).toEqual({ tags: { some: { OR: [{ name: { equals: 'a' } }, { name: { equals: 'b' } }] } } });
+    expect(
+      fold({
+        AND: [
+          { tags: { none: { name: { equals: 'a' } } } },
+          { tags: { none: { name: { equals: 'b' } } } },
+        ],
+      }),
+    ).toEqual({ tags: { none: { OR: [{ name: { equals: 'a' } }, { name: { equals: 'b' } }] } } });
+  });
+
+  it('leaves `isNot` and a bare `{}` sibling alone, and collapses an `is: null` contradiction to match-nothing', () => {
+    for (const other of [{ isNot: LIVE }, {}]) {
       const where = { AND: [{ integrationMap: BRAND }, { integrationMap: other }] };
       expect(fold(where)).toBe(where);
     }
+    const contradiction = { AND: [{ integrationMap: BRAND }, { integrationMap: { is: null } }] };
+    expect(fold(contradiction)).toEqual({ OR: [] });
   });
 
   it('without a map nothing folds: the relation kind is unknown', () => {
@@ -128,9 +160,9 @@ describe('foldRelationFilters — siblings on one to-one relation share one filt
     expect(foldRelationFilters(where, undefined, undefined)).toBe(where);
   });
 
-  it('keeps an absorbing match-nothing inside the folded relation', () => {
+  it('collapses an absorbing match-nothing inside a relation filter to match-nothing', () => {
     expect(fold({ AND: [{ integrationMap: { OR: [] } }, { integrationMap: LIVE }] })).toEqual({
-      integrationMap: { OR: [] },
+      OR: [],
     });
   });
 });
@@ -178,9 +210,9 @@ describe('foldRelationFilters — an absent-relation arm beside a present one is
     expect(fold(where)).toBe(where);
   });
 
-  it('keeps the OR whole when every arm would drop', () => {
+  it('collapses to match-nothing when every arm of an OR contradicts a required sibling', () => {
     const where = { AND: [{ integrationMap: BRAND }, { OR: [{ integrationMap: { is: null } }] }] };
-    expect(fold(where)).toBe(where);
+    expect(fold(where)).toEqual({ OR: [] });
   });
 });
 
@@ -285,6 +317,28 @@ describe('foldRelationFilters — the same rows on a real database', () => {
         },
       ],
     },
+    // To-one folding under OR
+    { OR: [{ org: { plan: { equals: 'pro' } } }, { org: { name: { equals: 'Acme' } } }] },
+    {
+      OR: [
+        { org: { name: { not: 'Acme' } } },
+        { org: { name: { equals: null } } },
+        { org: { is: null } },
+      ],
+    },
+    // To-many `some` under OR and `none` under AND
+    {
+      OR: [
+        { posts: { some: { title: { equals: 'a' } } } },
+        { posts: { some: { views: { gt: 10 } } } },
+      ],
+    },
+    {
+      AND: [
+        { posts: { none: { title: { equals: 'a' } } } },
+        { posts: { none: { views: { gt: 10 } } } },
+      ],
+    },
   ];
 
   it('folds each where, and each fold returns the same users', async () => {
@@ -313,6 +367,139 @@ describe('foldRelationFilters — the same rows on a real database', () => {
     for (const rule of rules) {
       const result = await rails.run(rule, { lens });
       expect(result).toEqual(agree(result.check as number[]));
+    }
+  });
+
+  it('date, numeric, balance groupBy merges, and filtered extremal windows agree on a real DB', async () => {
+    const d1 = new Date('2024-01-01T00:00:00Z');
+    const d2 = new Date('2025-01-01T00:00:00Z');
+    const d3 = new Date('2026-01-01T00:00:00Z');
+
+    const scalarRules: Condition[] = [
+      // Numeric bounds (`age >= 25 AND age <= 25` → `equals: 25`)
+      {
+        all: [
+          { field: 'age', operator: Operator.greaterThanEquals, value: 25 },
+          { field: 'age', operator: Operator.lessThanEquals, value: 25 },
+        ],
+      },
+      // DateTime range narrowed against NOT BETWEEN + dead null arm pruned
+      {
+        all: [
+          { field: 'createdAt', operator: Operator.exists },
+          { field: 'createdAt', dateOperator: DateOperator.notAfter, value: d3 },
+          { field: 'createdAt', dateOperator: DateOperator.notBetween, value: [d1, d2] },
+        ],
+      },
+    ];
+    for (const rule of scalarRules) {
+      for (const variant of [rule, simplifyCondition(rule)]) {
+        const result = await rails.run(variant);
+        expect(result).toEqual(agree(result.check as number[]));
+      }
+    }
+
+    const relationRules: Condition[] = [
+      // Count range (`atLeast 1 AND atMost 2`)
+      {
+        all: [
+          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 1, condition: true },
+          { field: 'posts', arrayOperator: ArrayOperator.atMost, count: 2, condition: true },
+        ],
+      },
+      // Sum + count on same relation
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.greaterThanEquals,
+            value: 5,
+          },
+          { field: 'posts', arrayOperator: ArrayOperator.atLeast, count: 1, condition: true },
+        ],
+      },
+      // Nullable views: sum >= 5 AND sum <= 50 (safe complement — must agree on all-NULL rows!)
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.greaterThanEquals,
+            value: 5,
+          },
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.lessThanEquals,
+            value: 50,
+          },
+        ],
+      },
+      // Contradictory sum bounds (collapses to 0 groupBy steps under simplifyCondition)
+      {
+        all: [
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.greaterThanEquals,
+            value: 100,
+          },
+          {
+            field: 'posts',
+            aggregate: { mode: 'sum', field: 'views' },
+            operator: Operator.lessThanEquals,
+            value: 10,
+          },
+        ],
+      },
+    ];
+
+    for (const rule of relationRules) {
+      for (const variant of [rule, simplifyCondition(rule)]) {
+        const result = await rails.run(variant);
+        expect(result.prisma).toEqual(result.check);
+      }
+    }
+
+    // Filtered aligned extremal windows (`any`, `none`, `all`) — Prisma vs check() parity on real DB.
+    const extremalRules: Condition[] = [
+      {
+        field: 'posts',
+        filter: { field: 'title', operator: Operator.exists },
+        orderBy: [{ field: 'views', dir: 'desc' }],
+        take: 1,
+        arrayOperator: ArrayOperator.any,
+        condition: { field: 'views', operator: Operator.greaterThan, value: 10 },
+      },
+      {
+        field: 'posts',
+        filter: { field: 'title', operator: Operator.exists },
+        orderBy: [{ field: 'views', dir: 'desc' }],
+        take: 1,
+        arrayOperator: ArrayOperator.none,
+        condition: { field: 'views', operator: Operator.greaterThan, value: 10 },
+      },
+      {
+        field: 'posts',
+        filter: { field: 'title', operator: Operator.exists },
+        orderBy: [{ field: 'views', dir: 'desc' }],
+        take: 1,
+        arrayOperator: ArrayOperator.all,
+        condition: { field: 'views', operator: Operator.lessThan, value: 20 },
+      },
+    ];
+    for (const rule of extremalRules) {
+      const plan = toPrisma(rule, { map: railsMap, model: 'User' });
+      const where = await executePrismaPlan(plan, rails.prisma as never);
+      const prismaIds = (
+        await rails.prisma.user.findMany({ where: where as never, orderBy: { id: 'asc' } })
+      ).map((u) => u.id);
+      const checkIds = rails.rows
+        .filter((r) => check(rule, r) === true)
+        .map((r) => r.id as number)
+        .sort((a, b) => a - b);
+      expect(prismaIds).toEqual(checkIds);
     }
   });
 });

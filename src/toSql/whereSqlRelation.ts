@@ -25,6 +25,7 @@ import { relationKeys } from '../toPrisma/relationUtils';
 import { allOf, conditionShape, conjuncts } from '../traverse';
 import type { ArrayRule, Condition, Rule } from '../types';
 import { hasWindow } from '../window';
+import { foldSqlArms } from './logical';
 import type { RelationTable, WhereSqlContext } from './whereSql';
 
 export const refuse = (what: string): Error =>
@@ -405,5 +406,5 @@ export const buildAll = (whole: Condition, ctx: WhereSqlContext): string => {
     const groupCondition = allOf(slot.reads.map((r) => r.rule));
     return buildToOneSubquery(hop, innerArms, holdsWhenAbsent(groupCondition), ctx);
   });
-  return parts.length === 1 ? parts[0] : `(${parts.join(' AND ')})`;
+  return foldSqlArms(parts, 'AND');
 };

@@ -51,17 +51,13 @@ describe('toPrisma: `else: false` emits the else branch', () => {
   });
 });
 
-describe('toSql: `else: false` emits FALSE for the else branch', () => {
-  it('else: false produces the with-else form (AND of two ORs), not the no-else form', () => {
+describe('toSql: `else: false` collapses to `if IS TRUE AND then`', () => {
+  it('else: false requires `if` to be true and `then` to hold', () => {
     const result = toSql({
       if: { field: 'tier', operator: Operator.equals, value: 'gold' },
       then: { field: 'email', operator: Operator.contains, value: '@' },
       else: false,
     });
-    // With the bug, this would emit `(NOT(if) OR then)` (no-else form).
-    // With the fix, this emits `((NOT(if) OR then) AND (if OR FALSE))` which simplifies
-    // semantically to "if AND then" — exactly what the deny-else means.
-    expect(result.sql).toContain('AND');
-    expect(result.sql).toContain('FALSE');
+    expect(result.sql).toBe('(("tier" = $1) IS TRUE AND "email" LIKE $2)');
   });
 });

@@ -1,6 +1,5 @@
 import { unrecognizedCondition } from '../errors';
 import { refuseRelationsValue } from '../fieldMap/shape';
-import type { LensFieldMap } from '../fieldMap/types';
 import { rejectScopedField } from '../scope';
 import { conditionShape } from '../traverse';
 import type { Condition } from '../types';
@@ -11,6 +10,7 @@ import { buildFieldRule } from './field';
 import { buildAll, buildAny, buildIfThenElse, matchNothing } from './logical';
 import { setConditionBuilder } from './recurse';
 import type { PrismaBuildState, PrismaWhere, ToPrismaOptions } from './types';
+import { walkField } from './walk';
 
 export const buildCondition = (
   condition: Condition,
@@ -26,12 +26,6 @@ export const buildCondition = (
   const shape = conditionShape(condition);
   if (!shape) throw unrecognizedCondition(condition);
   rejectScopedField(condition, 'toPrisma');
-  if (shape === 'field' || shape === 'date')
-    refuseRelationsValue(
-      (condition as { field: string }).field,
-      options?.map as LensFieldMap | undefined,
-      options?.model,
-    );
   const node = condition as never;
   switch (shape) {
     case 'all':
@@ -44,10 +38,16 @@ export const buildCondition = (
       return buildArrayRule(node, options, state);
     case 'aggregate':
       return buildAggregateRule(node, options, state);
-    case 'date':
+    case 'date': {
+      const field = (condition as { field: string }).field;
+      refuseRelationsValue(field, walkField(field, options));
       return buildDateRule(node, options);
-    case 'field':
+    }
+    case 'field': {
+      const field = (condition as { field: string }).field;
+      refuseRelationsValue(field, walkField(field, options));
       return buildFieldRule(node, options);
+    }
     default:
       throw unrecognizedCondition(condition);
   }

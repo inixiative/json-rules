@@ -1,4 +1,5 @@
 import { own } from '@inixiative/field-map';
+import { pruneAbsentArms } from '../algebra';
 import { isDateExpr, isPeriodExpr } from '../dateExpr';
 import { hasNoOperand } from '../field';
 import { Operator } from '../operator';
@@ -48,12 +49,11 @@ const fieldGuaranteesPresence = (rule: Rule): boolean => {
 
 const guaranteedPresentPaths = (condition: Condition): Set<string> => {
   const out = new Set<string>();
-  if (typeof condition !== 'object' || condition === null) return out;
   const shape = conditionShape(condition);
   if (shape === 'all') {
-    const list = (condition as { all?: unknown }).all;
-    if (!Array.isArray(list)) return out;
-    for (const child of list) {
+    const arms = (condition as { all?: unknown }).all;
+    if (!Array.isArray(arms)) return out;
+    for (const child of arms) {
       for (const path of guaranteedPresentPaths(child as Condition)) out.add(path);
     }
     return out;
@@ -109,9 +109,9 @@ const nullCheckField = (arm: Condition): string | null => {
 
 const rewriteNegatedDateWhenPresent = (
   arm: Condition,
-  counts: Map<string, number>,
+  counts: ReadonlyMap<string, number>,
 ): Condition | null => {
-  if (typeof arm !== 'object' || arm === null || conditionShape(arm) !== 'date') return null;
+  if (conditionShape(arm) !== 'date') return null;
   const node = arm as unknown as Record<string, unknown>;
   if (typeof node.field !== 'string' || !counts.has(node.field)) return null;
   if (!hasOnlyDefinedKeys(node, DATE_KEYS)) return null;
@@ -126,53 +126,16 @@ export const simplifyAllPresence = (
   rawArms: Condition[],
   ctx: SimplifyContext,
 ): Condition[] | false => {
-  let arms = rawArms;
-  let counts = new Map<string, number>();
-  for (let again = true; again; ) {
-    again = false;
-    counts = new Map<string, number>();
-    for (const arm of arms) {
-      for (const path of guaranteedPresentPaths(arm)) {
-        counts.set(path, (counts.get(path) ?? 0) + 1);
-      }
-    }
-    if (counts.size === 0) return arms;
-
-    const next: Condition[] = [];
-    for (const arm of arms) {
-      const nullField = nullCheckField(arm);
-      if (nullField !== null && counts.has(nullField)) return false;
-
-      const tightenedDate = rewriteNegatedDateWhenPresent(arm, counts);
-      if (tightenedDate) {
-        again = true;
-        next.push(tightenedDate);
-        continue;
-      }
-
-      if (isPlainGroup(arm, 'any')) {
-        const kept = arm.any.filter((sub) => {
-          const subNull = nullCheckField(sub);
-          return subNull === null || !counts.has(subNull);
-        });
-        if (kept.length !== arm.any.length) {
-          if (kept.length === 0) return false;
-          again = true;
-          const rebuilt = kept.length === 1 ? kept[0] : ctx.any(kept);
-          if (rebuilt === false) return false;
-          if (rebuilt !== true) {
-            for (const child of isPlainGroup(rebuilt, 'all') ? rebuilt.all : [rebuilt]) {
-              next.push(child);
-            }
-          }
-          continue;
-        }
-      }
-      next.push(arm);
-    }
-    arms = next;
-  }
-
+  const result = pruneAbsentArms(rawArms, {
+    presentPathsOf: guaranteedPresentPaths,
+    absentPathOf: nullCheckField,
+    disjunctsOf: (arm) => (isPlainGroup(arm, 'any') ? arm.any : null),
+    conjunctsOf: (arm) => (isPlainGroup(arm, 'all') ? arm.all : [arm]),
+    rebuildDisjunction: ctx.any,
+    rewriteArm: rewriteNegatedDateWhenPresent,
+  });
+  if (result === 'contradiction') return false;
+  const { arms, counts } = result;
   return arms.filter((arm) => {
     const rule = asPlainFieldRule(arm);
     if (!rule || rule.operator !== Operator.exists || !isPlainPath(rule.field)) return true;

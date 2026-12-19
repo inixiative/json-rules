@@ -11,7 +11,7 @@ import {
   isRootRequiredColumn,
   readsText,
 } from '../fieldMap/shape';
-import { fieldEntry, forwardFkPath, rewriteForwardFkRule } from '../fieldMap/walk';
+import { rewriteForwardFkRule } from '../fieldMap/walk';
 import { isOrderedValue, orderPair, readOrderedPair, readPair, splitNull } from '../number';
 import { Operator } from '../operator';
 import {
@@ -37,7 +37,7 @@ import { escapeLikePattern } from './quoting';
 import { buildCondition } from './recurse';
 import type { BuilderState } from './types';
 import { dateConfigOf, type ResolvedRhs, resolveSource } from './valueSource';
-import { walkField } from './walk';
+import { walkField, walkFieldFollowingFk } from './walk';
 
 /** A field rule as SQL; `computed` compiles a computed left-hand side (an aggregate) in the column's place. */
 export const buildFieldRule = (
@@ -48,7 +48,7 @@ export const buildFieldRule = (
   assertNotFuzzy(rule);
   const walk = computed ? undefined : walkField(rule.field, state);
   if (!computed) {
-    const fkRule = rewriteForwardFkRule(rule, walk, state.map);
+    const fkRule = rewriteForwardFkRule(rule, walk, state.map, (path) => walkField(path, state));
     if (fkRule) return buildFieldRule(fkRule, state);
   }
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
@@ -67,10 +67,11 @@ export const buildFieldRule = (
     hasPath(rule) && state.map && state.currentModel
       ? (parseScopeRef(rule.path) ?? { depth: 1, path: rule.path }).path
       : null;
+  const rhsWalk = columnPath === null ? undefined : walkFieldFollowingFk(columnPath, state).walk;
   if (columnPath !== null) {
     const problem = columnCompareProblem(
       entry,
-      fieldEntry(columnPath, state.map, state.currentModel),
+      rhsWalk?.kind === 'direct' ? rhsWalk.entry : undefined,
       rule.operator,
     );
     if (problem)
@@ -241,12 +242,6 @@ export const buildFieldRule = (
 
   // Every negation carries the NULL rows explicitly (see ./compare).
   const orNull = (expr: string): string => (nullable ? orNullSql(field, expr) : expr);
-  let rhsWalk = columnPath === null ? undefined : walkField(columnPath, state);
-  let rhsFk = forwardFkPath(rhsWalk, state.map);
-  while (rhsFk) {
-    rhsWalk = walkField(rhsFk, state);
-    rhsFk = forwardFkPath(rhsWalk, state.map);
-  }
   const rhsNullable = columnPath === null || !isRootRequiredColumn(rhsWalk);
   const bothRequired = !nullable && !rhsNullable;
 

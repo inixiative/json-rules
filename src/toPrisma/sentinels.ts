@@ -1,4 +1,5 @@
 import { isPlainObject } from 'lodash-es';
+import type { PrismaStep } from './types';
 
 /**
  * The plan's own references — a `{ __step }` (a groupBy step's result) or a `{ __field }` (a
@@ -74,6 +75,15 @@ export const recordRefs = (root: unknown): SentinelRef[] => {
   };
   walk(root);
   return refs;
+};
+
+/** Attach recorded sentinel refs to a step, clearing any stale `refs` when none exist. */
+export const withRefs = <S extends PrismaStep>(step: S, root: unknown): S => {
+  const refs = recordRefs(root);
+  if (refs.length) return { ...step, refs };
+  if (!('refs' in step)) return step;
+  const { refs: _removed, ...rest } = step;
+  return rest as S;
 };
 
 const RESERVED = ['__step', '__field'];

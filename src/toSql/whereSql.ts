@@ -1,4 +1,5 @@
 import { modelOf } from '@inixiative/field-map';
+import { normalizeBooleanArms } from '../algebra';
 import { compileFieldLiteral } from '../compileLiteral';
 import { DEFAULT_ZONE } from '../dateExpr';
 import { engineGlobals, isSqlDialect, SqlDialect } from '../engineGlobals';
@@ -15,7 +16,7 @@ import { type ArrayOperator, Operator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
 import { pathSegments } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
-import { conditionShape } from '../traverse';
+import { conditionShape, isPlainGroup } from '../traverse';
 import type { ArrayRule, Condition, Rule } from '../types';
 import { noOperandSql, orNull } from './compare';
 import { foldSqlArms } from './logical';
@@ -159,17 +160,13 @@ const buildWhere = (condition: Condition, ctx: WhereSqlContext): string => {
       return buildAll(condition, ctx);
     case 'any': {
       if (!Array.isArray(node.any)) throw unrecognizedCondition(condition);
-      const flatAny = (arms: Condition[]): Condition[] =>
-        arms.flatMap((arm) =>
-          typeof arm === 'object' &&
-          arm !== null &&
-          conditionShape(arm) === 'any' &&
-          Array.isArray((arm as { any?: unknown }).any)
-            ? flatAny((arm as { any: Condition[] }).any)
-            : [arm],
-        );
+      const flat = normalizeBooleanArms(node.any as Condition[], {
+        isAbsorber: () => false,
+        isIdentity: () => false,
+        sameKindChildren: (arm) => (isPlainGroup(arm, 'any') ? arm.any : null),
+      });
       return foldSqlArms(
-        flatAny(node.any as Condition[]).map((c) => buildWhere(c, ctx)),
+        (flat === 'absorbed' ? [] : flat.arms).map((c) => buildWhere(c, ctx)),
         'OR',
       );
     }

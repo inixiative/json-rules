@@ -1,8 +1,7 @@
 import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
 import { relationNotValue } from '../errors';
-import { isExistenceTest } from '../field';
+import { isExistenceTest, isNullMatchingExistenceTest } from '../field';
 import { Operator } from '../operator';
-import { NULL_MATCHING_EXISTENCE_OPERATORS } from '../operatorCatalog';
 import { pathSegments } from '../scope';
 import { someCondition } from '../traverse';
 import type { Condition, Rule } from '../types';
@@ -88,6 +87,7 @@ export type MapWalkResult =
   | { kind: 'past-scalar'; hops: MapHop[]; column: string }
   | { kind: 'fallback'; hops: MapHop[] };
 
+// why: single-map loop avoids walkMaps generator and relPath allocations on hot walks.
 export const walkFieldPath = (
   field: string,
   map: LensFieldMap,
@@ -184,70 +184,99 @@ export const forwardFkColumns = (
 ): FieldMapEntry[] | null => {
   if (entry.kind !== 'object' || entry.isList) return null;
   if (!entry.fromFields?.length || entry.fromFields.length !== entry.toFields?.length) return null;
-  const cols: FieldMapEntry[] = [];
+  const columns: FieldMapEntry[] = [];
   for (const fkName of entry.fromFields) {
     const fk = fieldOf(map, fromModel, fkName);
     if (!fk || isRelationEntry(fk) || fk.isList || isJsonEntry(fk)) return null;
-    cols.push(fk);
+    columns.push(fk);
   }
-  return cols;
+  return columns;
 };
 
-/**
- * Under enforced DB FK referential integrity, rewrite a `direct` walk across a single-column
- * forward FK into the owning model's local FK path so SQL and Prisma query the FK column directly
- * without joining the related table:
- * - relation walk (for existence tests): `org` → `orgId`, `a.org` → `a.orgId`
- * - target-key walk: `org.id` → `orgId`, `a.org.id` → `a.orgId`
- */
-export const forwardFkPath = (
+const stepForwardFk = (
   walk: MapWalkResult | undefined,
-  map: LensFieldMap | undefined,
+  map: LensFieldMap,
+  allowRelation: boolean,
 ): string | null => {
-  if (!map || walk?.kind !== 'direct' || toManyHop(walk.hops)) return null;
-  const isRel = walk.entry.kind === 'object';
-  let ownerModel: string;
-  let rel: FieldMapEntry;
+  if (walk?.kind !== 'direct' || toManyHop(walk.hops)) return null;
+  const isRelation = walk.entry.kind === 'object';
+  let fromModel: string;
+  let relation: FieldMapEntry;
   let prefix: string | undefined;
-  if (isRel) {
-    ownerModel = walk.model;
-    rel = walk.entry;
+  if (isRelation) {
+    if (!allowRelation) return null;
+    fromModel = walk.model;
+    relation = walk.entry;
     prefix = walk.hops.at(-1)?.prefix;
   } else {
     if (walk.hops.length === 0 || isRelationEntry(walk.entry) || walk.entry.isList) return null;
     const lastHop = walk.hops[walk.hops.length - 1];
     if (lastHop.entry.toFields?.[0] !== walk.column) return null;
-    ownerModel = lastHop.from;
-    rel = lastHop.entry;
+    fromModel = lastHop.from;
+    relation = lastHop.entry;
     prefix = walk.hops.at(-2)?.prefix;
   }
-  const fks = forwardFkColumns(map, ownerModel, rel);
+  const fks = forwardFkColumns(map, fromModel, relation);
   if (fks?.length !== 1) return null;
-  if (!isRel && (fks[0].kind !== walk.entry.kind || fks[0].type !== walk.entry.type)) return null;
-  const fkName = rel.fromFields?.[0];
+  if (!isRelation && (fks[0].kind !== walk.entry.kind || fks[0].type !== walk.entry.type)) {
+    return null;
+  }
+  const fkName = relation.fromFields?.[0];
   if (!fkName) return null;
   return prefix ? `${prefix}.${fkName}` : fkName;
 };
 
-/** Rewrite a field rule targeting a forward-FK relation (existence) or target key onto its local
- *  FK column; throws `relationNotValue` on non-existence ops over a relation. */
+/**
+ * Under enforced DB FK referential integrity, unwrap a `direct` walk across any chain of
+ * single-column forward FKs to the terminal owning FK column so SQL and Prisma query the FK
+ * directly without joining the related table:
+ * - target-key walk: `org.id` → `orgId`, `a.org.id` → `a.orgId`
+ * - relation walk (when `allowRelation` is true, for existence tests): `org` → `orgId`
+ */
+export const forwardFkWalk = (
+  walk: MapWalkResult | undefined,
+  map: LensFieldMap | undefined,
+  options: {
+    allowRelation?: boolean;
+    walkField?: (field: string) => MapWalkResult | undefined;
+  } = {},
+): { path: string; walk: MapWalkResult } | null => {
+  if (!map || walk?.kind !== 'direct') return null;
+  const rootModel = walk.hops[0]?.from ?? walk.model;
+  const resolve = options.walkField ?? ((field: string) => walkFieldPath(field, map, rootModel));
+  let current: MapWalkResult | undefined = walk;
+  let path: string | null = null;
+  let allowRelation = options.allowRelation === true;
+  for (;;) {
+    const nextPath = stepForwardFk(current, map, allowRelation);
+    if (!nextPath) break;
+    const nextWalk = resolve(nextPath);
+    if (!nextWalk) break;
+    path = nextPath;
+    current = nextWalk;
+    allowRelation = false;
+  }
+  return path && current ? { path, walk: current } : null;
+};
+
+/** Rewrite a field rule targeting a forward-FK relation (existence) or target key onto its
+ *  terminal local FK column; throws `relationNotValue` on non-existence ops over a relation. */
 export const rewriteForwardFkRule = (
   rule: Rule,
   walk: MapWalkResult | undefined,
   map: LensFieldMap | undefined,
+  walkField?: (field: string) => MapWalkResult | undefined,
 ): Rule | null => {
   if (walk?.kind !== 'direct') return null;
   if (walk.entry.kind === 'object') {
     if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
-    const fk = forwardFkPath(walk, map);
+    const fk = forwardFkWalk(walk, map, { allowRelation: true, walkField });
     if (!fk) return null;
-    const op = NULL_MATCHING_EXISTENCE_OPERATORS.includes(rule.operator)
-      ? Operator.notExists
-      : Operator.exists;
-    return { field: fk, operator: op };
+    const op = isNullMatchingExistenceTest(rule) ? Operator.notExists : Operator.exists;
+    return { field: fk.path, operator: op };
   }
-  const fk = forwardFkPath(walk, map);
-  return fk ? { ...rule, field: fk } : null;
+  const fk = forwardFkWalk(walk, map, { walkField });
+  return fk ? { ...rule, field: fk.path } : null;
 };
 
 /** The model a path of relations leads to; null when a segment isn't a declared relation. */

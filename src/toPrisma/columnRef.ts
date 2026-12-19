@@ -2,9 +2,9 @@ import { columnCompareProblem } from '../columnCompare';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { isJsonEntry, isRelationEntry } from '../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { walkFieldPath } from '../fieldMap/walk';
+import { forwardFkWalk, walkFieldPath } from '../fieldMap/walk';
 import { Operator } from '../operator';
-import { comparatorOf } from '../operatorCatalog';
+import { comparatorOf, operatorForComparator } from '../operatorCatalog';
 import { parseScopeRef } from '../scope';
 import type { DateRule, Rule } from '../types';
 import { emit } from './sentinels';
@@ -38,16 +38,24 @@ export type ColumnCompare = {
   columnPath: string;
 };
 
-// A column of the visit's own model: one segment, a scalar or enum, not a list or Json.
-const ownColumn = (path: string, map: LensFieldMap, model: string): FieldMapEntry | string => {
-  const walk = walkFieldPath(path, map, model);
+// A column of the visit's own model: one segment (or a single-column forward FK target key),
+// scalar or enum, not a list or Json.
+const ownColumn = (
+  path: string,
+  map: LensFieldMap,
+  model: string,
+): { entry: FieldMapEntry; path: string } | string => {
+  const raw = walkFieldPath(path, map, model);
+  const fk = forwardFkWalk(raw, map);
+  const walk = fk ? fk.walk : raw;
+  const resolvedPath = fk ? fk.path : path;
   if (walk.kind !== 'direct' || walk.hops.length > 0)
     return `'${path}' is not a column of ${model} (a relation hop or an undeclared path)`;
   const { entry } = walk;
   if (isRelationEntry(entry)) return `'${path}' is a relation`;
   if (isJsonEntry(entry)) return `'${path}' is a Json column`;
   if (entry.isList) return `'${path}' is a list column`;
-  return entry;
+  return { entry, path: resolvedPath };
 };
 
 /**
@@ -58,7 +66,7 @@ const ownColumn = (path: string, map: LensFieldMap, model: string): FieldMapEntr
  * case-sensitively (an insensitive one compiles to ILIKE, where the column's % and _ are wildcards).
  */
 export const columnCompare = (
-  rule: Pick<Rule, 'field' | 'operator' | 'path' | 'offset' | 'caseInsensitive'>,
+  rule: Pick<Rule, 'field' | 'operator' | 'path' | 'caseInsensitive'> & { offset?: unknown },
   map: LensFieldMap | undefined,
   model: string | undefined,
   scope: { nested: boolean; inStep?: boolean } = { nested: false },
@@ -85,28 +93,21 @@ export const columnCompare = (
   const columnPath = scoped ? scoped.path : ref;
   const column = ownColumn(columnPath, map, model);
   if (typeof column === 'string') return { problem: column };
-  if (field.kind !== column.kind || field.type !== column.type)
+  if (field.entry.kind !== column.entry.kind || field.entry.type !== column.entry.type)
     return {
-      problem: `'${rule.field}' (${field.type}) and '${columnPath}' (${column.type}) are not the same type`,
+      problem: `'${rule.field}' (${field.entry.type}) and '${columnPath}' (${column.entry.type}) are not the same type`,
     };
-  const enumProblem = columnCompareProblem(field, column, rule.operator);
+  const enumProblem = columnCompareProblem(field.entry, column.entry, rule.operator);
   if (enumProblem) return { problem: enumProblem };
-  if (field.type === 'String' && resolveCaseInsensitive(rule.caseInsensitive))
+  if (field.entry.type === 'String' && resolveCaseInsensitive(rule.caseInsensitive))
     return { problem: 'a case-insensitive column comparison compiles to ILIKE' };
   return {
     key: op,
-    ref: emit({ __field: { model, field: columnPath } }),
-    field,
-    column,
-    columnPath,
+    ref: emit({ __field: { model, field: column.path } }),
+    field: field.entry,
+    column: column.entry,
+    columnPath: column.path,
   };
-};
-
-const COMPARATOR_TO_OPERATOR: Record<string, Operator> = {
-  lt: Operator.lessThan,
-  lte: Operator.lessThanEquals,
-  gt: Operator.greaterThan,
-  gte: Operator.greaterThanEquals,
 };
 
 /** Same-model `DateTime`-to-`DateTime` column comparison for ordered `DateOperator` rules. */
@@ -117,11 +118,10 @@ export const dateColumnCompare = (
   scope: { nested: boolean; inStep?: boolean } = { nested: false },
 ): ColumnCompare | { problem: string } => {
   const comparator = comparatorOf(rule.dateOperator, 'date');
-  const operator = comparator ? COMPARATOR_TO_OPERATOR[comparator] : undefined;
+  const operator = comparator ? operatorForComparator(comparator, 'field') : undefined;
   if (!operator) return { problem: `'${rule.dateOperator}' takes no column reference in Prisma` };
-  if (rule.offset !== undefined) return { problem: 'an offset is arithmetic, which Prisma lacks' };
   const compare = columnCompare(
-    { field: rule.field, operator, path: rule.path },
+    { field: rule.field, operator, path: rule.path, offset: rule.offset },
     map,
     model,
     scope,

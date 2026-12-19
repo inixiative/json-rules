@@ -1,7 +1,12 @@
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
-import { noCompiledForm, relationNotValue } from '../errors';
-import { hasNoOperand, isExistenceTest, listMembership } from '../field';
+import { noCompiledForm } from '../errors';
+import {
+  hasNoOperand,
+  isExistenceTest,
+  isNullMatchingExistenceTest,
+  listMembership,
+} from '../field';
 import {
   acceptsEmptyString,
   comparesText,
@@ -19,7 +24,6 @@ import {
   NEGATED_OPERATORS,
   NEGATED_RANGE_OPERATORS,
   NEGATED_STRING_OPERATORS,
-  NULL_MATCHING_EXISTENCE_OPERATORS,
   SET_OPERATORS,
 } from '../operatorCatalog';
 import type { Rule } from '../types';
@@ -43,12 +47,11 @@ const MATCH_ALL = matchAll();
 
 /** A to-one relation as a field: it exists or it doesn't. */
 const buildRelationRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhere => {
-  if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
   const at = (filter: unknown) => buildMapAwareFilter(rule.field, filter, options);
   // `is: {}` holds where the relation (and every hop above it) is there, required or not;
   // Prisma takes no `null` on a required relation's filter.
   const present = at({ is: {} });
-  return NULL_MATCHING_EXISTENCE_OPERATORS.includes(rule.operator) ? notLeaf(present) : present;
+  return isNullMatchingExistenceTest(rule) ? notLeaf(present) : present;
 };
 
 // Where a required, non-Json column holds a value: wherever the row it sits on is there.
@@ -86,7 +89,7 @@ const requiredPresenceWhere = (
       );
     default: {
       const missing = present === MATCH_ALL ? matchNothing() : notLeaf(present);
-      return NULL_MATCHING_EXISTENCE_OPERATORS.includes(rule.operator) ? missing : present;
+      return isNullMatchingExistenceTest(rule) ? missing : present;
     }
   }
 };
@@ -131,10 +134,8 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   const arms = () => absentArms(rule, options);
 
-  if (shape === 'relation' || !hasPath(rule)) {
-    const fkRule = rewriteForwardFkRule(rule, walk, map);
-    if (fkRule) return buildFieldRule(fkRule, options);
-  }
+  const fkRule = rewriteForwardFkRule(rule, walk, map, (path) => walkField(path, options));
+  if (fkRule) return buildFieldRule(fkRule, options);
   if (shape === 'relation') return buildRelationRule(rule, options);
 
   // A required column (not Json, which can hold JSON null) is null only where the row it sits on

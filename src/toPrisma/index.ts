@@ -4,10 +4,10 @@ import { compileWithLens } from '../lens/compileUnderLens';
 import type { Condition } from '../types';
 import { buildCondition } from './condition';
 import { foldRelationFilters } from './foldRelations';
-import { pruneUnreferencedSteps } from './pruneSteps';
+import { pruneUnreachableSteps } from './pruneSteps';
 import { scopeGroupBySteps } from './scopeSteps';
-import { recordRefs } from './sentinels';
-import type { PrismaBuildState, PrismaStep, ToPrismaOptions, ToPrismaResult } from './types';
+import { withRefs } from './sentinels';
+import type { PrismaBuildState, ToPrismaOptions, ToPrismaResult } from './types';
 
 const normalizeOptions = (options?: ToPrismaOptions): ToPrismaOptions | undefined =>
   options?.map
@@ -56,13 +56,9 @@ const compilePrisma = (condition: Condition, options?: ToPrismaOptions): ToPrism
   const built = buildCondition(condition, normalized, state);
   const where = foldRelationFilters(built, map, model);
   // Each step records where its own references sit; nothing else is ever resolved.
-  const withRefs = <S extends PrismaStep>(step: S, root: unknown): S => {
-    const refs = recordRefs(root);
-    return refs.length ? { ...step, refs } : step;
-  };
   const whereStep = withRefs({ operation: 'where' as const, where }, where);
   if (state.steps.length === 0) return { steps: [whereStep] };
   const initialSteps = state.steps.map((step) => withRefs(step, step.args));
   const scopedSteps = scopeGroupBySteps(initialSteps, whereStep, map, model);
-  return { steps: pruneUnreferencedSteps(scopedSteps, whereStep) };
+  return { steps: pruneUnreachableSteps(scopedSteps, whereStep) };
 };

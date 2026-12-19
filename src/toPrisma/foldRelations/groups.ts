@@ -11,7 +11,7 @@ import {
 
 export type FoldGroupOptions = {
   toManyOperator: 'some' | 'none';
-  combineToOne: (inners: PrismaWhere[]) => PrismaWhere;
+  mergeToOne: (inners: PrismaWhere[]) => PrismaWhere;
   onEmptyToMany: () => PrismaWhere;
   foldInner: (where: PrismaWhere, context: FoldContext, model: string) => PrismaWhere;
   onUnmerged?: (arm: PrismaWhere) => PrismaWhere;
@@ -58,7 +58,7 @@ export const foldRelationGroups = (
       if (emittedToOne.has(toOne.key)) continue;
       emittedToOne.add(toOne.key);
       const inner = options.foldInner(
-        options.combineToOne(toOneGroup.map((member) => member.inner)),
+        options.mergeToOne(toOneGroup.map((member) => member.inner)),
         context,
         toOne.target,
       );

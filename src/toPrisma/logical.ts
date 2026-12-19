@@ -25,7 +25,7 @@ import { settleLeaf } from './valueSource';
  * dropped by Prisma and under-fetching).
  *
  * Every arm is compiled in order before folding so validation and refusal errors still surface.
- * If an arm with a count or aggregate operator later folds away, `pruneUnreferencedSteps` drops
+ * If an arm with a count or aggregate operator later folds away, `pruneUnreachableSteps` drops
  * its unreachable `groupBy` step and compacts the remaining `{ __step }` indices.
  */
 /** A consumer composing a compiled where with its own filters (a scope, a floor, a clamp) goes
@@ -37,18 +37,16 @@ export const matchAll = (): PrismaWhere => ({});
 export const overFetch = matchAll;
 export const matchNothing = (): PrismaWhere => ({ OR: [] });
 export const isMatchAll = (where: PrismaWhere): boolean => Object.keys(where).length === 0;
-export const isMatchNothing = (where: PrismaWhere): boolean => {
-  const keys = Object.keys(where);
-  return keys.length === 1 && keys[0] === 'OR' && Array.isArray(where.OR) && where.OR.length === 0;
-};
+export const isMatchNothing = (where: PrismaWhere): boolean =>
+  isPlainWhereGroup(where, 'OR') && where.OR.length === 0;
 
 export const isLogicalKey = (key: string): boolean =>
   key === 'AND' || key === 'OR' || key === 'NOT';
 
-export const isPlainWhereGroup = (
+export const isPlainWhereGroup = <K extends 'AND' | 'OR'>(
   where: PrismaWhere,
-  key: 'AND' | 'OR',
-): where is Record<'AND' | 'OR', PrismaWhere[]> => {
+  key: K,
+): where is PrismaWhere & Record<K, PrismaWhere[]> => {
   const keys = Object.keys(where);
   return keys.length === 1 && keys[0] === key && Array.isArray(where[key]);
 };

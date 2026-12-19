@@ -85,21 +85,13 @@ const foldChild = (key: string, value: unknown, context: FoldContext, model: str
 };
 
 const foldChildren = (where: PrismaWhere, context: FoldContext, model: string): PrismaWhere => {
-  const rawKeys = Object.keys(where);
-  if (rawKeys.length === 1 && rawKeys[0] === 'OR' && Array.isArray(where.OR)) {
-    return foldOr(where, context, model);
-  }
+  if (isPlainWhereGroup(where, 'OR')) return foldOr(where, context, model);
   const next = mapEntries(where, (key, value) => foldChild(key, value, context, model));
   const keys = Object.keys(next);
   if (keys.length === 1) {
     const key = keys[0];
-    if (
-      key === 'AND' &&
-      next !== where &&
-      Array.isArray(next.AND) &&
-      next.AND.every(isPlainObject)
-    ) {
-      return andWhere(next.AND as PrismaWhere[]);
+    if (next !== where && isPlainWhereGroup(next, 'AND') && next.AND.every(isPlainObject)) {
+      return andWhere(next.AND);
     }
     if (key === 'NOT' && isPlainObject(next.NOT)) {
       const inner = next.NOT as PrismaWhere;
@@ -136,12 +128,10 @@ const foldOr = (where: PrismaWhere, context: FoldContext, model: string): Prisma
   if (normalized === 'absorbed') return matchAll();
   const normalizedArms = normalized.arms;
   if (normalized.changed) changed = true;
-  if (normalizedArms.length === 0) return matchNothing();
-  if (normalizedArms.length === 1) return normalizedArms[0];
 
   const grouped = foldRelationGroups(normalizedArms, context, model, {
     toManyOperator: 'some',
-    combineToOne: orWhere,
+    mergeToOne: orWhere,
     onEmptyToMany: matchNothing,
     foldInner: foldAt,
   });
@@ -156,9 +146,9 @@ const foldAt = (where: PrismaWhere, context: FoldContext, model: string): Prisma
   const { map } = context;
   const keys = Object.keys(where);
   if (keys.length === 0) return where;
+  if (isPlainWhereGroup(where, 'OR')) return foldOr(where, context, model);
   if (keys.length === 1) {
     const key = keys[0];
-    if (key === 'OR' && Array.isArray(where.OR)) return foldOr(where, context, model);
     if (key !== 'AND' && key !== 'NOT') {
       if (fieldOf(map, model, key)?.kind === 'object') return foldChildren(where, context, model);
       return where;
@@ -176,7 +166,7 @@ const foldAt = (where: PrismaWhere, context: FoldContext, model: string): Prisma
 
   const grouped = foldRelationGroups(arms, context, model, {
     toManyOperator: 'none',
-    combineToOne: andWhere,
+    mergeToOne: andWhere,
     onEmptyToMany: matchAll,
     foldInner: foldAt,
     onUnmerged: (arm) => foldChildren(arm, context, model),

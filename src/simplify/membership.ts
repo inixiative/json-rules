@@ -1,4 +1,5 @@
 import { separatedKey } from '@inixiative/field-map';
+import { intersectionBy, uniqBy } from 'lodash-es';
 import { Operator } from '../operator';
 import { type FieldKind, isNumericKind, POSITIVE_EXACT_OPERATORS } from '../operatorCatalog';
 import type { Condition } from '../types';
@@ -35,33 +36,18 @@ const intersectLiterals = (
   groups: readonly (readonly Literal[])[],
   caseInsensitive: boolean,
 ): Literal[] => {
-  const common = new Map<Literal, Literal>();
-  for (const value of groups[0]) {
-    const key = literalComparisonKey(value, caseInsensitive);
-    if (!common.has(key)) common.set(key, value);
+  const keyOf = (value: Literal) => literalComparisonKey(value, caseInsensitive);
+  let common = uniqBy(groups[0], keyOf);
+  for (let i = 1; i < groups.length && common.length > 0; i++) {
+    common = intersectionBy(common, groups[i], keyOf);
   }
-  for (let i = 1; i < groups.length && common.size > 0; i++) {
-    const allowed = new Set(groups[i].map((value) => literalComparisonKey(value, caseInsensitive)));
-    for (const key of common.keys()) {
-      if (!allowed.has(key)) common.delete(key);
-    }
-  }
-  return [...common.values()];
+  return common;
 };
 
 const unionLiterals = (
   groups: readonly (readonly Literal[])[],
   caseInsensitive: boolean,
-): Literal[] => {
-  const seen = new Map<Literal, Literal>();
-  for (const values of groups) {
-    for (const value of values) {
-      const key = literalComparisonKey(value, caseInsensitive);
-      if (!seen.has(key)) seen.set(key, value);
-    }
-  }
-  return [...seen.values()];
-};
+): Literal[] => uniqBy(groups.flat(), (value) => literalComparisonKey(value, caseInsensitive));
 
 const asMembershipLeaf = (arm: Condition): MembershipLeaf | null => {
   const rule = asPlainFieldRule(arm);

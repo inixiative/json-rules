@@ -2,12 +2,12 @@ import { modelOf } from '@inixiative/field-map';
 import { pastScalarError, toManyHopError } from '../errors';
 import { type FieldShape, fieldShape } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { forwardFkColumns, forwardFkPath, type MapHop, toManyHop } from '../fieldMap/walk';
+import { forwardFkColumns, type MapHop, toManyHop } from '../fieldMap/walk';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { escapeIdentifier } from './escape';
 import { quoteField } from './quoting';
 import type { BuilderState } from './types';
-import { walkField } from './walk';
+import { walkFieldFollowingFk } from './walk';
 
 /** A field's SQL and what it reads (a JSON path reads text unless `jsonb`). */
 export type FieldSql = { sql: string; shape: FieldShape };
@@ -41,7 +41,7 @@ export const resolveField = (
     shape: field.includes('.') ? 'json-path' : 'unknown',
   });
   if (!state.map || !state.currentModel || !state.currentAlias) return asWritten();
-  const walk = walkField(field, state);
+  const { walk } = walkFieldFollowingFk(field, state);
   if (!walk) return asWritten();
   if (walk.kind === 'past-scalar') throw pastScalarError(field, walk.column);
   if (walk.kind === 'bridge')
@@ -50,10 +50,6 @@ export const resolveField = (
     return asWritten();
   const toMany = toManyHop(walk.hops);
   if (toMany) throw toManyHopError(field, toMany);
-  if (walk.kind === 'direct' && walk.entry.kind !== 'object') {
-    const fk = forwardFkPath(walk, state.map);
-    if (fk) return resolveField(fk, state, { jsonb });
-  }
   let alias = state.currentAlias;
   let allRequired = true;
   for (const hop of walk.hops) {

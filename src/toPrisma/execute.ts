@@ -66,11 +66,6 @@ const runStepWaves = async (
       .filter((v) => v !== null && v !== undefined);
   };
 
-  if (groupBySteps.length === 1) {
-    stepResults.push(await runStep(groupBySteps[0]));
-    return stepResults;
-  }
-
   // Run independent groupBy steps concurrently in dependency waves.
   const dependencies: number[][] = groupBySteps.map((step) =>
     referencedStepIndices(step.args, step.refs),

@@ -80,14 +80,14 @@ export const groupPath = (
 const registerGroupStep = (state: PrismaBuildState, step: GroupByStep): number => {
   const key = canonicalKey(step);
   if (key !== null) {
-    const existing = state.stepKeys?.get(key);
+    const existing = state.stepIndexByKey?.get(key);
     if (existing !== undefined) return existing;
   }
   const index = state.steps.length;
   state.steps.push(step);
   if (key !== null) {
-    state.stepKeys ??= new Map();
-    state.stepKeys.set(key, index);
+    state.stepIndexByKey ??= new Map();
+    state.stepIndexByKey.set(key, index);
   }
   return index;
 };

@@ -38,7 +38,6 @@ export const isPlainPath = (field: string): boolean =>
   field !== '' && !field.includes('[') && !field.includes(']') && parseScopeRef(field) === null;
 
 export const asPlainFieldRule = (arm: Condition): Rule | null => {
-  if (typeof arm !== 'object' || arm === null) return null;
   if (conditionShape(arm) !== 'field') return null;
   const rule = arm as Rule;
   return rule.error === undefined ? rule : null;

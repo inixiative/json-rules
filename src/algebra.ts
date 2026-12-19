@@ -60,3 +60,67 @@ export const normalizeBooleanArms = <T>(
   });
   return { arms: kept, changed };
 };
+
+/**
+ * Fixed-point pruning of arms that test absence of a path guaranteed present by a sibling arm
+ * under a conjunction:
+ * - A direct absent arm beside a guaranteed-present sibling yields `'contradiction'`.
+ * - Absent sub-arms inside plain disjunction (`OR` / `any`) arms drop out; if none remain, yields
+ *   `'contradiction'`; otherwise rebuilds/flattens the surviving disjunction and repeats.
+ */
+export const pruneAbsentArms = <T>(
+  initialArms: T[],
+  hooks: {
+    presentPathsOf: (arm: T) => Iterable<string>;
+    absentPathOf: (arm: T) => string | null;
+    disjunctsOf: (arm: T) => readonly T[] | null;
+    conjunctsOf: (arm: T) => readonly T[];
+    rebuildDisjunction: (arms: T[]) => T;
+    rewriteArm?: (arm: T, present: ReadonlyMap<string, number>) => T | null;
+  },
+): { arms: T[]; changed: boolean; counts: Map<string, number> } | 'contradiction' => {
+  let arms = initialArms;
+  let changed = false;
+  let counts = new Map<string, number>();
+  for (let again = true; again; ) {
+    again = false;
+    counts = new Map<string, number>();
+    for (const arm of arms) {
+      for (const path of hooks.presentPathsOf(arm)) {
+        counts.set(path, (counts.get(path) ?? 0) + 1);
+      }
+    }
+    if (counts.size === 0) break;
+
+    const next: T[] = [];
+    for (const arm of arms) {
+      const directAbsent = hooks.absentPathOf(arm);
+      if (directAbsent !== null && counts.has(directAbsent)) return 'contradiction';
+
+      const rewritten = hooks.rewriteArm?.(arm, counts) ?? null;
+      if (rewritten !== null) {
+        again = changed = true;
+        next.push(rewritten);
+        continue;
+      }
+
+      const disjuncts = hooks.disjunctsOf(arm);
+      if (disjuncts !== null) {
+        const kept = disjuncts.filter((sub) => {
+          const path = hooks.absentPathOf(sub);
+          return path === null || !counts.has(path);
+        });
+        if (kept.length !== disjuncts.length) {
+          if (kept.length === 0) return 'contradiction';
+          again = changed = true;
+          const rebuilt = hooks.rebuildDisjunction(kept);
+          for (const child of hooks.conjunctsOf(rebuilt)) next.push(child);
+          continue;
+        }
+      }
+      next.push(arm);
+    }
+    arms = next;
+  }
+  return { arms, changed, counts };
+};

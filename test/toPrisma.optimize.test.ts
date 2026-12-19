@@ -101,7 +101,7 @@ describe('toPrisma plan optimizations', () => {
     });
   });
 
-  it('prunes unreferenced groupBy steps and renumbers surviving step refs', () => {
+  it('prunes unreachable groupBy steps and renumbers surviving step refs', () => {
     const dead = {
       field: 'posts',
       arrayOperator: ArrayOperator.atLeast,
@@ -806,7 +806,20 @@ describe('toPrisma plan optimizations', () => {
               fromFields: ['tenantId'],
               toFields: ['id'],
             },
+            slotAt: { kind: 'scalar', type: 'DateTime', isRequired: true },
+            slot: {
+              kind: 'object',
+              type: 'Slot',
+              isRequired: true,
+              fromFields: ['slotAt'],
+              toFields: ['at'],
+            },
             posts: { kind: 'object', type: 'Post', isList: true, relationName: 'PostToUser' },
+          },
+        },
+        Slot: {
+          fields: {
+            at: { kind: 'scalar', type: 'DateTime', isRequired: true },
           },
         },
         Org: {
@@ -857,6 +870,24 @@ describe('toPrisma plan optimizations', () => {
     expect(getWhere(toPrisma({ field: 'tenant', operator: Operator.notExists }, fkOpts))).toEqual({
       OR: [],
     });
+
+    // Forward-FK parity across columnCompare (LHS & RHS), validateRule, and DateRule.
+    const fkLhsCol = { field: 'org.id', operator: Operator.equals, path: 'tenantId' };
+    const fkRhsCol = { field: 'tenantId', operator: Operator.equals, path: 'org.id' };
+    expect(validateRule(fkLhsCol, { target: 'toPrisma', ...fkOpts }).ok).toBe(true);
+    expect(validateRule(fkRhsCol, { target: 'toPrisma', ...fkOpts }).ok).toBe(true);
+    expect(getWhere(toPrisma(fkLhsCol, fkOpts))).toEqual({
+      orgId: { equals: { __field: { model: 'User', field: 'tenantId' } } },
+    });
+    expect(getWhere(toPrisma(fkRhsCol, fkOpts))).toEqual({
+      tenantId: { equals: { __field: { model: 'User', field: 'orgId' } } },
+    });
+    const cutoff = new Date('2026-01-01T00:00:00.000Z');
+    expect(
+      getWhere(
+        toPrisma({ field: 'slot.at', dateOperator: DateOperator.after, value: cutoff }, fkOpts),
+      ),
+    ).toEqual({ slotAt: { gt: cutoff } });
 
     // Parent-key pushdown into positive `groupBy` step.
     const posPlan = toPrisma(

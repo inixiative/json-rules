@@ -43,11 +43,12 @@ const uniqueArms = (arms: readonly Condition[], state: BuilderState): Condition[
  *  still compiling every arm so validation/refusal errors always surface. */
 const buildLogicalGroup = (
   arms: readonly Condition[],
-  identity: 'TRUE' | 'FALSE',
-  absorber: 'TRUE' | 'FALSE',
-  joiner: ' AND ' | ' OR ',
+  kind: 'AND' | 'OR',
   state: BuilderState,
 ): string => {
+  const isAnd = kind === 'AND';
+  const identity = isAnd ? 'TRUE' : 'FALSE';
+  const absorber = isAnd ? 'FALSE' : 'TRUE';
   if (arms.length === 0) return identity;
   const beforeGroup = snapshotState(state);
   const kept: string[] = [];
@@ -65,15 +66,14 @@ const buildLogicalGroup = (
     }
   }
   if (absorbed) return absorber;
-  if (kept.length === 0) return identity;
-  return kept.length === 1 ? kept[0] : `(${kept.join(joiner)})`;
+  return foldSqlArms(kept, kind);
 };
 
 export const buildAll = (all: All, state: BuilderState): string =>
-  buildLogicalGroup(all.all, 'TRUE', 'FALSE', ' AND ', state);
+  buildLogicalGroup(all.all, 'AND', state);
 
 export const buildAny = (any: Any, state: BuilderState): string =>
-  buildLogicalGroup(any.any, 'FALSE', 'TRUE', ' OR ', state);
+  buildLogicalGroup(any.any, 'OR', state);
 
 /** Compile a discarded branch purely to surface validation/refusal errors, then restore state. */
 const compileAndRestoreBranch = (condition: Condition, state: BuilderState): void => {

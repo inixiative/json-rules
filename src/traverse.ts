@@ -311,9 +311,7 @@ export const getConditionShapeKeys = (shape: ConditionShape): ConditionShapeKeys
 /** What a condition node is — exactly one of the grammar's node kinds — or null when it is not
  *  an object or its keys name more than one (a node every rail would read differently). */
 export const conditionShape = (value: unknown): ConditionShape | null => {
-  if (typeof value !== 'object' || value === null) return null;
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return null;
+  if (!isPlainObject(value)) return null;
   const node = value as Record<string, unknown>;
   let shape: ConditionShape | null = null;
   if ('all' in node) shape = 'all';
@@ -414,31 +412,28 @@ export const canonicalKey = (
       items.push(itemKey);
     }
     if (ok && Reflect.ownKeys(value).length === value.length + 1) result = `[${items.join(',')}]`;
-  } else {
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype === Object.prototype || prototype === null) {
-      const record = value as Record<string, unknown>;
-      const keys = Object.keys(record);
-      if (Reflect.ownKeys(record).length === keys.length) {
-        keys.sort();
-        const entries: string[] = [];
-        let ok = true;
-        for (let i = 0; i < keys.length; i++) {
-          const key = keys[i];
-          const descriptor = Object.getOwnPropertyDescriptor(record, key);
-          if (!descriptor?.enumerable || !('value' in descriptor)) {
-            ok = false;
-            break;
-          }
-          const entryKey = canonicalKey(descriptor.value, keyCache);
-          if (entryKey === null) {
-            ok = false;
-            break;
-          }
-          entries.push(`${JSON.stringify(key)}:${entryKey}`);
+  } else if (isPlainObject(value)) {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (Reflect.ownKeys(record).length === keys.length) {
+      keys.sort();
+      const entries: string[] = [];
+      let ok = true;
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        const descriptor = Object.getOwnPropertyDescriptor(record, key);
+        if (!descriptor?.enumerable || !('value' in descriptor)) {
+          ok = false;
+          break;
         }
-        if (ok) result = `{${entries.join(',')}}`;
+        const entryKey = canonicalKey(descriptor.value, keyCache);
+        if (entryKey === null) {
+          ok = false;
+          break;
+        }
+        entries.push(`${JSON.stringify(key)}:${entryKey}`);
       }
+      if (ok) result = `{${entries.join(',')}}`;
     }
   }
   keyCache?.set(objectValue, result);

@@ -2,7 +2,7 @@ import { isPlainObject } from 'lodash-es';
 import type { LensFieldMap } from '../fieldMap/types';
 import { asToOneFilter, conjunctsOf } from './foldRelations/parse';
 import { andWhere, isLogicalKey } from './logical';
-import { isEmittedStepRef, recordRefs, referencedStepIndices } from './sentinels';
+import { isEmittedStepRef, recordRefs, referencedStepIndices, withRefs } from './sentinels';
 import type { GroupByStep, PrismaWhere, WhereStep } from './types';
 
 type StepRefEntry = { parentKey: string; stepIndex: number };
@@ -112,10 +112,7 @@ export const scopeGroupBySteps = (
         if (!filters || !step) continue;
         const pushed = filters.map((filter) => ({ [step.extract]: filter }));
         const nextArgs = { ...step.args, where: andWhere([...pushed, step.args.where]) };
-        const refs = recordRefs(nextArgs);
-        scopedSteps[stepIndex] = refs.length
-          ? { ...step, args: nextArgs, refs }
-          : { ...step, args: nextArgs };
+        scopedSteps[stepIndex] = withRefs({ ...step, args: nextArgs }, nextArgs);
       }
     }
 

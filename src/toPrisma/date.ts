@@ -6,6 +6,7 @@ import { noCompiledForm, rangeExprRequired, unknownOperator } from '../errors';
 import { isRelationEntry } from '../fieldMap/entry';
 import { entryKind, fieldShape, isJsonShape } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
+import { forwardFkWalk } from '../fieldMap/walk';
 import { orderPair, readPair } from '../number';
 import { DateOperator } from '../operator';
 import {
@@ -32,6 +33,8 @@ export const buildDateRule = (rule: DateRule, options?: ToPrismaOptions): Prisma
   // number.
   const map = options?.map as LensFieldMap | undefined;
   const walk = walkField(rule.field, options);
+  const fk = forwardFkWalk(walk, map, { walkField: (path) => walkField(path, options) });
+  if (fk) return buildDateRule({ ...rule, field: fk.path }, options);
   const shape = fieldShape(walk);
   if (isJsonShape(shape))
     throw noCompiledForm(

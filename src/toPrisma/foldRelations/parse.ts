@@ -55,26 +55,40 @@ const hasNonEmptyFilter = (where: PrismaWhere): boolean => {
   return false;
 };
 
+const singleRelationEntry = (
+  arm: PrismaWhere,
+  map: LensFieldMap,
+  model: string,
+  isList: boolean,
+): { key: string; target: string; record: PrismaWhere; valueKeys: string[] } | null => {
+  const keys = Object.keys(arm);
+  if (keys.length !== 1) return null;
+  const target = directRelationTarget(map, model, keys[0], isList);
+  if (!target) return null;
+  const value = arm[keys[0]];
+  if (!isPlainObject(value)) return null;
+  const record = value as PrismaWhere;
+  return { key: keys[0], target, record, valueKeys: Object.keys(record) };
+};
+
 export const asToOneFilter = (
   arm: PrismaWhere,
   map: LensFieldMap,
   model: string,
 ): ToOneFilter | null => {
-  const keys = Object.keys(arm);
-  if (keys.length !== 1) return null;
-  const target = directRelationTarget(map, model, keys[0], false);
-  if (!target) return null;
-  const value = arm[keys[0]];
-  if (!isPlainObject(value)) return null;
-  const record = value as PrismaWhere;
-  const valueKeys = Object.keys(record);
-  if (valueKeys.includes('isNot')) return null;
-  if (valueKeys.includes('is')) {
-    if (valueKeys.length !== 1 || !isPlainObject(record.is)) return null;
-    return { key: keys[0], target, hasIsWrapper: true, inner: record.is as PrismaWhere };
+  const entry = singleRelationEntry(arm, map, model, false);
+  if (!entry || entry.valueKeys.includes('isNot')) return null;
+  if (entry.valueKeys.includes('is')) {
+    if (entry.valueKeys.length !== 1 || !isPlainObject(entry.record.is)) return null;
+    return {
+      key: entry.key,
+      target: entry.target,
+      hasIsWrapper: true,
+      inner: entry.record.is as PrismaWhere,
+    };
   }
-  if (!hasNonEmptyFilter(record)) return null;
-  return { key: keys[0], target, hasIsWrapper: false, inner: record };
+  if (!hasNonEmptyFilter(entry.record)) return null;
+  return { key: entry.key, target: entry.target, hasIsWrapper: false, inner: entry.record };
 };
 
 export const asToManyFilter = (
@@ -83,18 +97,16 @@ export const asToManyFilter = (
   map: LensFieldMap,
   model: string,
 ): ToManyFilter | null => {
-  const keys = Object.keys(arm);
-  if (keys.length !== 1) return null;
-  const target = directRelationTarget(map, model, keys[0], true);
-  if (!target) return null;
-  const value = arm[keys[0]];
-  if (!isPlainObject(value)) return null;
-  const record = value as PrismaWhere;
-  const valueKeys = Object.keys(record);
-  if (valueKeys.length !== 1 || valueKeys[0] !== operator || !isPlainObject(record[operator])) {
+  const entry = singleRelationEntry(arm, map, model, true);
+  if (
+    !entry ||
+    entry.valueKeys.length !== 1 ||
+    entry.valueKeys[0] !== operator ||
+    !isPlainObject(entry.record[operator])
+  ) {
     return null;
   }
-  return { key: keys[0], target, inner: record[operator] as PrismaWhere };
+  return { key: entry.key, target: entry.target, inner: entry.record[operator] as PrismaWhere };
 };
 
 export const wrapToOne = (key: string, inner: PrismaWhere, hasIsWrapper: boolean): PrismaWhere => {

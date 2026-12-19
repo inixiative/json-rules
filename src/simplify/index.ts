@@ -17,12 +17,7 @@ import { simplifyAllMembership, simplifyAnyMembership } from './membership';
 import { simplifyAllPresence } from './presence';
 
 const ALL_PASSES: ReadonlyArray<(arms: Condition[], ctx: SimplifyContext) => Condition[] | false> =
-  [
-    simplifyAllPresence,
-    (arms) => simplifyAllMembership(arms),
-    simplifyAllIntervals,
-    simplifyAllArrays,
-  ];
+  [simplifyAllPresence, simplifyAllMembership, simplifyAllIntervals, simplifyAllArrays];
 
 const simplifyAll = (rawArms: Condition[], ctx: SimplifyContext): Condition => {
   const normalized = normalizeBooleanArms(rawArms, {

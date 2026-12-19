@@ -3,7 +3,7 @@ import type { GroupByStep, PrismaStep, WhereStep } from './types';
 
 /** Drop groupBy steps unreachable from the final `where` (e.g. from folded-away arms) and compact
  *  surviving `{ __step }` indices in-place on freshly emitted sentinels. */
-export const pruneUnreferencedSteps = (
+export const pruneUnreachableSteps = (
   groupBySteps: (GroupByStep & { refs?: SentinelRef[] })[],
   whereStep: WhereStep & { refs?: SentinelRef[] },
 ): PrismaStep[] => {

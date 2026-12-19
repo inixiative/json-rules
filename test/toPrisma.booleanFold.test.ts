@@ -223,13 +223,13 @@ describe('toPrisma folding keeps groupBy step state coherent', () => {
   const groupBySteps = (plan: ReturnType<typeof toPrisma>) =>
     plan.steps.filter((s): s is GroupByStep => s.operation === 'groupBy');
 
-  it('`if: count, then: true` folds to match-all and prunes the unreferenced groupBy step', () => {
+  it('`if: count, then: true` folds to match-all and prunes the unreachable groupBy step', () => {
     const plan = toPrisma({ if: twoPosts, then: true }, opts);
     expect(groupBySteps(plan)).toHaveLength(0);
     expect(getWhere(plan)).toEqual({});
   });
 
-  it('`any: [count, true]` folds to match-all and prunes the unreferenced groupBy step', () => {
+  it('`any: [count, true]` folds to match-all and prunes the unreachable groupBy step', () => {
     const plan = toPrisma({ any: [twoPosts, true] }, opts);
     expect(groupBySteps(plan)).toHaveLength(0);
     expect(getWhere(plan)).toEqual({});

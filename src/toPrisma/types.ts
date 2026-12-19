@@ -42,5 +42,5 @@ export type ToPrismaOptions = CompileOptions & {
 export type PrismaBuildState = {
   steps: GroupByStep[];
   /** Canonical key → step index for deduplicating identical groupBy steps within one compile. */
-  stepKeys?: Map<string, number>;
+  stepIndexByKey?: Map<string, number>;
 };

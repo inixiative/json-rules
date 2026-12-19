@@ -1,6 +1,13 @@
 import { separatedKey } from '@inixiative/field-map';
+import { intersectionBy, uniqBy } from 'lodash-es';
 import { DateOperator, Operator } from '../operator';
-import { comparatorOf, isNumericKind, NEGATED_OPERATORS } from '../operatorCatalog';
+import {
+  comparatorOf,
+  isNumericAggregateMode,
+  isNumericKind,
+  NEGATED_OPERATORS,
+  operatorForComparator,
+} from '../operatorCatalog';
 import { canonicalKey, conditionShape } from '../traverse';
 import type { Condition } from '../types';
 import {
@@ -30,17 +37,6 @@ type IntervalLeaf = {
   upper?: IntervalBound;
   exact?: KeyedPoint[];
 };
-
-const BOUND_OPERATORS = {
-  date: {
-    lower: { open: DateOperator.after, closed: DateOperator.onOrAfter },
-    upper: { open: DateOperator.before, closed: DateOperator.onOrBefore },
-  },
-  field: {
-    lower: { open: Operator.greaterThan, closed: Operator.greaterThanEquals },
-    upper: { open: Operator.lessThan, closed: Operator.lessThanEquals },
-  },
-} as const;
 
 const keyedPointOf = (value: unknown, kind: 'number' | 'date'): KeyedPoint | null => {
   if (kind === 'number') {
@@ -94,8 +90,8 @@ const parseBounds = (
 };
 
 const asIntervalLeaf = (arm: Condition, ctx: SimplifyContext): IntervalLeaf | null => {
-  if (typeof arm !== 'object' || arm === null) return null;
   const shape = conditionShape(arm);
+  if (!shape) return null;
   const node = arm as Record<string, unknown>;
   if (typeof node.field !== 'string') return null;
 
@@ -125,7 +121,7 @@ const asIntervalLeaf = (arm: Condition, ctx: SimplifyContext): IntervalLeaf | nu
   }
   if (shape === 'aggregate' && hasOnlyDefinedKeys(node, AGGREGATE_KEYS)) {
     const mode = (node.aggregate as { mode?: string } | undefined)?.mode;
-    if (mode !== 'sum' && mode !== 'avg') return null;
+    if (!isNumericAggregateMode(mode)) return null;
     const bounds = parseBounds(String(node.operator), 'field', node.value, 'number');
     if (!bounds) return null;
     const { operator: _operator, value: _value, ...rest } = node;
@@ -178,44 +174,46 @@ const emitInterval = (
   if (lower?.inclusive && upper?.inclusive) {
     return [build(Operator.between, [lower.value, upper.value])];
   }
-  const table = isDate ? BOUND_OPERATORS.date : BOUND_OPERATORS.field;
+  const family = isDate ? 'date' : 'field';
   const out: Condition[] = [];
-  if (lower) out.push(build(lower.inclusive ? table.lower.closed : table.lower.open, lower.value));
-  if (upper) out.push(build(upper.inclusive ? table.upper.closed : table.upper.open, upper.value));
+  if (lower) {
+    const op = operatorForComparator(lower.inclusive ? 'gte' : 'gt', family);
+    if (op) out.push(build(op, lower.value));
+  }
+  if (upper) {
+    const op = operatorForComparator(upper.inclusive ? 'lte' : 'lt', family);
+    if (op) out.push(build(op, upper.value));
+  }
   return out;
 };
 
 const intersectGroup = (leaves: readonly IntervalLeaf[]): Condition[] | 'contradiction' => {
   let lower: IntervalBound | null = null;
   let upper: IntervalBound | null = null;
-  let allowed: Map<number, IntervalPoint> | null = null;
+  let allowed: KeyedPoint[] | null = null;
 
   for (const leaf of leaves) {
     if (leaf.lower) lower = tightenBound(lower, leaf.lower, true);
     if (leaf.upper) upper = tightenBound(upper, leaf.upper, false);
     if (leaf.exact) {
-      const incoming = new Map<number, IntervalPoint>();
-      for (const point of leaf.exact) {
-        if (!incoming.has(point.numeric)) incoming.set(point.numeric, point.value);
-      }
-      if (allowed === null) {
-        allowed = incoming;
-      } else {
-        for (const key of allowed.keys()) {
-          if (!incoming.has(key)) allowed.delete(key);
-        }
-      }
-      if (allowed.size === 0) return 'contradiction';
+      allowed =
+        allowed === null
+          ? uniqBy(leaf.exact, (point) => point.numeric)
+          : intersectionBy(allowed, leaf.exact, (point) => point.numeric);
+      if (allowed.length === 0) return 'contradiction';
     }
   }
 
   if (allowed !== null) {
-    const kept: IntervalPoint[] = [];
-    for (const [numeric, point] of allowed) {
-      if (lower && (lower.inclusive ? numeric < lower.numeric : numeric <= lower.numeric)) continue;
-      if (upper && (upper.inclusive ? numeric > upper.numeric : numeric >= upper.numeric)) continue;
-      kept.push(point);
-    }
+    const kept = allowed
+      .filter(({ numeric }) => {
+        if (lower && (lower.inclusive ? numeric < lower.numeric : numeric <= lower.numeric))
+          return false;
+        if (upper && (upper.inclusive ? numeric > upper.numeric : numeric >= upper.numeric))
+          return false;
+        return true;
+      })
+      .map((point) => point.value);
     return kept.length === 0 ? 'contradiction' : emitInterval(leaves[0], null, null, kept);
   }
 

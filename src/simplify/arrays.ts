@@ -16,7 +16,6 @@ type ArrayArmEntry = { index: number; condition: Condition };
 type PlainArrayItem = { bucket: string; rule: ArrayRule & { field: string } };
 
 const asPlainArrayItem = (arm: Condition): PlainArrayItem | null => {
-  if (typeof arm !== 'object' || arm === null) return null;
   if (conditionShape(arm) !== 'array') return null;
   const rule = arm as ArrayRule;
   if (typeof rule.field !== 'string' || rule.error !== undefined || hasWindow(rule as WindowFields))
@@ -47,7 +46,7 @@ export const simplifyAllArrays = (arms: Condition[], ctx: SimplifyContext): Cond
   const edits = emptyArmEdits();
   for (const [field, { indices, items }] of groupArms(arms, asPlainArrayItem)) {
     let hasEmpty = false;
-    let requiresRow = false;
+    let hasElementRequirement = false;
     const notEmptyIndices: number[] = [];
     const noneArms: ArrayArmEntry[] = [];
     const allArms: ArrayArmEntry[] = [];
@@ -61,11 +60,11 @@ export const simplifyAllArrays = (arms: Condition[], ctx: SimplifyContext): Cond
         noneArms.push({ index, condition: rule.condition });
       else if (rule.arrayOperator === ArrayOperator.all && rule.condition !== undefined)
         allArms.push({ index, condition: rule.condition });
-      else if (requiresElement(rule) && rule.condition !== undefined) requiresRow = true;
+      else if (requiresElement(rule) && rule.condition !== undefined) hasElementRequirement = true;
     }
 
-    if (hasEmpty && (notEmptyIndices.length > 0 || requiresRow)) return false;
-    if (requiresRow) for (const index of notEmptyIndices) edits.drop.add(index);
+    if (hasEmpty && (notEmptyIndices.length > 0 || hasElementRequirement)) return false;
+    if (hasElementRequirement) for (const index of notEmptyIndices) edits.drop.add(index);
     mergeArrayArms(field, ArrayOperator.none, noneArms, ctx.any, edits);
     mergeArrayArms(field, ArrayOperator.all, allArms, ctx.all, edits);
   }

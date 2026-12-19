@@ -117,12 +117,12 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | re-export a module | — | No `export * from`: every public name is listed. |
 | compare (SQL) | `src/toSql/compare.ts` | — |
 | offset | `src/offset.ts`, one module per rail | — |
-| normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`) | Shared by `src/traverse.ts`, `src/simplify/`, `src/toPrisma/logical.ts`, `src/toPrisma/foldRelations/`, and `src/toSql/logical.ts`. |
+| normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`, `pruneAbsentArms`) | Shared by `src/traverse.ts`, `src/simplify/`, `src/toPrisma/logical.ts`, `src/toPrisma/foldRelations/`, and `src/toSql/logical.ts`. |
 | tighten ordered intervals | `src/simplify/intervals.ts` (`simplifyAllIntervals`) | Tightens ordered numeric, Date, and `sum`/`avg` aggregate intervals under `all`. |
 | fold Prisma relation filters | `src/toPrisma/foldRelations/` | Post-compile Prisma to-one/to-many and absent-hop folding. |
-| prune Prisma plan steps | `src/toPrisma/pruneSteps.ts` (`pruneUnreferencedSteps`) | Drops unreachable `groupBy` steps and compacts `{ __step }` refs. |
+| prune Prisma plan steps | `src/toPrisma/pruneSteps.ts` (`pruneUnreachableSteps`) | Drops unreachable `groupBy` steps and compacts `{ __step }` refs. |
 | scope Prisma groupBy steps | `src/toPrisma/scopeSteps.ts` (`scopeGroupBySteps`) | Pushes sibling parent-key filters into unshared `groupBy` steps to narrow scans by FK. |
-| short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkPath`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
+| short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkWalk`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
 | memoize field-map walks per compile | `src/fieldMap/walk.ts` (`walkFieldCached`), `src/toPrisma/walk.ts`, `src/toSql/walk.ts` | Call-scoped memo over `walkFieldPath`, keeping `walk` out of compiler leaf signatures. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

@@ -2,19 +2,19 @@ import { columnCompareProblem } from '../columnCompare';
 import { compileFieldLiteral } from '../compileLiteral';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
-import { assertNotFuzzy, noCompiledForm, relationNotValue } from '../errors';
-import { hasNoOperand, isExistenceTest, listMembership, lowerStrings } from '../field';
+import { assertNotFuzzy, noCompiledForm } from '../errors';
+import { hasNoOperand, listMembership, lowerStrings } from '../field';
 import {
   acceptsEmptyString,
   comparesText,
+  isJsonShape,
   isRootRequiredColumn,
   readsText,
 } from '../fieldMap/shape';
-import { fieldEntry, forwardFkPath } from '../fieldMap/walk';
+import { fieldEntry, forwardFkPath, rewriteForwardFkRule } from '../fieldMap/walk';
 import { isOrderedValue, orderPair, readOrderedPair, readPair, splitNull } from '../number';
 import { Operator } from '../operator';
 import {
-  ABSENT_MATCHING_NULL_OPERATORS,
   CONTAINS_OPERATORS,
   EQUALITY_OPERATORS,
   getValueShape,
@@ -47,32 +47,19 @@ export const buildFieldRule = (
 ): string => {
   assertNotFuzzy(rule);
   const walk = computed ? undefined : walkField(rule.field, state);
-  if (!computed && walk?.kind === 'direct') {
-    if (walk.entry.kind === 'object') {
-      if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
-      const fk = forwardFkPath(walk, state.map, 'relation');
-      if (fk) {
-        const op = ABSENT_MATCHING_NULL_OPERATORS.includes(rule.operator)
-          ? Operator.notExists
-          : Operator.exists;
-        return buildFieldRule({ field: fk, operator: op }, state);
-      }
-    } else {
-      const fk = forwardFkPath(walk, state.map, 'key');
-      if (fk) return buildFieldRule({ ...rule, field: fk }, state);
-    }
+  if (!computed) {
+    const fkRule = rewriteForwardFkRule(rule, walk, state.map);
+    if (fkRule) return buildFieldRule(fkRule, state);
   }
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   const resolved: FieldSql = computed
     ? { sql: computed.lhs, shape: 'scalar' }
     : resolveField(rule.field, state);
-  // A to-one relation as a field exists or not: its key is not a value to compare.
-  if (resolved.shape === 'relation' && !isExistenceTest(rule)) throw relationNotValue(rule.field);
   // A column can be NULL unless the map declares a non-Json root column NOT NULL; a computed
   // left-hand side is nullable only when its computation says so (a sum coalesces to 0, an
   // average over no values is NULL).
-  const isJson = resolved.shape === 'json' || resolved.shape === 'json-path';
-  const rootRequired = isRootRequiredColumn(walk) && !isJson && resolved.shape !== 'list';
+  const isJson = isJsonShape(resolved.shape);
+  const rootRequired = isRootRequiredColumn(walk) && !isJson;
   const nullable = computed ? (computed.nullable ?? false) : !rootRequired;
   // A column compared with a column: an enum on either side compares exactly, natively, or not at
   // all.
@@ -127,11 +114,7 @@ export const buildFieldRule = (
   }
   // check() compares a Json value as JSON, never across types; SQL would compare its text.
   const refuseJsonOperand = (operand: ResolvedRhs): void => {
-    if (
-      operand.type === 'column' &&
-      !operand.computed &&
-      (operand.shape === 'json' || operand.shape === 'json-path')
-    )
+    if (operand.type === 'column' && !operand.computed && isJsonShape(operand.shape))
       throw noCompiledForm(
         'toSql',
         `'${rule.field}' compared with a Json value read per row`,
@@ -218,10 +201,10 @@ export const buildFieldRule = (
         return rule.operator === Operator.contains ? has : `NOT ${has}`;
       }
       if (entry?.kind !== 'enum') {
-        const memberArr = nextParam(state, [rhs.value]);
-        const has = `${field} @> ${memberArr}`;
+        const memberArray = nextParam(state, [rhs.value]);
+        const has = `${field} @> ${memberArray}`;
         if (rule.operator === Operator.contains) return has;
-        return isRootRequiredColumn(walk) ? `NOT (${has})` : orNullSql(field, `NOT (${has})`);
+        return nullable ? orNullSql(field, `NOT (${has})`) : `NOT (${has})`;
       }
       const member = nextParam(state, rhs.value);
       const has = `array_position(${field}, ${member}) IS NOT NULL`;
@@ -259,8 +242,11 @@ export const buildFieldRule = (
   // Every negation carries the NULL rows explicitly (see ./compare).
   const orNull = (expr: string): string => (nullable ? orNullSql(field, expr) : expr);
   let rhsWalk = columnPath === null ? undefined : walkField(columnPath, state);
-  const rhsFk = forwardFkPath(rhsWalk, state.map, 'key');
-  if (rhsFk) rhsWalk = walkField(rhsFk, state);
+  let rhsFk = forwardFkPath(rhsWalk, state.map);
+  while (rhsFk) {
+    rhsWalk = walkField(rhsFk, state);
+    rhsFk = forwardFkPath(rhsWalk, state.map);
+  }
   const rhsNullable = columnPath === null || !isRootRequiredColumn(rhsWalk);
   const bothRequired = !nullable && !rhsNullable;
 

@@ -6,13 +6,13 @@ import {
   supportsQueryMode,
 } from '../engineGlobals';
 import { assertNotFuzzy, assertOrderableOperand, noCompiledForm } from '../errors';
-import { comparesText, type FieldShape, ruleShapeOfWalk } from '../fieldMap/shape';
+import { comparesText, type FieldShape, isJsonShape, ruleShapeOfWalk } from '../fieldMap/shape';
 import { orderPair, readPair } from '../number';
 import { Operator } from '../operator';
 import { comparatorOf, ORDERED_OPERATORS } from '../operatorCatalog';
 import { escapeLikePattern } from '../toSql/quoting';
 import type { Rule } from '../types';
-import { isJson, nullOf } from './mapFilter';
+import { nullOf } from './mapFilter';
 import { offsetNumber } from './offset';
 import type { PrismaWhere, ToPrismaOptions } from './types';
 import { dateConfigOf, readSource } from './valueSource';
@@ -34,14 +34,14 @@ export const equalityFilter = (
   mode: { mode?: 'insensitive' },
   shape: FieldShape,
 ): PrismaWhere => {
-  if (mode.mode && isJson(shape) && Array.isArray(value)) {
+  if (mode.mode && isJsonShape(shape) && Array.isArray(value)) {
     throw noCompiledForm(
       'toPrisma',
       `A case-insensitive comparison of a Json value with the list ${JSON.stringify(value)}`,
     );
   }
   if (!mode.mode || typeof value !== 'string') return { [key]: value, ...mode };
-  if (!isJson(shape)) return { [key]: escapeLikePattern(value), ...mode };
+  if (!isJsonShape(shape)) return { [key]: escapeLikePattern(value), ...mode };
   // biome-ignore lint/suspicious/noControlCharactersInRegex: JSON text escapes them.
   if (/[%_\\"\u0000-\u001f]/.test(value)) {
     throw noCompiledForm(
@@ -75,7 +75,7 @@ export const queryMode = (
 };
 
 /** The comparison value: the rule's value source, coerced to the field, moved by its offset. */
-export const resolveRuleValue = (rule: Rule, options?: ToPrismaOptions): unknown => {
+export const compileRuleValue = (rule: Rule, options?: ToPrismaOptions): unknown => {
   const value = compileFieldLiteral(
     rule,
     readSource(rule),
@@ -102,7 +102,7 @@ export const comparisonFilterWithValue = (
       }
       return { has: value };
     }
-    const key = isJson(shape) ? JSON_MATCH[op] : op;
+    const key = isJsonShape(shape) ? JSON_MATCH[op] : op;
     // Prisma matches with LIKE and passes % and _ through: escape them, as toSql does.
     const literal = typeof value === 'string' ? escapeLikePattern(value) : value;
     return { [key]: literal, ...ci(value) };
@@ -155,7 +155,7 @@ export const comparisonFilter = (rule: Rule, options?: ToPrismaOptions): unknown
     rule,
     options,
     ruleShapeOfWalk(walk, rule.coerceType),
-    resolveRuleValue(rule, options),
+    compileRuleValue(rule, options),
   );
 };
 

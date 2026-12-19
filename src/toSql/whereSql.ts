@@ -1,12 +1,11 @@
 import { modelOf } from '@inixiative/field-map';
-import { normalizeBooleanArms } from '../algebra';
 import { compileFieldLiteral } from '../compileLiteral';
 import { DEFAULT_ZONE } from '../dateExpr';
 import { engineGlobals, isSqlDialect, SqlDialect } from '../engineGlobals';
 import { relationNotValue, UsageError, unrecognizedCondition } from '../errors';
 import { hasNoOperand, isExistenceTest } from '../field';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
-import { entryKind, fieldShape, isRootRequiredColumn } from '../fieldMap/shape';
+import { entryKind, fieldShape, isJsonShape, isRootRequiredColumn } from '../fieldMap/shape';
 import type { FieldMapSet, LensFieldMap } from '../fieldMap/types';
 import type { MapWalkResult } from '../fieldMap/walk';
 import { leafFitViolations } from '../lens/fieldFit';
@@ -19,6 +18,7 @@ import { relationKeys } from '../toPrisma/relationUtils';
 import { conditionShape } from '../traverse';
 import type { ArrayRule, Condition, Rule } from '../types';
 import { noOperandSql, orNull } from './compare';
+import { foldSqlArms } from './logical';
 import {
   buildAll,
   buildArray,
@@ -159,17 +159,19 @@ const buildWhere = (condition: Condition, ctx: WhereSqlContext): string => {
       return buildAll(condition, ctx);
     case 'any': {
       if (!Array.isArray(node.any)) throw unrecognizedCondition(condition);
-      const compiled = (node.any as Condition[]).map((c) => buildWhere(c, ctx));
-      const normalized = normalizeBooleanArms(compiled, {
-        isAbsorber: (arm) => arm === 'TRUE',
-        isIdentity: (arm) => arm === 'FALSE',
-        sameKindChildren: () => null,
-        keyOf: (arm) => arm,
-      });
-      if (normalized === 'absorbed') return 'TRUE';
-      if (normalized.arms.length === 0) return 'FALSE';
-      if (normalized.arms.length === 1) return normalized.arms[0];
-      return `(${normalized.arms.join(' OR ')})`;
+      const flatAny = (arms: Condition[]): Condition[] =>
+        arms.flatMap((arm) =>
+          typeof arm === 'object' &&
+          arm !== null &&
+          conditionShape(arm) === 'any' &&
+          Array.isArray((arm as { any?: unknown }).any)
+            ? flatAny((arm as { any: Condition[] }).any)
+            : [arm],
+        );
+      return foldSqlArms(
+        flatAny(node.any as Condition[]).map((c) => buildWhere(c, ctx)),
+        'OR',
+      );
     }
     case 'field':
       return buildField(condition as Rule, ctx);
@@ -253,7 +255,7 @@ const columnOf = (rule: Rule, walk: MapWalkResult, ctx: WhereSqlContext): string
     );
   // A Json column's existence is not `IS NULL` either: a stored JSON null is a value to SQL and
   // null to check() (toSql writes NULLIF(col, 'null'::jsonb); toPrisma, AnyNull).
-  if (shape === 'json' || shape === 'json-path') throw refuse(`the Json value '${rule.field}'`);
+  if (isJsonShape(shape)) throw refuse(`the Json value '${rule.field}'`);
   if (existence) return ctx.column(rule.field);
   if (shape === 'instant') throw refuse(`the date '${rule.field}'`);
   if (shape === 'list') throw refuse(`the list '${rule.field}'`);

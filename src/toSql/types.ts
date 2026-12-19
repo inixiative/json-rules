@@ -22,7 +22,7 @@ export type BuilderState = {
   joinRegistry?: Map<string, string>;
   // Call-scoped memo for canonicalKey during sibling arm deduplication
   keyCache?: WeakMap<object, string | null>;
-  // Call-scoped memo for walkWith per (model, field)
+  // Call-scoped memo for walkFieldPath per (model, field)
   walkCache?: Map<string, MapWalkResult | undefined>;
 };
 

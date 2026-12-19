@@ -1,7 +1,11 @@
 import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
+import { relationNotValue } from '../errors';
+import { isExistenceTest } from '../field';
+import { Operator } from '../operator';
+import { NULL_MATCHING_EXISTENCE_OPERATORS } from '../operatorCatalog';
 import { pathSegments } from '../scope';
 import { someCondition } from '../traverse';
-import type { Condition } from '../types';
+import type { Condition, Rule } from '../types';
 import { parseEndpointKey } from './endpointKey.ts';
 import { isJsonEntry, isRelationEntry } from './entry';
 import type { FieldMapEntry, LensFieldMap } from './types';
@@ -130,7 +134,7 @@ export const walkWith = (
   model: string | undefined,
 ): MapWalkResult | undefined => (map && model ? walkFieldPath(field, map, model) : undefined);
 
-/** Memoized `walkWith` keyed by `(model, field)` inside a call-scoped cache map. */
+/** Memoized `walkFieldPath` keyed by `(model, field)` inside a call-scoped cache map. */
 export const walkFieldCached = (
   cache: Map<string, MapWalkResult | undefined>,
   field: string,
@@ -169,55 +173,81 @@ export const optionalToOneHops = (walk: MapWalkResult): string[] => {
 };
 
 /**
- * When a `direct` walk crosses a single-column forward FK solely to read its target key
- * (`mode: 'key'`, e.g. `org.id` → `orgId`, `a.org.id` → `a.orgId`) or ends on a forward-FK
- * to-one relation for an existence test (`mode: 'relation'`, e.g. `org` → `orgId`), return the
- * equivalent local FK path so SQL and Prisma query the FK column directly without joining the
- * related table. Returns null unless the FK column is declared as a matching scalar/enum on the
- * owning model.
+ * The declared scalar/enum FK column entries on `fromModel` for a forward to-one relation
+ * (`fromFields` matching `toFields`, every FK column declared non-relation, non-list, non-Json).
+ * Null when the relation is a list, a reverse relation, or lacks matching declared FK columns.
+ */
+export const forwardFkColumns = (
+  map: LensFieldMap,
+  fromModel: string,
+  entry: FieldMapEntry,
+): FieldMapEntry[] | null => {
+  if (entry.kind !== 'object' || entry.isList) return null;
+  if (!entry.fromFields?.length || entry.fromFields.length !== entry.toFields?.length) return null;
+  const cols: FieldMapEntry[] = [];
+  for (const fkName of entry.fromFields) {
+    const fk = fieldOf(map, fromModel, fkName);
+    if (!fk || isRelationEntry(fk) || fk.isList || isJsonEntry(fk)) return null;
+    cols.push(fk);
+  }
+  return cols;
+};
+
+/**
+ * Under enforced DB FK referential integrity, rewrite a `direct` walk across a single-column
+ * forward FK into the owning model's local FK path so SQL and Prisma query the FK column directly
+ * without joining the related table:
+ * - relation walk (for existence tests): `org` → `orgId`, `a.org` → `a.orgId`
+ * - target-key walk: `org.id` → `orgId`, `a.org.id` → `a.orgId`
  */
 export const forwardFkPath = (
   walk: MapWalkResult | undefined,
   map: LensFieldMap | undefined,
-  mode: 'key' | 'relation',
 ): string | null => {
   if (!map || walk?.kind !== 'direct' || toManyHop(walk.hops)) return null;
-  if (mode === 'relation') {
-    const rel = walk.entry;
-    if (rel.kind !== 'object' || rel.isList) return null;
-    if (rel.fromFields?.length !== 1 || rel.toFields?.length !== 1) return null;
-    const fkName = rel.fromFields[0];
-    const fkEntry = fieldOf(map, walk.model, fkName);
-    if (!fkEntry || isRelationEntry(fkEntry) || fkEntry.isList) {
-      return null;
-    }
-    return walk.hops
-      .map((h) => h.field)
-      .concat(fkName)
-      .join('.');
+  const isRel = walk.entry.kind === 'object';
+  let ownerModel: string;
+  let rel: FieldMapEntry;
+  let prefix: string | undefined;
+  if (isRel) {
+    ownerModel = walk.model;
+    rel = walk.entry;
+    prefix = walk.hops.at(-1)?.prefix;
+  } else {
+    if (walk.hops.length === 0 || isRelationEntry(walk.entry) || walk.entry.isList) return null;
+    const lastHop = walk.hops[walk.hops.length - 1];
+    if (lastHop.entry.toFields?.[0] !== walk.column) return null;
+    ownerModel = lastHop.from;
+    rel = lastHop.entry;
+    prefix = walk.hops.at(-2)?.prefix;
   }
-  if (walk.hops.length === 0 || isRelationEntry(walk.entry)) {
-    return null;
+  const fks = forwardFkColumns(map, ownerModel, rel);
+  if (fks?.length !== 1) return null;
+  if (!isRel && (fks[0].kind !== walk.entry.kind || fks[0].type !== walk.entry.type)) return null;
+  const fkName = rel.fromFields?.[0];
+  if (!fkName) return null;
+  return prefix ? `${prefix}.${fkName}` : fkName;
+};
+
+/** Rewrite a field rule targeting a forward-FK relation (existence) or target key onto its local
+ *  FK column; throws `relationNotValue` on non-existence ops over a relation. */
+export const rewriteForwardFkRule = (
+  rule: Rule,
+  walk: MapWalkResult | undefined,
+  map: LensFieldMap | undefined,
+): Rule | null => {
+  if (walk?.kind !== 'direct') return null;
+  if (walk.entry.kind === 'object') {
+    if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
+    const fk = forwardFkPath(walk, map);
+    if (!fk) return null;
+    const op = NULL_MATCHING_EXISTENCE_OPERATORS.includes(rule.operator)
+      ? Operator.notExists
+      : Operator.exists;
+    return { field: fk, operator: op };
   }
-  const lastHop = walk.hops[walk.hops.length - 1];
-  if (lastHop.entry.fromFields?.length !== 1 || lastHop.entry.toFields?.length !== 1) return null;
-  if (lastHop.entry.toFields[0] !== walk.column) return null;
-  const fkName = lastHop.entry.fromFields[0];
-  const fkEntry = fieldOf(map, lastHop.from, fkName);
-  if (
-    !fkEntry ||
-    fkEntry.isList ||
-    walk.entry.isList ||
-    fkEntry.kind !== walk.entry.kind ||
-    fkEntry.type !== walk.entry.type
-  ) {
-    return null;
-  }
-  return walk.hops
-    .slice(0, -1)
-    .map((h) => h.field)
-    .concat(fkName)
-    .join('.');
+  const fk = forwardFkPath(walk, map);
+  return fk ? { ...rule, field: fk } : null;
 };
 
 /** The model a path of relations leads to; null when a segment isn't a declared relation. */

@@ -1,10 +1,11 @@
+import { isPlainObject } from 'lodash-es';
 import type { LensFieldMap } from '../../fieldMap/types';
 import { isPlainWhereGroup, orWhere } from '../logical';
 import type { PrismaWhere } from '../types';
-import { absentToOnePath, conjunctsOf, isObject, requiredToOnePaths } from './parse';
+import { absentToOnePath, conjunctsOf, guaranteedPresentToOnePaths } from './parse';
 
 /** Prune dead absent-hop (`is: null`) OR arms beside siblings requiring those hops present. */
-export const pruneDeadAbsentHops = (
+export const pruneAbsentHops = (
   initialArms: PrismaWhere[],
   map: LensFieldMap,
   model: string,
@@ -15,7 +16,7 @@ export const pruneDeadAbsentHops = (
     again = false;
     const present = new Set<string>();
     for (const arm of arms) {
-      for (const path of requiredToOnePaths(arm, map, model)) present.add(path);
+      for (const path of guaranteedPresentToOnePaths(arm, map, model)) present.add(path);
     }
     if (present.size === 0) break;
 
@@ -31,8 +32,8 @@ export const pruneDeadAbsentHops = (
         if (kept.length !== arm.OR.length) {
           if (kept.length === 0) return 'contradiction';
           again = pruned = true;
-          if (kept.length === 1 && isObject(kept[0])) {
-            for (const inner of conjunctsOf(kept[0])) next.push(inner);
+          if (kept.length === 1 && isPlainObject(kept[0])) {
+            for (const inner of conjunctsOf(kept[0] as PrismaWhere)) next.push(inner);
           } else {
             next.push(orWhere(kept));
           }

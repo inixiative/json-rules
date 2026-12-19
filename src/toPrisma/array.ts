@@ -5,7 +5,7 @@ import {
   unknownOperator,
   windowUnsupported,
 } from '../errors';
-import { type FieldShape, fieldShape } from '../fieldMap/shape';
+import { type FieldShape, fieldShape, isJsonShape } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
 import { conditionTouchesBridge, toManyHop } from '../fieldMap/walk';
 import { arrayFitViolation } from '../lens/fieldFit';
@@ -130,8 +130,7 @@ const constantArrayRule = (rule: ArrayRule): boolean | null => {
   return null;
 };
 
-const isValueArrayShape = (shape: FieldShape): boolean =>
-  shape === 'list' || shape === 'json' || shape === 'json-path';
+const isValueArrayShape = (shape: FieldShape): boolean => shape === 'list' || isJsonShape(shape);
 
 /** An array held in a column — a scalar list or a Json array. An absent or NULL one is empty,
  *  as in check(); Prisma has no filter over its elements. */

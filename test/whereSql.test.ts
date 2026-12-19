@@ -159,7 +159,7 @@ describe('toWhereSql — MySQL forms', () => {
           { all: [{ field: 'status', operator: Operator.notExists }, true] },
         ],
       }),
-    ).toBe('(c IS NOT NULL OR (c IS NULL AND TRUE))');
+    ).toBe('(c IS NOT NULL OR c IS NULL)');
     expect(mysql({ all: [] })).toBe('TRUE');
     expect(mysql({ any: [] })).toBe('FALSE');
   });

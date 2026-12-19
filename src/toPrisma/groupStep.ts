@@ -1,6 +1,7 @@
 import { modelOf } from '@inixiative/field-map';
 import type { LensFieldMap } from '../fieldMap/types';
 import { toManyHop, walkFieldPath } from '../fieldMap/walk';
+import { pathSegments } from '../scope';
 import { canonicalKey } from '../traverse';
 import { notLeaf } from './logical';
 import { relationKeys } from './relationUtils';
@@ -28,7 +29,7 @@ export const groupPath = (
   model: string,
   rule: 'Count operators' | 'Aggregate rules',
 ): GroupPath => {
-  const segments = field.split('.');
+  const segments = pathSegments(field);
   const walk = walkFieldPath(field, map, model);
   // A count or aggregate groups the related rows in one database; across a bridge none holds them.
   if (walk.kind === 'bridge')
@@ -79,16 +80,15 @@ export const groupPath = (
 const registerGroupStep = (state: PrismaBuildState, step: GroupByStep): number => {
   const key = canonicalKey(step);
   if (key !== null) {
-    state.stepKeys ??= new Map();
-    const existing = state.stepKeys.get(key);
+    const existing = state.stepKeys?.get(key);
     if (existing !== undefined) return existing;
-    const index = state.steps.length;
-    state.steps.push(step);
-    state.stepKeys.set(key, index);
-    return index;
   }
   const index = state.steps.length;
   state.steps.push(step);
+  if (key !== null) {
+    state.stepKeys ??= new Map();
+    state.stepKeys.set(key, index);
+  }
   return index;
 };
 

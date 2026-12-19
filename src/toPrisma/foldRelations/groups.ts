@@ -14,8 +14,8 @@ export type FoldGroupOptions = {
   combineToOne: (inners: PrismaWhere[]) => PrismaWhere;
   onEmptyToMany: () => PrismaWhere;
   foldInner: (where: PrismaWhere, context: FoldContext, model: string) => PrismaWhere;
-  onResidual?: (arm: PrismaWhere) => PrismaWhere;
-  forceResidual?: boolean;
+  onUnmerged?: (arm: PrismaWhere) => PrismaWhere;
+  forceUnmerged?: boolean;
 };
 
 /** Merge sibling to-one and to-many (`some` in OR / `none` in AND) filters into one relation clause. */
@@ -27,12 +27,14 @@ export const foldRelationGroups = (
 ): { arms: PrismaWhere[]; merged: boolean } => {
   const toOneGroups = new Map<string, ToOneFilter[]>();
   const toManyGroups = new Map<string, { target: string; inners: PrismaWhere[] }>();
+  let hasMerge = false;
   const parsed = arms.map((arm) => {
     const toOne = asToOneFilter(arm, context.map, model);
     if (toOne) {
       const list = toOneGroups.get(toOne.key) ?? [];
       list.push(toOne);
       toOneGroups.set(toOne.key, list);
+      if (list.length > 1) hasMerge = true;
       return { arm, toOne, toMany: null as ToManyFilter | null };
     }
     const toMany = asToManyFilter(arm, options.toManyOperator, context.map, model);
@@ -40,26 +42,12 @@ export const foldRelationGroups = (
       const group = toManyGroups.get(toMany.key) ?? { target: toMany.target, inners: [] };
       group.inners.push(toMany.inner);
       toManyGroups.set(toMany.key, group);
+      if (group.inners.length > 1) hasMerge = true;
     }
     return { arm, toOne: null as ToOneFilter | null, toMany };
   });
 
-  let hasMerge = false;
-  for (const group of toOneGroups.values()) {
-    if (group.length > 1) {
-      hasMerge = true;
-      break;
-    }
-  }
-  if (!hasMerge) {
-    for (const group of toManyGroups.values()) {
-      if (group.inners.length > 1) {
-        hasMerge = true;
-        break;
-      }
-    }
-  }
-  if (!hasMerge && !options.forceResidual) return { arms, merged: false };
+  if (!hasMerge && !options.forceUnmerged) return { arms, merged: false };
 
   const emittedToOne = new Set<string>();
   const emittedToMany = new Set<string>();
@@ -95,7 +83,7 @@ export const foldRelationGroups = (
       }
       continue;
     }
-    out.push(options.onResidual ? options.onResidual(arm) : arm);
+    out.push(options.onUnmerged ? options.onUnmerged(arm) : arm);
   }
   return { arms: out, merged: hasMerge };
 };

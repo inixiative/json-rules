@@ -2,7 +2,7 @@ import { ArrayOperator, Operator } from '../operator';
 import { LOWER_BOUND_OPERATORS, UPPER_BOUND_OPERATORS } from '../operatorCatalog';
 import { allOf, conditionShape, valueRefs } from '../traverse';
 import type { AggregateRule, ArrayRule, Condition } from '../types';
-import { hasWindow } from './shape';
+import { hasOrderOrSlice, hasWindow } from './shape';
 
 const conditionOpAndField = (condition: unknown): { op: string; field: string } | null => {
   if (typeof condition !== 'object' || condition === null) return null;
@@ -60,10 +60,10 @@ const extremalRewrite = (rule: ArrayRule): Condition | null => {
   else if (rule.arrayOperator === ArrayOperator.atLeast && rule.count === 1) kind = 'any';
   if (!kind) return null;
 
-  const target = conditionOpAndField(rule.condition);
-  if (!target || target.field !== orderField) return null;
-  const isUpper = UPPER_BOUND_OPERATORS.includes(target.op);
-  const isLower = LOWER_BOUND_OPERATORS.includes(target.op);
+  const leaf = conditionOpAndField(rule.condition);
+  if (!leaf || leaf.field !== orderField) return null;
+  const isUpper = UPPER_BOUND_OPERATORS.includes(leaf.op);
+  const isLower = LOWER_BOUND_OPERATORS.includes(leaf.op);
   if (!isUpper && !isLower) return null;
 
   const isMax = dir === 'desc';
@@ -112,9 +112,7 @@ const extremalRewrite = (rule: ArrayRule): Condition | null => {
  */
 export const windowRewrite = (rule: ArrayRule | AggregateRule): Condition | null => {
   if (!hasWindow(rule)) return rule as Condition;
-  const hasOrderOrSlice =
-    !!rule.orderBy?.length || rule.take !== undefined || rule.skip !== undefined;
-  if (rule.filter !== undefined && !hasOrderOrSlice) {
+  if (rule.filter !== undefined && !hasOrderOrSlice(rule)) {
     const { filter, ...rest } = rule;
     if ('arrayOperator' in rule) {
       if (rule.arrayOperator === ArrayOperator.empty) {

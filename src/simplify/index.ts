@@ -16,6 +16,14 @@ import { isEmptyInRule } from './leaves';
 import { simplifyAllMembership, simplifyAnyMembership } from './membership';
 import { simplifyAllPresence } from './presence';
 
+const ALL_PASSES: ReadonlyArray<(arms: Condition[], ctx: SimplifyContext) => Condition[] | false> =
+  [
+    simplifyAllPresence,
+    (arms) => simplifyAllMembership(arms),
+    simplifyAllIntervals,
+    simplifyAllArrays,
+  ];
+
 const simplifyAll = (rawArms: Condition[], ctx: SimplifyContext): Condition => {
   const normalized = normalizeBooleanArms(rawArms, {
     isAbsorber: (arm) => arm === false,
@@ -26,26 +34,13 @@ const simplifyAll = (rawArms: Condition[], ctx: SimplifyContext): Condition => {
   });
   if (normalized === 'absorbed') return false;
   let arms = normalized.arms;
-  if (arms.length <= 1) return allOf(arms);
-
-  const afterPresence = simplifyAllPresence(arms, ctx);
-  if (afterPresence === false) return false;
-  arms = afterPresence;
-  if (arms.length <= 1) return allOf(arms);
-
-  const afterMembership = simplifyAllMembership(arms);
-  if (afterMembership === false) return false;
-  arms = afterMembership;
-  if (arms.length <= 1) return allOf(arms);
-
-  const afterIntervals = simplifyAllIntervals(arms, ctx);
-  if (afterIntervals === false) return false;
-  arms = afterIntervals;
-  if (arms.length <= 1) return allOf(arms);
-
-  const afterArrays = simplifyAllArrays(arms, ctx);
-  if (afterArrays === false) return false;
-  return allOf(afterArrays);
+  for (const pass of ALL_PASSES) {
+    if (arms.length <= 1) return allOf(arms);
+    const next = pass(arms, ctx);
+    if (next === false) return false;
+    arms = next;
+  }
+  return allOf(arms);
 };
 
 const simplifyAny = (rawArms: Condition[], ctx: SimplifyContext): Condition => {
@@ -70,16 +65,16 @@ const simplifyAny = (rawArms: Condition[], ctx: SimplifyContext): Condition => {
   return factored ? simplifyAny(factored, ctx) : anyOf(arms);
 };
 
-const isValidBranch = (branch: unknown): boolean =>
+const isConditionBranch = (branch: unknown): boolean =>
   typeof branch === 'boolean' ||
   (typeof branch === 'object' && branch !== null && !Array.isArray(branch));
 
 const simplifyIf = (node: IfThenElse, ctx: SimplifyContext): Condition => {
   if (
     node.error !== undefined ||
-    !isValidBranch(node.if) ||
-    !isValidBranch(node.then) ||
-    (node.else !== undefined && !isValidBranch(node.else))
+    !isConditionBranch(node.if) ||
+    !isConditionBranch(node.then) ||
+    (node.else !== undefined && !isConditionBranch(node.else))
   ) {
     return node;
   }
@@ -114,13 +109,11 @@ export const simplifyCondition = (condition: Condition): Condition => {
     after: (node) => {
       const mapped = node as Condition;
       const shape = conditionShape(mapped);
-      if (shape === 'all') {
-        const group = mapped as { all: unknown; error?: string };
-        return group.error !== undefined || !Array.isArray(group.all) ? mapped : ctx.all(group.all);
-      }
-      if (shape === 'any') {
-        const group = mapped as { any: unknown; error?: string };
-        return group.error !== undefined || !Array.isArray(group.any) ? mapped : ctx.any(group.any);
+      if (shape === 'all' || shape === 'any') {
+        const group = mapped as Record<string, unknown>;
+        const arms = group[shape];
+        if (group.error !== undefined || !Array.isArray(arms)) return mapped;
+        return shape === 'all' ? ctx.all(arms) : ctx.any(arms);
       }
       if (shape === 'if') return simplifyIf(mapped as IfThenElse, ctx);
       if (shape === 'field' && isEmptyInRule(mapped)) return false;

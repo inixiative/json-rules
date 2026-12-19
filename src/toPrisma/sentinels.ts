@@ -1,3 +1,5 @@
+import { isPlainObject } from 'lodash-es';
+
 /**
  * The plan's own references — a `{ __step }` (a groupBy step's result) or a `{ __field }` (a
  * column reference) — are objects this compile emitted, and the plan records where each sits.
@@ -16,11 +18,12 @@ export const emit = <T extends object>(sentinel: T): T => {
   return sentinel;
 };
 
-const isPlain = (value: unknown): value is Record<string, unknown> => {
-  if (value === null || typeof value !== 'object') return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-};
+/** Whether `value` is a `{ __step }` reference emitted by this compile. */
+export const isEmittedStepRef = (value: unknown): value is { __step: number } =>
+  value !== null &&
+  typeof value === 'object' &&
+  EMITTED.has(value) &&
+  typeof (value as { __step?: unknown }).__step === 'number';
 
 /** Read the value at a recorded `SentinelRef` path inside `root`, own properties only. */
 export const readRefAt = (root: unknown, path: readonly (string | number)[]): unknown => {
@@ -61,8 +64,8 @@ export const recordRefs = (root: unknown): SentinelRef[] => {
         walk(at[i]);
         path.pop();
       }
-    } else if (isPlain(at)) {
-      for (const [key, value] of Object.entries(at)) {
+    } else if (isPlainObject(at)) {
+      for (const [key, value] of Object.entries(at as Record<string, unknown>)) {
         path.push(key);
         walk(value);
         path.pop();
@@ -78,8 +81,8 @@ const RESERVED = ['__step', '__field'];
 /** A value holding an own `__step` / `__field` key anywhere: reserved for the plan's references. */
 export const holdsReservedKey = (value: unknown): boolean => {
   if (Array.isArray(value)) return value.some(holdsReservedKey);
-  if (!isPlain(value)) return false;
-  return Object.entries(value).some(
+  if (!isPlainObject(value)) return false;
+  return Object.entries(value as Record<string, unknown>).some(
     ([key, inner]) => RESERVED.includes(key) || holdsReservedKey(inner),
   );
 };

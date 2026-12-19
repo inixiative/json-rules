@@ -1,9 +1,14 @@
 import { separatedKey } from '@inixiative/field-map';
 import { Operator } from '../operator';
-import { type FieldKind, isNumericKind, POSITIVE_MEMBERSHIP_OPERATORS } from '../operatorCatalog';
+import { type FieldKind, isNumericKind, POSITIVE_EXACT_OPERATORS } from '../operatorCatalog';
 import type { Condition } from '../types';
-import { applyArmEdits, collapseGroup, groupArms, newArmEdits } from './edits';
-import { hasOnlyDefinedKeys, MEMBERSHIP_KEYS, normalizeNumber, plainFieldRule } from './leaves';
+import { applyArmEdits, collapseGroup, emptyArmEdits, groupArms } from './edits';
+import {
+  asPlainFieldRule,
+  hasOnlyDefinedKeys,
+  normalizeNumber,
+  PLAIN_LITERAL_FIELD_KEYS,
+} from './leaves';
 
 type Literal = string | number | boolean;
 
@@ -59,12 +64,12 @@ const unionLiterals = (
 };
 
 const asMembershipLeaf = (arm: Condition): MembershipLeaf | null => {
-  const rule = plainFieldRule(arm);
+  const rule = asPlainFieldRule(arm);
   if (!rule) return null;
   const record = rule as unknown as Record<string, unknown>;
   if (
-    !hasOnlyDefinedKeys(record, MEMBERSHIP_KEYS) ||
-    !POSITIVE_MEMBERSHIP_OPERATORS.includes(rule.operator)
+    !hasOnlyDefinedKeys(record, PLAIN_LITERAL_FIELD_KEYS) ||
+    !POSITIVE_EXACT_OPERATORS.includes(rule.operator)
   ) {
     return null;
   }
@@ -143,7 +148,7 @@ const dropSupersets = (
 };
 
 export const simplifyAllMembership = (arms: Condition[]): Condition[] | false => {
-  const edits = newArmEdits();
+  const edits = emptyArmEdits();
   for (const { indices, items: leaves } of groupArms(arms, asMembershipLeaf).values()) {
     if (leaves.length < 2) continue;
     const first = leaves[0];
@@ -175,7 +180,7 @@ export const simplifyAllMembership = (arms: Condition[]): Condition[] | false =>
 };
 
 export const simplifyAnyMembership = (arms: Condition[]): Condition[] => {
-  const edits = newArmEdits();
+  const edits = emptyArmEdits();
   for (const { indices, items: leaves } of groupArms(arms, asMembershipLeaf).values()) {
     if (leaves.length < 2) continue;
     const first = leaves[0];

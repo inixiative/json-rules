@@ -3,12 +3,13 @@ import { AGGREGATE_MODE_CATALOG, isValueAggregateMode } from '../operatorCatalog
 import type { WindowFields } from '../types';
 import type { ValidationIssue } from '../validate';
 
-/** True when a rule carries any windowing selector (filter/orderBy/take/skip). */
+/** True when a rule carries ordering or slicing (`orderBy`/`take`/`skip`). */
+export const hasOrderOrSlice = (rule: WindowFields): boolean =>
+  !!rule.orderBy?.length || rule.take !== undefined || rule.skip !== undefined;
+
+/** True when a rule carries any windowing selector (`filter`/`orderBy`/`take`/`skip`). */
 export const hasWindow = (rule: WindowFields): boolean =>
-  rule.filter !== undefined ||
-  !!rule.orderBy?.length ||
-  rule.take !== undefined ||
-  rule.skip !== undefined;
+  rule.filter !== undefined || hasOrderOrSlice(rule);
 
 /** What is wrong with the shape of the `orderBy` at `path`: an issue per bad item, or one for the
  *  list itself; none when it is a list of `{ field, dir }`. */

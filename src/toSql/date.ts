@@ -10,6 +10,7 @@ import {
 } from '../dateExpr';
 import { noCompiledForm, rangeExprRequired, unknownOperator } from '../errors';
 import { type FieldShape, isRootRequiredColumn } from '../fieldMap/shape';
+import { forwardFkPath } from '../fieldMap/walk';
 import { orderPair, readPair } from '../number';
 import { DateOperator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
@@ -62,7 +63,12 @@ const sides = (
 };
 
 export const buildDateRule = (rule: DateRule, state: BuilderState): string => {
-  const walk = walkField(rule.field, state);
+  let walk = walkField(rule.field, state);
+  let fk = forwardFkPath(walk, state.map);
+  while (fk) {
+    walk = walkField(fk, state);
+    fk = forwardFkPath(walk, state.map);
+  }
   const field = resolveField(rule.field, state);
   if (!readsDate(field.shape)) throw notADate(rule.field);
   const nullable = !(isRootRequiredColumn(walk) && field.shape === 'instant');

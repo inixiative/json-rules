@@ -1,7 +1,7 @@
 import { resolveDateConfig } from '../date';
 import type { ResolvedDateConfig } from '../dateExpr';
 import { noCompiledForm } from '../errors';
-import { ruleShape } from '../fieldMap/shape';
+import { isJsonShape, ruleShape } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
 import { type Settle, settleWith } from '../negate';
 import { ORDERED_OPERATORS } from '../operatorCatalog';
@@ -68,7 +68,7 @@ export const settleLeaf = (options?: ToPrismaOptions): Settle => {
         options?.map as LensFieldMap | undefined,
         options?.model,
       );
-      if (shape === 'json' || shape === 'json-path')
+      if (isJsonShape(shape))
         throw noCompiledForm(
           'toPrisma',
           `The complement of '${leaf.operator}' on the Json value '${leaf.field}'`,

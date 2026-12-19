@@ -5,7 +5,7 @@ import type { Condition } from '../types';
 import { buildCondition } from './condition';
 import { foldRelationFilters } from './foldRelations';
 import { pruneUnreferencedSteps } from './pruneSteps';
-import { scopeGroupSteps } from './scopeSteps';
+import { scopeGroupBySteps } from './scopeSteps';
 import { recordRefs } from './sentinels';
 import type { PrismaBuildState, PrismaStep, ToPrismaOptions, ToPrismaResult } from './types';
 
@@ -62,7 +62,7 @@ const compilePrisma = (condition: Condition, options?: ToPrismaOptions): ToPrism
   };
   const whereStep = withRefs({ operation: 'where' as const, where }, where);
   if (state.steps.length === 0) return { steps: [whereStep] };
-  const scopedSteps = scopeGroupSteps(state.steps, where, map, model);
-  const groupBySteps = scopedSteps.map((step) => withRefs(step, step.args));
-  return { steps: pruneUnreferencedSteps(groupBySteps, whereStep) };
+  const initialSteps = state.steps.map((step) => withRefs(step, step.args));
+  const scopedSteps = scopeGroupBySteps(initialSteps, whereStep, map, model);
+  return { steps: pruneUnreferencedSteps(scopedSteps, whereStep) };
 };

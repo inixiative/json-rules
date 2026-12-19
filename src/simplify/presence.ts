@@ -5,7 +5,6 @@ import { Operator } from '../operator';
 import {
   catalogEntry,
   HOLDS_ON_ABSENT_OPERATORS,
-  holdsForEmpty,
   NEGATED_OPERATORS,
   NON_NULL_DATE_COMPLEMENTS,
   NON_NULL_EXISTENCE_OPERATORS,
@@ -16,11 +15,12 @@ import { hasPath } from '../valueSource';
 import { hasWindow } from '../window';
 import type { SimplifyContext } from './edits';
 import {
+  asPlainFieldRule,
   DATE_KEYS,
   hasOnlyDefinedKeys,
   isPlainPath,
-  MEMBERSHIP_KEYS,
-  plainFieldRule,
+  PLAIN_LITERAL_FIELD_KEYS,
+  requiresElement,
 } from './leaves';
 
 const addPrefixes = (target: Set<string>, field: string): void => {
@@ -90,8 +90,7 @@ const guaranteedPresentPaths = (condition: Condition): Set<string> => {
       typeof rule.field === 'string' &&
       isPlainPath(rule.field) &&
       !hasWindow(rule as WindowFields) &&
-      catalogEntry(rule.arrayOperator, 'array') !== undefined &&
-      !holdsForEmpty(rule)
+      requiresElement(rule)
     ) {
       addPrefixes(out, rule.field);
     }
@@ -100,18 +99,21 @@ const guaranteedPresentPaths = (condition: Condition): Set<string> => {
 };
 
 const nullCheckField = (arm: Condition): string | null => {
-  const rule = plainFieldRule(arm);
+  const rule = asPlainFieldRule(arm);
   if (!rule || !isPlainPath(rule.field)) return null;
   if (rule.operator === Operator.notExists) return rule.field;
   if (rule.operator !== Operator.equals || rule.value !== null) return null;
   const record = rule as unknown as Record<string, unknown>;
-  return hasOnlyDefinedKeys(record, MEMBERSHIP_KEYS) ? rule.field : null;
+  return hasOnlyDefinedKeys(record, PLAIN_LITERAL_FIELD_KEYS) ? rule.field : null;
 };
 
-const rewriteNegatedDateWhenPresent = (arm: Condition, present: Set<string>): Condition | null => {
+const rewriteNegatedDateWhenPresent = (
+  arm: Condition,
+  counts: Map<string, number>,
+): Condition | null => {
   if (typeof arm !== 'object' || arm === null || conditionShape(arm) !== 'date') return null;
   const node = arm as unknown as Record<string, unknown>;
-  if (typeof node.field !== 'string' || !present.has(node.field)) return null;
+  if (typeof node.field !== 'string' || !counts.has(node.field)) return null;
   if (!hasOnlyDefinedKeys(node, DATE_KEYS)) return null;
   // Bare period expressions anchor to `start` on `notBefore` vs `end` on `onOrAfter`; skip them.
   if (isDateExpr(node.value) && isPeriodExpr(node.value)) return null;
@@ -125,19 +127,25 @@ export const simplifyAllPresence = (
   ctx: SimplifyContext,
 ): Condition[] | false => {
   let arms = rawArms;
+  let counts = new Map<string, number>();
   for (let again = true; again; ) {
     again = false;
-    const present = new Set<string>();
-    for (const arm of arms) for (const path of guaranteedPresentPaths(arm)) present.add(path);
-    if (present.size === 0) break;
+    counts = new Map<string, number>();
+    for (const arm of arms) {
+      for (const path of guaranteedPresentPaths(arm)) {
+        counts.set(path, (counts.get(path) ?? 0) + 1);
+      }
+    }
+    if (counts.size === 0) return arms;
 
     const next: Condition[] = [];
     for (const arm of arms) {
       const nullField = nullCheckField(arm);
-      if (nullField !== null && present.has(nullField)) return false;
+      if (nullField !== null && counts.has(nullField)) return false;
 
-      const tightenedDate = rewriteNegatedDateWhenPresent(arm, present);
+      const tightenedDate = rewriteNegatedDateWhenPresent(arm, counts);
       if (tightenedDate) {
+        again = true;
         next.push(tightenedDate);
         continue;
       }
@@ -145,7 +153,7 @@ export const simplifyAllPresence = (
       if (isPlainGroup(arm, 'any')) {
         const kept = arm.any.filter((sub) => {
           const subNull = nullCheckField(sub);
-          return subNull === null || !present.has(subNull);
+          return subNull === null || !counts.has(subNull);
         });
         if (kept.length !== arm.any.length) {
           if (kept.length === 0) return false;
@@ -165,12 +173,8 @@ export const simplifyAllPresence = (
     arms = next;
   }
 
-  const counts = new Map<string, number>();
-  for (const arm of arms) {
-    for (const path of guaranteedPresentPaths(arm)) counts.set(path, (counts.get(path) ?? 0) + 1);
-  }
   return arms.filter((arm) => {
-    const rule = plainFieldRule(arm);
+    const rule = asPlainFieldRule(arm);
     if (!rule || rule.operator !== Operator.exists || !isPlainPath(rule.field)) return true;
     const count = counts.get(rule.field) ?? 0;
     if (count > 1) {

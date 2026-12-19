@@ -4,7 +4,7 @@ import { coerceDateLiteral } from '../date';
 import { isDateExpr, resolveDateExprRange, resolvePointForOperator } from '../dateExpr';
 import { noCompiledForm, rangeExprRequired, unknownOperator } from '../errors';
 import { isRelationEntry } from '../fieldMap/entry';
-import { entryKind, fieldShape } from '../fieldMap/shape';
+import { entryKind, fieldShape, isJsonShape } from '../fieldMap/shape';
 import type { LensFieldMap } from '../fieldMap/types';
 import { orderPair, readPair } from '../number';
 import { DateOperator } from '../operator';
@@ -33,7 +33,7 @@ export const buildDateRule = (rule: DateRule, options?: ToPrismaOptions): Prisma
   const map = options?.map as LensFieldMap | undefined;
   const walk = walkField(rule.field, options);
   const shape = fieldShape(walk);
-  if (shape === 'json' || shape === 'json-path')
+  if (isJsonShape(shape))
     throw noCompiledForm(
       'toPrisma',
       `A date rule on the Json value '${rule.field}'`,

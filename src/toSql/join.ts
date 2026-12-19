@@ -1,9 +1,8 @@
-import { fieldOf, modelOf } from '@inixiative/field-map';
+import { modelOf } from '@inixiative/field-map';
 import { pastScalarError, toManyHopError } from '../errors';
-import { isRelationEntry } from '../fieldMap/entry';
 import { type FieldShape, fieldShape } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { forwardFkPath, type MapHop, toManyHop } from '../fieldMap/walk';
+import { forwardFkColumns, forwardFkPath, type MapHop, toManyHop } from '../fieldMap/walk';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { escapeIdentifier } from './escape';
 import { quoteField } from './quoting';
@@ -20,14 +19,9 @@ const isRequiredForwardHop = (
   map: LensFieldMap,
   fromModel: string,
   entry: FieldMapEntry,
-): boolean => {
-  if (entry.isRequired !== true || entry.isList) return false;
-  if (!entry.fromFields?.length || entry.fromFields.length !== entry.toFields?.length) return false;
-  return entry.fromFields.every((fkName) => {
-    const fk = fieldOf(map, fromModel, fkName);
-    return fk !== undefined && !isRelationEntry(fk) && !fk.isList && fk.isRequired === true;
-  });
-};
+): boolean =>
+  entry.isRequired === true &&
+  forwardFkColumns(map, fromModel, entry)?.every((fk) => fk.isRequired === true) === true;
 
 /**
  * A dot-notation field as SQL. With a map, the path is walked once (walkFieldPath): each relation
@@ -57,7 +51,7 @@ export const resolveField = (
   const toMany = toManyHop(walk.hops);
   if (toMany) throw toManyHopError(field, toMany);
   if (walk.kind === 'direct' && walk.entry.kind !== 'object') {
-    const fk = forwardFkPath(walk, state.map, 'key');
+    const fk = forwardFkPath(walk, state.map);
     if (fk) return resolveField(fk, state, { jsonb });
   }
   let alias = state.currentAlias;

@@ -13,7 +13,7 @@ export type ArmEdits = {
   replace: Map<number, Condition[]>;
 };
 
-export const newArmEdits = (): ArmEdits => ({ drop: new Set(), replace: new Map() });
+export const emptyArmEdits = (): ArmEdits => ({ drop: new Set(), replace: new Map() });
 
 export const collapseGroup = (
   indices: readonly number[],

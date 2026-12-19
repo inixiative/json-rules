@@ -6,8 +6,8 @@ import type { Condition } from '../types';
 import {
   applyArmEdits,
   collapseGroup,
+  emptyArmEdits,
   groupArms,
-  newArmEdits,
   type SimplifyContext,
 } from './edits';
 import {
@@ -185,7 +185,7 @@ const emitInterval = (
   return out;
 };
 
-const intersectGroup = (leaves: readonly IntervalLeaf[]): Condition[] | 'empty' => {
+const intersectGroup = (leaves: readonly IntervalLeaf[]): Condition[] | 'contradiction' => {
   let lower: IntervalBound | null = null;
   let upper: IntervalBound | null = null;
   let allowed: Map<number, IntervalPoint> | null = null;
@@ -205,7 +205,7 @@ const intersectGroup = (leaves: readonly IntervalLeaf[]): Condition[] | 'empty' 
           if (!incoming.has(key)) allowed.delete(key);
         }
       }
-      if (allowed.size === 0) return 'empty';
+      if (allowed.size === 0) return 'contradiction';
     }
   }
 
@@ -216,13 +216,13 @@ const intersectGroup = (leaves: readonly IntervalLeaf[]): Condition[] | 'empty' 
       if (upper && (upper.inclusive ? numeric > upper.numeric : numeric >= upper.numeric)) continue;
       kept.push(point);
     }
-    return kept.length === 0 ? 'empty' : emitInterval(leaves[0], null, null, kept);
+    return kept.length === 0 ? 'contradiction' : emitInterval(leaves[0], null, null, kept);
   }
 
   if (lower && upper) {
-    if (lower.numeric > upper.numeric) return 'empty';
+    if (lower.numeric > upper.numeric) return 'contradiction';
     if (lower.numeric === upper.numeric) {
-      if (!lower.inclusive || !upper.inclusive) return 'empty';
+      if (!lower.inclusive || !upper.inclusive) return 'contradiction';
       return emitInterval(leaves[0], null, null, [lower.value]);
     }
   }
@@ -233,13 +233,13 @@ export const simplifyAllIntervals = (
   arms: Condition[],
   ctx: SimplifyContext,
 ): Condition[] | false => {
-  const edits = newArmEdits();
+  const edits = emptyArmEdits();
   for (const { indices, items: leaves } of groupArms(arms, (arm) =>
     asIntervalLeaf(arm, ctx),
   ).values()) {
     if (leaves.length < 2) continue;
     const emitted = intersectGroup(leaves);
-    if (emitted === 'empty') return false;
+    if (emitted === 'contradiction') return false;
     if (
       emitted.length === indices.length &&
       emitted.every(

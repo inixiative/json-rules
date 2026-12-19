@@ -1,3 +1,4 @@
+import { normalizeBooleanArms } from '../algebra';
 import { conditionTouchesBridge } from '../fieldMap/walk';
 import { canonicalKey } from '../traverse';
 import type { All, Any, Condition, IfThenElse } from '../types';
@@ -5,21 +6,37 @@ import { buildCondition } from './recurse';
 import { restoreState, snapshotState } from './state';
 import type { BuilderState } from './types';
 
+/** Fold compiled SQL clauses under `AND` or `OR`: drop identity constants, short-circuit
+ *  absorbers, and deduplicate identical SQL clauses in first-seen order. */
+export const foldSqlArms = (arms: readonly string[], kind: 'AND' | 'OR'): string => {
+  const isAnd = kind === 'AND';
+  const identity = isAnd ? 'TRUE' : 'FALSE';
+  const absorber = isAnd ? 'FALSE' : 'TRUE';
+  const normalized = normalizeBooleanArms(arms, {
+    isAbsorber: (arm) => arm === absorber,
+    isIdentity: (arm) => arm === identity,
+    sameKindChildren: () => null,
+    keyOf: (arm) => arm,
+  });
+  if (normalized === 'absorbed') return absorber;
+  if (normalized.arms.length === 0) return identity;
+  return normalized.arms.length === 1
+    ? normalized.arms[0]
+    : `(${normalized.arms.join(` ${kind} `)})`;
+};
+
 /** Deduplicate structurally identical condition arms in first-seen order before compiling. */
 const uniqueArms = (arms: readonly Condition[], state: BuilderState): Condition[] => {
   if (arms.length <= 1) return arms as Condition[];
   state.keyCache ??= new WeakMap();
-  const seen = new Set<string>();
-  const out: Condition[] = [];
-  for (const arm of arms) {
-    const key = canonicalKey(arm, state.keyCache);
-    if (key !== null) {
-      if (seen.has(key)) continue;
-      seen.add(key);
-    }
-    out.push(arm);
-  }
-  return out;
+  const keyCache = state.keyCache;
+  const normalized = normalizeBooleanArms(arms, {
+    isAbsorber: () => false,
+    isIdentity: () => false,
+    sameKindChildren: () => null,
+    keyOf: (arm) => canonicalKey(arm, keyCache),
+  });
+  return normalized === 'absorbed' ? [] : normalized.arms;
 };
 
 /** Compile a group's unique arms, rolling back params/joins from dropped or absorbed arms while
@@ -58,8 +75,8 @@ export const buildAll = (all: All, state: BuilderState): string =>
 export const buildAny = (any: Any, state: BuilderState): string =>
   buildLogicalGroup(any.any, 'FALSE', 'TRUE', ' OR ', state);
 
-/** Compile a discarded branch purely to surface validation/refusal errors, then roll back state. */
-const compileAndRollbackBranch = (condition: Condition, state: BuilderState): void => {
+/** Compile a discarded branch purely to surface validation/refusal errors, then restore state. */
+const compileAndRestoreBranch = (condition: Condition, state: BuilderState): void => {
   const snapshot = snapshotState(state);
   buildCondition(condition, state);
   restoreState(state, snapshot);
@@ -79,12 +96,12 @@ export const buildIfThenElse = (cond: IfThenElse, state: BuilderState): string =
 
   if (ifClause === 'TRUE') {
     restoreState(state, beforeAll);
-    if (cond.else !== undefined) compileAndRollbackBranch(cond.else, state);
+    if (cond.else !== undefined) compileAndRestoreBranch(cond.else, state);
     return buildCondition(cond.then, state);
   }
   if (ifClause === 'FALSE') {
     restoreState(state, beforeAll);
-    compileAndRollbackBranch(cond.then, state);
+    compileAndRestoreBranch(cond.then, state);
     return cond.else !== undefined ? buildCondition(cond.else, state) : 'TRUE';
   }
 

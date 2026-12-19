@@ -1,9 +1,10 @@
 import { Operator } from '../operator';
+import { catalogEntry, holdsForEmpty } from '../operatorCatalog';
 import { parseScopeRef } from '../scope';
 import { conditionShape } from '../traverse';
-import type { Condition, Rule } from '../types';
+import type { ArrayRule, Condition, Rule } from '../types';
 
-export const MEMBERSHIP_KEYS = new Set([
+export const PLAIN_LITERAL_FIELD_KEYS = new Set([
   'field',
   'operator',
   'value',
@@ -36,18 +37,23 @@ export const hasOnlyDefinedKeys = (
 export const isPlainPath = (field: string): boolean =>
   field !== '' && !field.includes('[') && !field.includes(']') && parseScopeRef(field) === null;
 
-export const plainFieldRule = (arm: Condition): Rule | null => {
+export const asPlainFieldRule = (arm: Condition): Rule | null => {
   if (typeof arm !== 'object' || arm === null) return null;
   if (conditionShape(arm) !== 'field') return null;
   const rule = arm as Rule;
   return rule.error === undefined ? rule : null;
 };
 
+/** Whether a declared array rule requires at least one element (never holds on an empty array). */
+export const requiresElement = (rule: ArrayRule): boolean =>
+  catalogEntry(rule.arrayOperator, 'array') !== undefined && !holdsForEmpty(rule);
+
 /** Whether a plain field leaf is `{ operator: 'in', value: [] }`, which matches no row. */
 export const isEmptyInRule = (arm: Condition): boolean => {
-  const rule = plainFieldRule(arm);
+  const rule = asPlainFieldRule(arm);
   if (!rule || rule.operator !== Operator.in) return false;
-  if (!hasOnlyDefinedKeys(rule as unknown as Record<string, unknown>, MEMBERSHIP_KEYS))
+  if (!hasOnlyDefinedKeys(rule as unknown as Record<string, unknown>, PLAIN_LITERAL_FIELD_KEYS)) {
     return false;
+  }
   return Array.isArray(rule.value) && rule.value.length === 0;
 };

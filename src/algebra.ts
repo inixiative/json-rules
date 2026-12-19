@@ -1,8 +1,8 @@
 /**
  * Shared boolean-group normalizer used by `traverse`, `simplify`, `toPrisma/logical`,
- * `toPrisma/foldRelations`, and `toSql/whereSql`. Flattens same-kind groups, folds constants
- * (identity / absorber), and optionally deduplicates structurally identical arms and applies
- * absorption (`A ∧ (A ∨ B) → A`).
+ * `toPrisma/foldRelations`, and `toSql/logical` (including `toSql/whereSql`). Flattens same-kind
+ * groups, folds constants (identity / absorber), and optionally deduplicates structurally
+ * identical arms and applies absorption (`A ∧ (A ∨ B) → A`).
  */
 export const normalizeBooleanArms = <T>(
   rawArms: readonly T[],

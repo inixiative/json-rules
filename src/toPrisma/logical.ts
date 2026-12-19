@@ -42,6 +42,9 @@ export const isMatchNothing = (where: PrismaWhere): boolean => {
   return keys.length === 1 && keys[0] === 'OR' && Array.isArray(where.OR) && where.OR.length === 0;
 };
 
+export const isLogicalKey = (key: string): boolean =>
+  key === 'AND' || key === 'OR' || key === 'NOT';
+
 export const isPlainWhereGroup = (
   where: PrismaWhere,
   key: 'AND' | 'OR',

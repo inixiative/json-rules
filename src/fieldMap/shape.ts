@@ -54,6 +54,9 @@ export const acceptsEmptyString = (
   return coerceType === undefined || coerceType === 'String' || coerceType === 'Json';
 };
 
+export const isJsonShape = (shape: FieldShape | undefined): boolean =>
+  shape === 'json' || shape === 'json-path';
+
 /** Whether a walk lands directly on a NOT NULL column of the root model (zero relation hops). */
 export const isRootRequiredColumn = (walk: MapWalkResult | undefined): boolean =>
   walk?.kind === 'direct' && walk.hops.length === 0 && walk.entry.isRequired === true;

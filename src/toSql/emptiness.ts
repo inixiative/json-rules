@@ -1,3 +1,4 @@
+import { isJsonShape } from '../fieldMap/shape';
 import { type FieldSql, resolveFieldSql } from './join';
 import type { BuilderState } from './types';
 
@@ -16,7 +17,7 @@ export const emptinessSql = (
   if (shape === 'list') {
     return empty ? `(${sql} IS NULL OR cardinality(${sql}) = 0)` : `cardinality(${sql}) > 0`;
   }
-  if (shape === 'json' || shape === 'json-path') {
+  if (isJsonShape(shape)) {
     const j = resolveFieldSql(path, state, { jsonb: true });
     const values = [`'null'::jsonb`, ...(emptyString ? [`'""'::jsonb`] : []), `'[]'::jsonb`].join(
       ', ',

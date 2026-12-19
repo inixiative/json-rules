@@ -18,8 +18,8 @@ export const FieldKind = {
 export type FieldKind = (typeof FieldKind)[keyof typeof FieldKind];
 
 export const NUMERIC_KINDS: readonly FieldKind[] = ['Int', 'Float', 'Decimal', 'BigInt'];
-export const isNumericKind = (kind: string | undefined): boolean =>
-  kind !== undefined && NUMERIC_KINDS.includes(kind as FieldKind);
+export const isNumericKind = (kind: string | null | undefined): boolean =>
+  kind != null && NUMERIC_KINDS.includes(kind as FieldKind);
 const ORDERABLE_KINDS: readonly FieldKind[] = ['String', ...NUMERIC_KINDS, 'DateTime'];
 const STRINGY_KINDS: readonly FieldKind[] = ['String'];
 const EQUATABLE_KINDS: readonly FieldKind[] = [
@@ -546,12 +546,12 @@ export const EQUALITY_OPERATORS = withShape('scalar');
 /** Membership in a list: `in` / `notIn`. */
 export const SET_OPERATORS = withShape('array');
 /** Positive exact equality or set membership: `equals` / `in`. */
-export const POSITIVE_MEMBERSHIP_OPERATORS: readonly string[] = [Operator.equals, Operator.in];
+export const POSITIVE_EXACT_OPERATORS: readonly string[] = [Operator.equals, Operator.in];
 /** Existence operators that strictly require a non-null value: `exists` / `notEmpty`. */
 export const NON_NULL_EXISTENCE_OPERATORS: readonly string[] = [Operator.exists, Operator.notEmpty];
-/** Operators whose null-operand or presence test holds when the field is null/absent
+/** Existence operators that hold when the field is null/absent
  *  (for `equals`, callers must check `value === null`). */
-export const ABSENT_MATCHING_NULL_OPERATORS: readonly string[] = [
+export const NULL_MATCHING_EXISTENCE_OPERATORS: readonly string[] = [
   Operator.equals,
   Operator.notExists,
   Operator.isEmpty,

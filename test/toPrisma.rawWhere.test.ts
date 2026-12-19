@@ -74,11 +74,16 @@ const MAP: LensFieldMap = {
 const FAKE_SELF = Symbol('test.self');
 
 const WRAPPED_CLIENT: Record<string, object> = { user: {} };
+const WRAPPED_MYSQL_CLIENT: Record<string, object> = { user: {} };
 const PLAIN_CLIENT: Record<string, object> = { user: {} };
 
 const makeRuntime = (): RawWhereRuntime => ({
   self: FAKE_SELF,
-  isRawWhereClient: (client) => client === WRAPPED_CLIENT,
+  isRawWhereClient: (client, provider) => {
+    if (client === WRAPPED_CLIENT) return provider === undefined || provider === 'postgres';
+    if (client === WRAPPED_MYSQL_CLIENT) return provider === undefined || provider === 'mysql';
+    return false;
+  },
   rawWhere: (fragment, options) => ({
     [options?.anchorField ?? 'id']: {
       equals: `__fake_leaf__:${fragment.strings.join('|')}:${fragment.values.map((v) => (v === FAKE_SELF ? 'SELF' : JSON.stringify(v))).join(',')}`,
@@ -205,7 +210,14 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
     );
 
     // Unwrapped Client B in the same process throws before materializing (prevents fail-open under NOT/every)
-    await expect(executePrismaPlan(plan, PLAIN_CLIENT)).rejects.toThrow(/raw-where adapter/i);
+    await expect(executePrismaPlan(plan, PLAIN_CLIENT)).rejects.toThrow(
+      /PostgreSQL raw-where adapter/i,
+    );
+
+    // Wrapped non-PostgreSQL client (e.g. MySQL) in the same process is also refused for a PostgreSQL plan
+    await expect(executePrismaPlan(plan, WRAPPED_MYSQL_CLIENT)).rejects.toThrow(
+      /PostgreSQL raw-where adapter/i,
+    );
 
     // Payload is deeply frozen and backed by an immutable WeakMap (mutation cannot inject SQL)
     const whereObj = (plan.steps[0] as { where: Record<string, unknown> }).where;

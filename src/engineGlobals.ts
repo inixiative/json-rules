@@ -34,8 +34,11 @@ export type RawWhereRuntime = {
     options?: { anchorField?: string; anchorColumn?: string; name?: string },
   ) => Record<string, unknown>;
   readonly self: symbol;
-  /** Per-client capability check verifying the executing Prisma client splices rawWhere leaves. */
-  readonly isRawWhereClient: (client: unknown) => boolean;
+  /** Per-client capability check verifying the executing Prisma client splices rawWhere leaves for the target provider. */
+  readonly isRawWhereClient: (
+    client: unknown,
+    provider?: 'postgres' | 'mysql' | 'sqlite',
+  ) => boolean;
 };
 
 export type PrismaRawWhereSetting = boolean | RawWhereRuntime;

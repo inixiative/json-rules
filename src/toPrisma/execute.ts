@@ -148,9 +148,9 @@ const materializeRawWhere = (
       `executePrismaPlan: plan contains __rawWhere, but engineGlobals 'prismaOptions.rawWhere' has no runtime ({ rawWhere, self, isRawWhereClient }) configured.`,
     );
   }
-  if (!runtime.isRawWhereClient(prismaDelegate)) {
+  if (!runtime.isRawWhereClient(prismaDelegate, 'postgres')) {
     throw new Error(
-      `executePrismaPlan: refusing to materialize __rawWhere for a Prisma client without raw-where adapter support (an unwrapped client would treat sentinels as literals and fail open under NOT/every).`,
+      `executePrismaPlan: refusing to materialize __rawWhere for a Prisma client without PostgreSQL raw-where adapter support (an unwrapped or wrong-provider client would mis-execute or fail open under NOT/every).`,
     );
   }
   const values = payload.params.map((param) =>

@@ -184,7 +184,14 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   // A null read from a bind or a path is the same test as a literal one.
   if (value === null && EQUALITY_OPERATORS.includes(rule.operator)) {
     const present = presenceOfRequired();
-    if (present) return requiredPresenceWhere(rule, present, shape, entry, options);
+    if (present)
+      return requiredPresenceWhere(
+        { ...rule, value: null, path: undefined, bind: undefined },
+        present,
+        shape,
+        entry,
+        options,
+      );
   }
 
   if (shape === 'list' && SET_OPERATORS.includes(rule.operator) && Array.isArray(value)) {

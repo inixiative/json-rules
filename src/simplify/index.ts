@@ -1,3 +1,4 @@
+import { isPlainObject } from 'lodash-es';
 import { normalizeBooleanArms } from '../algebra';
 import {
   allOf,
@@ -61,8 +62,7 @@ const simplifyAny = (rawArms: Condition[], ctx: SimplifyContext): Condition => {
 };
 
 const isConditionBranch = (branch: unknown): boolean =>
-  typeof branch === 'boolean' ||
-  (typeof branch === 'object' && branch !== null && !Array.isArray(branch));
+  typeof branch === 'boolean' || isPlainObject(branch);
 
 const simplifyIf = (node: IfThenElse, ctx: SimplifyContext): Condition => {
   if (
@@ -92,9 +92,7 @@ const simplifyIf = (node: IfThenElse, ctx: SimplifyContext): Condition => {
  * Target-agnostic and never mutates the input — keep the raw condition for authoring/editing UIs.
  */
 export const simplifyCondition = (condition: Condition): Condition => {
-  if (typeof condition !== 'object' || condition === null || Array.isArray(condition)) {
-    return condition;
-  }
+  if (!isPlainObject(condition)) return condition;
   const ctx: SimplifyContext = {
     keyCache: new WeakMap(),
     all: (arms) => simplifyAll(arms, ctx),

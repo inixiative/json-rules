@@ -72,3 +72,23 @@ export const rangeSql = (
   const guarded = perRow ? `(${outside} AND ${a} IS NOT NULL AND ${b} IS NOT NULL)` : outside;
   return nullable ? orNull(field, guarded) : guarded;
 };
+
+/** Membership (`in` / `notIn`) with empty-set and NULL handling shared by `toSql` and `toWhereSql`. */
+export const setSql = (
+  field: string,
+  operator: 'in' | 'notIn',
+  split: { values: unknown[]; hasNull: boolean },
+  buildExpr: (values: unknown[]) => string,
+  nullable = true,
+): string => {
+  const { values, hasNull } = split;
+  if (operator === 'in') {
+    if (!values.length) return hasNull ? `${field} IS NULL` : 'FALSE';
+    const expr = buildExpr(values);
+    return hasNull && nullable ? orNull(field, expr) : expr;
+  }
+  if (!values.length) return hasNull ? `${field} IS NOT NULL` : 'TRUE';
+  const expr = buildExpr(values);
+  if (!hasNull) return nullable ? orNull(field, expr) : expr;
+  return nullable ? `(${expr} AND ${field} IS NOT NULL)` : expr;
+};

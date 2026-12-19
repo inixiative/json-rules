@@ -102,7 +102,7 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
 | read a path, a row by key | `src/scope.ts` (`readOwnPath`, `readPath`) | No lodash `get` / `has` / `keyBy` / `groupBy` / `property` anywhere: they read `Object.prototype`. |
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |
-| walk a field path | `src/fieldMap/walk.ts` (`walkFieldPath`, and `walkMaps` under the lens's `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |
+| walk a field path | `src/fieldMap/walk.ts` (`walkMaps`, under `walkFieldPath`, `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |
 | cross a relation under a lens | `src/lens/policy.ts` (`resolveVisit`: the first narrowing turns relations on, every layer's `omits` hides, a model-default relation crosses each edge once per path; read by `resolvePolicyPath`, `hiddenHop` and `shownVisits`) | — (convention; not checked) The exposure is computed in one place; a `clamp` policy (the first narrowing's `where`) is the only reader that crosses a relation that is off. |
 | compare a column with a column on Prisma | `src/toPrisma/columnRef.ts` (`columnCompare`, `{ __field }` resolved by `executePrismaPlan`), `src/columnCompare.ts` (`columnCompareProblem`) | — (convention; not checked) `toPrisma` and `validateRule` judge Prisma support through it. |
 | classify a field-map entry | `src/fieldMap/entry.ts` (`isJsonEntry`, `isRelationEntry`, `declaredEnumValues`) | No `kind === 'object' \|\| … 'bridge'` (or its negation) elsewhere. |
@@ -117,12 +117,13 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | re-export a module | — | No `export * from`: every public name is listed. |
 | compare (SQL) | `src/toSql/compare.ts` | — |
 | offset | `src/offset.ts`, one module per rail | — |
-| normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`, `pruneAbsentArms`) | Shared by `src/traverse.ts`, `src/simplify/`, `src/toPrisma/logical.ts`, `src/toPrisma/foldRelations/`, and `src/toSql/logical.ts`. |
+| normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`) | Shared by `src/traverse.ts`, `src/simplify/`, `src/toPrisma/logical.ts`, `src/toPrisma/foldRelations/`, and `src/toSql/logical.ts`. |
+| prune absent arms in a conjunction | `src/algebra.ts` (`pruneAbsentArms`) | Shared by `src/simplify/presence.ts` and `src/toPrisma/foldRelations/index.ts`. |
 | tighten ordered intervals | `src/simplify/intervals.ts` (`simplifyAllIntervals`) | Tightens ordered numeric, Date, and `sum`/`avg` aggregate intervals under `all`. |
 | fold Prisma relation filters | `src/toPrisma/foldRelations/` | Post-compile Prisma to-one/to-many and absent-hop folding. |
 | prune Prisma plan steps | `src/toPrisma/pruneSteps.ts` (`pruneUnreachableSteps`) | Drops unreachable `groupBy` steps and compacts `{ __step }` refs. |
 | scope Prisma groupBy steps | `src/toPrisma/scopeSteps.ts` (`scopeGroupBySteps`) | Pushes sibling parent-key filters into unshared `groupBy` steps to narrow scans by FK. |
-| short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkWalk`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
+| short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkWalk`, `walkFieldFollowingFk`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
 | memoize field-map walks per compile | `src/fieldMap/walk.ts` (`walkFieldCached`), `src/toPrisma/walk.ts`, `src/toSql/walk.ts` | Call-scoped memo over `walkFieldPath`, keeping `walk` out of compiler leaf signatures. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

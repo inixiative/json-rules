@@ -715,5 +715,56 @@ describe('simplifyCondition — algebraic simplification for evaluation/compilat
     ).toEqual({
       all: [{ any: null } as unknown as Condition, { field: 'a', operator: Operator.exists }],
     });
+
+    // Case-insensitive string literals never fold across case when coercion/Date parsing is case-sensitive.
+    const boolAny: Condition = {
+      any: [
+        {
+          field: 'flag',
+          operator: Operator.equals,
+          value: 'TRUE',
+          caseInsensitive: true,
+          coerceType: 'Boolean',
+        },
+        {
+          field: 'flag',
+          operator: Operator.equals,
+          value: 'true',
+          caseInsensitive: true,
+          coerceType: 'Boolean',
+        },
+      ],
+    };
+    const boolAll: Condition = { all: [...boolAny.any].reverse() };
+    expect(check(simplifyCondition(boolAny), { flag: true })).toBe(check(boolAny, { flag: true }));
+    expect(check(simplifyCondition(boolAll), { flag: true })).toBe(check(boolAll, { flag: true }));
+
+    const dateAny: Condition = {
+      any: [
+        {
+          field: 'd',
+          operator: Operator.equals,
+          value: '2025-01-01 00:00:00 utc',
+          caseInsensitive: true,
+        },
+        {
+          field: 'd',
+          operator: Operator.equals,
+          value: '2025-01-01 00:00:00 UTC',
+          caseInsensitive: true,
+        },
+      ],
+    };
+    const dateAll: Condition = { all: [...dateAny.any].reverse() };
+    const instantRow = { d: new Date('2025-01-01T00:00:00.000Z') };
+    expect(check(simplifyCondition(dateAny), instantRow)).toBe(check(dateAny, instantRow));
+    expect(check(simplifyCondition(dateAll), instantRow)).toBe(check(dateAll, instantRow));
+
+    // Non-plain object branches (like Date) are not treated as valid condition branches in `if`.
+    const malformedIf = {
+      if: true,
+      then: new Date('2025-01-01T00:00:00.000Z'),
+    } as unknown as Condition;
+    expect(simplifyCondition(malformedIf)).toBe(malformedIf);
   });
 });

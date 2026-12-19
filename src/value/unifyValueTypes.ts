@@ -1,4 +1,4 @@
-import { FieldKind, NUMERIC_KINDS } from '../operatorCatalog';
+import { FieldKind, isNumericKind } from '../operatorCatalog';
 import type { ValueType } from '../types';
 import { refuse } from './valueTypeIssue';
 
@@ -6,8 +6,7 @@ export const NULL_TYPE: ValueType = { kind: null, isList: false, nullable: true 
 
 const NO_ITEMS: ValueType = { kind: null, isList: false, nullable: false };
 
-export const isNumeric = (kind: FieldKind | null): boolean =>
-  kind !== null && NUMERIC_KINDS.includes(kind);
+export const isNumeric = (kind: FieldKind | null): boolean => kind !== null && isNumericKind(kind);
 
 const describeType = (type: ValueType): string =>
   `${type.kind ?? 'null'}${type.isList ? '[]' : ''}`;

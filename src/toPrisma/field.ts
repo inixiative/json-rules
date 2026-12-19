@@ -107,10 +107,12 @@ const buildColumnCompareRule = (
   const filter = buildMapAwareFilter(rule.field, { [compare.key]: compare.ref }, options);
   // Equality compares as IS NOT DISTINCT FROM, as check() and toSql do: two NULLs are equal, a
   // NULL and a value are not; an ordered comparison with a NULL holds for no row.
-  const isNull = (path: string, colEntry: FieldMapEntry) =>
-    colEntry.isRequired === false ? buildMapAwareFilter(path, { equals: null }, options) : null;
-  const isSet = (path: string, colEntry: FieldMapEntry) =>
-    colEntry.isRequired === false ? buildMapAwareFilter(path, { not: null }, options) : MATCH_ALL;
+  const isNull = (path: string, columnEntry: FieldMapEntry) =>
+    columnEntry.isRequired === false ? buildMapAwareFilter(path, { equals: null }, options) : null;
+  const isSet = (path: string, columnEntry: FieldMapEntry) =>
+    columnEntry.isRequired === false
+      ? buildMapAwareFilter(path, { not: null }, options)
+      : MATCH_ALL;
   const fieldNull = isNull(rule.field, compare.field);
   const columnNull = isNull(compare.columnPath, compare.column);
   if (rule.operator === Operator.equals) {

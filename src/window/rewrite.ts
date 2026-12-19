@@ -1,34 +1,28 @@
 import { ArrayOperator, Operator } from '../operator';
 import { LOWER_BOUND_OPERATORS, UPPER_BOUND_OPERATORS } from '../operatorCatalog';
-import { allOf, conditionShape, valueRefs } from '../traverse';
+import { allOf, conditionShape, isPlainGroup, valueRefs } from '../traverse';
 import type { AggregateRule, ArrayRule, Condition } from '../types';
 import { hasOrderOrSlice, hasWindow } from './shape';
 
 const conditionOpAndField = (condition: unknown): { op: string; field: string } | null => {
-  if (typeof condition !== 'object' || condition === null) return null;
-  let current = condition as Record<string, unknown>;
+  let current = condition as Condition;
   let shape = conditionShape(current);
   // Unwrap trivial single-arm logical wrappers (e.g. from `andCondition` / `orCondition`).
-  while ((shape === 'all' || shape === 'any') && current.error === undefined) {
-    const list = current[shape];
-    if (
-      !Array.isArray(list) ||
-      list.length !== 1 ||
-      typeof list[0] !== 'object' ||
-      list[0] === null
-    ) {
-      return null;
-    }
-    current = list[0] as Record<string, unknown>;
+  while ((shape === 'all' || shape === 'any') && isPlainGroup(current, shape)) {
+    const arms = current[shape];
+    if (arms.length !== 1) return null;
+    current = arms[0];
     shape = conditionShape(current);
   }
-  if ((shape !== 'field' && shape !== 'date') || typeof current.field !== 'string') return null;
+  if (shape !== 'field' && shape !== 'date') return null;
+  const node = current as Record<string, unknown>;
+  if (typeof node.field !== 'string') return null;
   // A per-item path (direct, offset, or rolling unit) varies across items, so
   // max(field) > threshold(maxRow) ≠ ∃row. field > threshold(row).
-  if (valueRefs(current).length > 0) return null;
+  if (valueRefs(node).length > 0) return null;
   return {
-    op: String(shape === 'date' ? current.dateOperator : current.operator),
-    field: current.field,
+    op: String(shape === 'date' ? node.dateOperator : node.operator),
+    field: node.field,
   };
 };
 

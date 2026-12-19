@@ -2,8 +2,8 @@ import { relationsNotValue } from '../errors';
 import { FieldKind, isFieldKind } from '../operatorCatalog';
 import type { Rule } from '../types';
 import { isJsonEntry } from './entry';
-import type { FieldMapEntry, LensFieldMap } from './types';
-import { type MapWalkResult, walkWith } from './walk';
+import type { FieldMapEntry } from './types';
+import type { MapWalkResult } from './walk';
 
 /**
  * What a field reads, for the operators whose form depends on it: `text` (a String column),
@@ -92,13 +92,6 @@ export const ruleShapeOfWalk = (
   const shape = fieldShape(walk);
   return shape === 'unknown' && coerceType !== undefined ? kindShape(coerceType) : shape;
 };
-
-/** A rule's field shape: the map's authority, a stamped `coerceType` the fallback. */
-export const ruleShape = (
-  rule: Pick<Rule, 'field' | 'coerceType'>,
-  map: LensFieldMap | undefined,
-  model: string | undefined,
-): FieldShape => ruleShapeOfWalk(walkWith(rule.field, map, model), rule.coerceType);
 
 /** The kind of a column's values (or of each item of a scalar list), preserving `Json`;
  *  undefined for relations and scalar types outside `FieldKind`. */

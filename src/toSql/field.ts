@@ -27,7 +27,14 @@ import { postgresSource, readPattern } from '../pattern';
 import { parseScopeRef } from '../scope';
 import type { Rule } from '../types';
 import { hasPath } from '../valueSource';
-import { compareSql, noOperandSql, orderedSql, orNull as orNullSql, rangeSql } from './compare';
+import {
+  compareSql,
+  noOperandSql,
+  orderedSql,
+  orNull as orNullSql,
+  rangeSql,
+  setSql,
+} from './compare';
 import { emptinessSql } from './emptiness';
 import { type FieldSql, resolveField, resolveFieldSql } from './join';
 import { buildJsonComparison } from './json';
@@ -264,20 +271,23 @@ export const buildFieldRule = (
       if (rhsVal === null) return `${field} IS NOT NULL`;
       return orNull(`${lc(field)} <> ${textParam(rhsVal)}`);
 
-    case Operator.in: {
-      const { values, hasNull } = splitNull(rhsVal);
-      if (!values.length) return hasNull ? `${field} IS NULL` : 'FALSE';
-      const anyOf = `${lc(field)} = ANY(${nextParam(state, lowered(values))})`;
-      return hasNull ? orNull(anyOf) : anyOf;
-    }
+    case Operator.in:
+      return setSql(
+        field,
+        'in',
+        splitNull(rhsVal),
+        (values) => `${lc(field)} = ANY(${nextParam(state, lowered(values))})`,
+        nullable,
+      );
 
-    case Operator.notIn: {
-      const { values, hasNull } = splitNull(rhsVal);
-      if (!values.length) return hasNull ? `${field} IS NOT NULL` : 'TRUE';
-      const noneOf = `${lc(field)} <> ALL(${nextParam(state, lowered(values))})`;
-      if (!hasNull) return orNull(noneOf);
-      return nullable ? `(${noneOf} AND ${field} IS NOT NULL)` : noneOf;
-    }
+    case Operator.notIn:
+      return setSql(
+        field,
+        'notIn',
+        splitNull(rhsVal),
+        (values) => `${lc(field)} <> ALL(${nextParam(state, lowered(values))})`,
+        nullable,
+      );
 
     case Operator.contains:
       return `${lc(field)} LIKE ${textParam(`%${escapeLikePattern(String(rhsVal))}%`)}`;

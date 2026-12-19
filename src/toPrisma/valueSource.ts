@@ -1,8 +1,7 @@
 import { resolveDateConfig } from '../date';
 import type { ResolvedDateConfig } from '../dateExpr';
 import { noCompiledForm } from '../errors';
-import { isJsonShape, ruleShape } from '../fieldMap/shape';
-import type { LensFieldMap } from '../fieldMap/types';
+import { fieldShape, isJsonShape } from '../fieldMap/shape';
 import { type Settle, settleWith } from '../negate';
 import { ORDERED_OPERATORS } from '../operatorCatalog';
 import { checkOnlyScopeRef, parseScopeRef } from '../scope';
@@ -10,6 +9,7 @@ import type { ValueSourceFields } from '../types';
 import { compileBinding, hasPath, matchSource, type ReadSource } from '../valueSource';
 import { holdsReservedKey } from './sentinels';
 import type { ToPrismaOptions } from './types';
+import { walkField } from './walk';
 
 /** A path reads a column, bare (the root row) or `$.`: Prisma WHERE has no general
  *  column-to-column comparison or arithmetic, so it has no form here. */
@@ -63,11 +63,7 @@ export const settleLeaf = (options?: ToPrismaOptions): Settle => {
       typeof leaf.operator === 'string' &&
       ORDERED_OPERATORS.includes(leaf.operator)
     ) {
-      const shape = ruleShape(
-        { field: String(leaf.field) },
-        options?.map as LensFieldMap | undefined,
-        options?.model,
-      );
+      const shape = fieldShape(walkField(String(leaf.field), options));
       if (isJsonShape(shape))
         throw noCompiledForm(
           'toPrisma',

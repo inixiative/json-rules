@@ -1519,8 +1519,8 @@ const arrayCountsInAStep = (
 ): boolean => {
   if (target === 'toPrisma' && hasWindow(rule as WindowFields)) {
     const rewritten = windowRewrite(rule as unknown as ArrayRule);
-    if (rewritten && typeof rewritten === 'object' && 'arrayOperator' in rewritten) {
-      return countsInAStep(rewritten);
+    if (conditionShape(rewritten) === 'array') {
+      return countsInAStep(rewritten as ArrayRule);
     }
     if (rewritten !== null) return false;
   }

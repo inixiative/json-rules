@@ -698,7 +698,7 @@ const POSITIVE_BY_COMPARATOR = {
 };
 
 /** Positive operator for a comparator (`lt` / `lte` / `gt` / `gte`) in its family. */
-export const operatorForComparator = <F extends 'field' | 'date'>(
+export const positiveOperatorForComparator = <F extends 'field' | 'date'>(
   comparator: Comparator,
   family: F,
 ): (F extends 'field' ? Operator : DateOperator) | undefined =>

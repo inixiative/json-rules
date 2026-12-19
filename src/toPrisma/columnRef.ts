@@ -2,9 +2,9 @@ import { columnCompareProblem } from '../columnCompare';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { isJsonEntry, isRelationEntry } from '../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { forwardFkWalk, walkFieldPath } from '../fieldMap/walk';
+import { walkFieldFollowingFk } from '../fieldMap/walk';
 import { Operator } from '../operator';
-import { comparatorOf, operatorForComparator } from '../operatorCatalog';
+import { comparatorOf, positiveOperatorForComparator } from '../operatorCatalog';
 import { parseScopeRef } from '../scope';
 import type { DateRule, Rule } from '../types';
 import { emit } from './sentinels';
@@ -45,17 +45,14 @@ const ownColumn = (
   map: LensFieldMap,
   model: string,
 ): { entry: FieldMapEntry; path: string } | string => {
-  const raw = walkFieldPath(path, map, model);
-  const fk = forwardFkWalk(raw, map);
-  const walk = fk ? fk.walk : raw;
-  const resolvedPath = fk ? fk.path : path;
-  if (walk.kind !== 'direct' || walk.hops.length > 0)
+  const { path: columnPath, walk } = walkFieldFollowingFk(path, map, model);
+  if (walk?.kind !== 'direct' || walk.hops.length > 0)
     return `'${path}' is not a column of ${model} (a relation hop or an undeclared path)`;
   const { entry } = walk;
   if (isRelationEntry(entry)) return `'${path}' is a relation`;
   if (isJsonEntry(entry)) return `'${path}' is a Json column`;
   if (entry.isList) return `'${path}' is a list column`;
-  return { entry, path: resolvedPath };
+  return { entry, path: columnPath };
 };
 
 /**
@@ -118,7 +115,7 @@ export const dateColumnCompare = (
   scope: { nested: boolean; inStep?: boolean } = { nested: false },
 ): ColumnCompare | { problem: string } => {
   const comparator = comparatorOf(rule.dateOperator, 'date');
-  const operator = comparator ? operatorForComparator(comparator, 'field') : undefined;
+  const operator = comparator ? positiveOperatorForComparator(comparator, 'field') : undefined;
   if (!operator) return { problem: `'${rule.dateOperator}' takes no column reference in Prisma` };
   const compare = columnCompare(
     { field: rule.field, operator, path: rule.path, offset: rule.offset },

@@ -1,4 +1,8 @@
-import { forwardFkWalk, type MapWalkResult, walkFieldCached } from '../fieldMap/walk';
+import {
+  walkFieldFollowingFk as followForwardFk,
+  type MapWalkResult,
+  walkFieldCached,
+} from '../fieldMap/walk';
 import type { BuilderState } from './types';
 
 /** Walk `field` through `state.map` at `state.currentModel`, memoized for one `toSql` compile. */
@@ -12,8 +16,5 @@ export const walkField = (field: string, state: BuilderState): MapWalkResult | u
 export const walkFieldFollowingFk = (
   field: string,
   state: BuilderState,
-): { path: string; walk: MapWalkResult | undefined } => {
-  const walk = walkField(field, state);
-  const fk = forwardFkWalk(walk, state.map, { walkField: (path) => walkField(path, state) });
-  return fk ?? { path: field, walk };
-};
+): { path: string; walk: MapWalkResult | undefined } =>
+  followForwardFk(field, state.map, state.currentModel, (path) => walkField(path, state));

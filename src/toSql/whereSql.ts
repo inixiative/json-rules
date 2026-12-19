@@ -18,7 +18,7 @@ import { pathSegments } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { conditionShape, isPlainGroup } from '../traverse';
 import type { ArrayRule, Condition, Rule } from '../types';
-import { noOperandSql, orNull } from './compare';
+import { noOperandSql, orNull, setSql } from './compare';
 import { foldSqlArms } from './logical';
 import {
   buildAll,
@@ -160,13 +160,11 @@ const buildWhere = (condition: Condition, ctx: WhereSqlContext): string => {
       return buildAll(condition, ctx);
     case 'any': {
       if (!Array.isArray(node.any)) throw unrecognizedCondition(condition);
-      const flat = normalizeBooleanArms(node.any as Condition[], {
-        isAbsorber: () => false,
-        isIdentity: () => false,
+      const { arms } = normalizeBooleanArms(node.any as Condition[], {
         sameKindChildren: (arm) => (isPlainGroup(arm, 'any') ? arm.any : null),
       });
       return foldSqlArms(
-        (flat === 'absorbed' ? [] : flat.arms).map((c) => buildWhere(c, ctx)),
+        arms.map((c) => buildWhere(c, ctx)),
         'OR',
       );
     }
@@ -216,20 +214,23 @@ const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
       return value === null ? `${field} IS NULL` : `${field} = ${lit(value)}`;
     case Operator.notEquals:
       return value === null ? `${field} IS NOT NULL` : withNull(`${field} <> ${lit(value)}`);
-    case Operator.in: {
-      const { values, hasNull } = splitNull(value);
-      if (!values.length) return hasNull ? `${field} IS NULL` : 'FALSE';
-      const anyOf = `${field} IN (${values.map(lit).join(', ')})`;
-      return hasNull ? withNull(anyOf) : anyOf;
-    }
-    default: {
+    case Operator.in:
+      return setSql(
+        field,
+        'in',
+        splitNull(value),
+        (values) => `${field} IN (${values.map(lit).join(', ')})`,
+        nullable,
+      );
+    default:
       // notIn
-      const { values, hasNull } = splitNull(value);
-      if (!values.length) return hasNull ? `${field} IS NOT NULL` : 'TRUE';
-      const noneOf = `${field} NOT IN (${values.map(lit).join(', ')})`;
-      if (!hasNull) return withNull(noneOf);
-      return nullable ? `(${noneOf} AND ${field} IS NOT NULL)` : noneOf;
-    }
+      return setSql(
+        field,
+        'notIn',
+        splitNull(value),
+        (values) => `${field} NOT IN (${values.map(lit).join(', ')})`,
+        nullable,
+      );
   }
 };
 

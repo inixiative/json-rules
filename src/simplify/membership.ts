@@ -141,7 +141,7 @@ export const simplifyAllMembership = (arms: Condition[]): Condition[] | false =>
     const caseInsensitive = first.kind === 'string' && first.caseInsensitive === true;
 
     if (!hasExactEqualitySemantics(first)) {
-      dropSupersets(leaves, indices, caseInsensitive, edits.drop);
+      dropSupersets(leaves, indices, false, edits.drop);
       continue;
     }
     if (first.kind === 'string' && first.caseInsensitive === undefined) {
@@ -170,9 +170,11 @@ export const simplifyAnyMembership = (arms: Condition[]): Condition[] => {
   for (const { indices, items: leaves } of groupArms(arms, asMembershipLeaf).values()) {
     if (leaves.length < 2) continue;
     const first = leaves[0];
+    const foldCase =
+      first.kind === 'string' && first.caseInsensitive === true && hasExactEqualitySemantics(first);
     const merged = unionLiterals(
       leaves.map((leaf) => leaf.values),
-      first.kind === 'string' && first.caseInsensitive === true,
+      foldCase,
     );
     collapseGroup(indices, emitMembership(first, merged), edits);
   }

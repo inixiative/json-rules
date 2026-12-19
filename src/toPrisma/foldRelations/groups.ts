@@ -10,12 +10,10 @@ import {
 } from './parse';
 
 export type FoldGroupOptions = {
-  toManyOperator: 'some' | 'none';
+  toManyFilterKey: 'some' | 'none';
   mergeToOne: (inners: PrismaWhere[]) => PrismaWhere;
   onEmptyToMany: () => PrismaWhere;
   foldInner: (where: PrismaWhere, context: FoldContext, model: string) => PrismaWhere;
-  onUnmerged?: (arm: PrismaWhere) => PrismaWhere;
-  forceUnmerged?: boolean;
 };
 
 /** Merge sibling to-one and to-many (`some` in OR / `none` in AND) filters into one relation clause. */
@@ -37,7 +35,7 @@ export const foldRelationGroups = (
       if (list.length > 1) hasMerge = true;
       return { arm, toOne, toMany: null as ToManyFilter | null };
     }
-    const toMany = asToManyFilter(arm, options.toManyOperator, context.map, model);
+    const toMany = asToManyFilter(arm, options.toManyFilterKey, context.map, model);
     if (toMany) {
       const group = toManyGroups.get(toMany.key) ?? { target: toMany.target, inners: [] };
       group.inners.push(toMany.inner);
@@ -47,7 +45,7 @@ export const foldRelationGroups = (
     return { arm, toOne: null as ToOneFilter | null, toMany };
   });
 
-  if (!hasMerge && !options.forceUnmerged) return { arms, merged: false };
+  if (!hasMerge) return { arms, merged: false };
 
   const emittedToOne = new Set<string>();
   const emittedToMany = new Set<string>();
@@ -79,11 +77,11 @@ export const foldRelationGroups = (
       if (isMatchNothing(inner)) {
         out.push(options.onEmptyToMany());
       } else {
-        out.push({ [toMany.key]: { [options.toManyOperator]: inner } });
+        out.push({ [toMany.key]: { [options.toManyFilterKey]: inner } });
       }
       continue;
     }
-    out.push(options.onUnmerged ? options.onUnmerged(arm) : arm);
+    out.push(arm);
   }
   return { arms: out, merged: hasMerge };
 };

@@ -6,9 +6,9 @@ import type { SimplifyContext } from './edits';
 export const factorAnyConjuncts = (arms: Condition[], ctx: SimplifyContext): Condition[] | null => {
   const counts = new Map<string, { node: Condition; count: number }>();
   const entries = arms.map((arm) => {
-    const list = isPlainGroup(arm, 'all') ? arm.all : [arm];
+    const armConjuncts = isPlainGroup(arm, 'all') ? arm.all : [arm];
     const keySet = new Set<string>();
-    const conjuncts = list.map((node) => {
+    const conjuncts = armConjuncts.map((node) => {
       const key = canonicalKey(node, ctx.keyCache);
       if (key !== null && !keySet.has(key)) {
         keySet.add(key);

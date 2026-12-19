@@ -1,6 +1,6 @@
 import { fieldOf } from '@inixiative/field-map';
 import { isPlainObject } from 'lodash-es';
-import { normalizeBooleanArms } from '../../algebra';
+import { normalizeBooleanArms, pruneAbsentArms } from '../../algebra';
 import type { LensFieldMap } from '../../fieldMap/types';
 import { canonicalKey } from '../../traverse';
 import {
@@ -16,13 +16,14 @@ import {
 import type { PrismaWhere } from '../types';
 import { foldRelationGroups } from './groups';
 import {
+  absentToOnePath,
   asToManyFilter,
   asToOneFilter,
   conjunctsOf,
   type FoldContext,
+  guaranteedPresentToOnePaths,
   TO_MANY_FILTER_KEYS,
 } from './parse';
-import { pruneAbsentHops } from './pruneAbsentHops';
 
 /**
  * Fold sibling Prisma relation filters so one join or subquery serves them:
@@ -66,8 +67,8 @@ const foldChild = (key: string, value: unknown, context: FoldContext, model: str
   if (entry?.kind !== 'object' || !isPlainObject(value)) return value;
   const record = value as PrismaWhere;
   if (entry.isList) {
-    return mapEntries(record, (operator, inner) => {
-      if (TO_MANY_FILTER_KEYS.includes(operator) && isPlainObject(inner)) {
+    return mapEntries(record, (filterKey, inner) => {
+      if (TO_MANY_FILTER_KEYS.includes(filterKey) && isPlainObject(inner)) {
         return foldAt(inner as PrismaWhere, context, entry.type);
       }
       return inner;
@@ -130,7 +131,7 @@ const foldOr = (where: PrismaWhere, context: FoldContext, model: string): Prisma
   if (normalized.changed) changed = true;
 
   const grouped = foldRelationGroups(normalizedArms, context, model, {
-    toManyOperator: 'some',
+    toManyFilterKey: 'some',
     mergeToOne: orWhere,
     onEmptyToMany: matchNothing,
     foldInner: foldAt,
@@ -158,19 +159,23 @@ const foldAt = (where: PrismaWhere, context: FoldContext, model: string): Prisma
   let arms = conjunctsOf(where);
   let pruned = false;
   if (arms.length > 1) {
-    const result = pruneAbsentHops(arms, map, model);
+    const result = pruneAbsentArms(arms, {
+      presentPathsOf: (arm) => guaranteedPresentToOnePaths(arm, map, model),
+      absentPathOf: (arm) => absentToOnePath(arm, map, model),
+      disjunctsOf: (arm) => (isPlainWhereGroup(arm, 'OR') ? arm.OR : null),
+      conjunctsOf: (arm) => (isPlainObject(arm) ? conjunctsOf(arm as PrismaWhere) : [arm]),
+      rebuildDisjunction: orWhere,
+    });
     if (result === 'contradiction') return matchNothing();
     arms = result.arms;
-    pruned = result.pruned;
+    pruned = result.changed;
   }
 
   const grouped = foldRelationGroups(arms, context, model, {
-    toManyOperator: 'none',
+    toManyFilterKey: 'none',
     mergeToOne: andWhere,
     onEmptyToMany: matchAll,
     foldInner: foldAt,
-    onUnmerged: (arm) => foldChildren(arm, context, model),
-    forceUnmerged: pruned,
   });
   if (pruned || grouped.merged) return refold(andWhere(grouped.arms), context, model);
 

@@ -6,8 +6,8 @@ import { buildCondition } from './recurse';
 import { restoreState, snapshotState } from './state';
 import type { BuilderState } from './types';
 
-/** Fold compiled SQL clauses under `AND` or `OR`: drop identity constants, short-circuit
- *  absorbers, and deduplicate identical SQL clauses in first-seen order. */
+/** Fold compiled SQL arms under `AND` or `OR`: drop identity constants, short-circuit
+ *  absorbers, and deduplicate identical SQL arms in first-seen order. */
 export const foldSqlArms = (arms: readonly string[], kind: 'AND' | 'OR'): string => {
   const isAnd = kind === 'AND';
   const identity = isAnd ? 'TRUE' : 'FALSE';
@@ -15,7 +15,6 @@ export const foldSqlArms = (arms: readonly string[], kind: 'AND' | 'OR'): string
   const normalized = normalizeBooleanArms(arms, {
     isAbsorber: (arm) => arm === absorber,
     isIdentity: (arm) => arm === identity,
-    sameKindChildren: () => null,
     keyOf: (arm) => arm,
   });
   if (normalized === 'absorbed') return absorber;
@@ -30,13 +29,7 @@ const uniqueArms = (arms: readonly Condition[], state: BuilderState): Condition[
   if (arms.length <= 1) return arms as Condition[];
   state.keyCache ??= new WeakMap();
   const keyCache = state.keyCache;
-  const normalized = normalizeBooleanArms(arms, {
-    isAbsorber: () => false,
-    isIdentity: () => false,
-    sameKindChildren: () => null,
-    keyOf: (arm) => canonicalKey(arm, keyCache),
-  });
-  return normalized === 'absorbed' ? [] : normalized.arms;
+  return normalizeBooleanArms(arms, { keyOf: (arm) => canonicalKey(arm, keyCache) }).arms;
 };
 
 /** Compile a group's unique arms, rolling back params/joins from dropped or absorbed arms while

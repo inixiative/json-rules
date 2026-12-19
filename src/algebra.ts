@@ -1,30 +1,40 @@
+type NormalizeHooks<T> = {
+  isAbsorber?: (arm: T) => boolean;
+  isIdentity?: (arm: T) => boolean;
+  sameKindChildren?: (arm: T) => readonly T[] | null;
+  oppositeChildren?: (arm: T) => readonly T[] | null;
+  keyOf?: (arm: T) => string | null;
+};
+
 /**
  * Shared boolean-group normalizer used by `traverse`, `simplify`, `toPrisma/logical`,
  * `toPrisma/foldRelations`, and `toSql/logical` (including `toSql/whereSql`). Flattens same-kind
  * groups, folds constants (identity / absorber), and optionally deduplicates structurally
  * identical arms and applies absorption (`A ∧ (A ∨ B) → A`).
  */
-export const normalizeBooleanArms = <T>(
+export function normalizeBooleanArms<T>(
   rawArms: readonly T[],
-  hooks: {
-    isAbsorber: (arm: T) => boolean;
-    isIdentity: (arm: T) => boolean;
-    sameKindChildren: (arm: T) => readonly T[] | null;
-    oppositeChildren?: (arm: T) => readonly T[] | null;
-    keyOf?: (arm: T) => string | null;
-  },
-): 'absorbed' | { arms: T[]; changed: boolean } => {
+  hooks: NormalizeHooks<T> & { isAbsorber: (arm: T) => boolean },
+): 'absorbed' | { arms: T[]; changed: boolean };
+export function normalizeBooleanArms<T>(
+  rawArms: readonly T[],
+  hooks: Omit<NormalizeHooks<T>, 'isAbsorber'>,
+): { arms: T[]; changed: boolean };
+export function normalizeBooleanArms<T>(
+  rawArms: readonly T[],
+  hooks: NormalizeHooks<T>,
+): 'absorbed' | { arms: T[]; changed: boolean } {
   const flat: T[] = [];
   const seen = hooks.keyOf ? new Set<string>() : null;
   let changed = false;
 
   const push = (arm: T): boolean => {
-    if (hooks.isAbsorber(arm)) return true;
-    if (hooks.isIdentity(arm)) {
+    if (hooks.isAbsorber?.(arm)) return true;
+    if (hooks.isIdentity?.(arm)) {
       changed = true;
       return false;
     }
-    const same = hooks.sameKindChildren(arm);
+    const same = hooks.sameKindChildren?.(arm) ?? null;
     if (same !== null) {
       changed = true;
       for (const child of same) if (push(child)) return true;
@@ -59,7 +69,7 @@ export const normalizeBooleanArms = <T>(
     return !absorbed;
   });
   return { arms: kept, changed };
-};
+}
 
 /**
  * Fixed-point pruning of arms that test absence of a path guaranteed present by a sibling arm
@@ -76,28 +86,28 @@ export const pruneAbsentArms = <T>(
     disjunctsOf: (arm: T) => readonly T[] | null;
     conjunctsOf: (arm: T) => readonly T[];
     rebuildDisjunction: (arms: T[]) => T;
-    rewriteArm?: (arm: T, present: ReadonlyMap<string, number>) => T | null;
+    rewriteArm?: (arm: T, presentPathCounts: ReadonlyMap<string, number>) => T | null;
   },
-): { arms: T[]; changed: boolean; counts: Map<string, number> } | 'contradiction' => {
+): { arms: T[]; changed: boolean; presentPathCounts: Map<string, number> } | 'contradiction' => {
   let arms = initialArms;
   let changed = false;
-  let counts = new Map<string, number>();
+  let presentPathCounts = new Map<string, number>();
   for (let again = true; again; ) {
     again = false;
-    counts = new Map<string, number>();
+    presentPathCounts = new Map<string, number>();
     for (const arm of arms) {
       for (const path of hooks.presentPathsOf(arm)) {
-        counts.set(path, (counts.get(path) ?? 0) + 1);
+        presentPathCounts.set(path, (presentPathCounts.get(path) ?? 0) + 1);
       }
     }
-    if (counts.size === 0) break;
+    if (presentPathCounts.size === 0) break;
 
     const next: T[] = [];
     for (const arm of arms) {
       const directAbsent = hooks.absentPathOf(arm);
-      if (directAbsent !== null && counts.has(directAbsent)) return 'contradiction';
+      if (directAbsent !== null && presentPathCounts.has(directAbsent)) return 'contradiction';
 
-      const rewritten = hooks.rewriteArm?.(arm, counts) ?? null;
+      const rewritten = hooks.rewriteArm?.(arm, presentPathCounts) ?? null;
       if (rewritten !== null) {
         again = changed = true;
         next.push(rewritten);
@@ -108,7 +118,7 @@ export const pruneAbsentArms = <T>(
       if (disjuncts !== null) {
         const kept = disjuncts.filter((sub) => {
           const path = hooks.absentPathOf(sub);
-          return path === null || !counts.has(path);
+          return path === null || !presentPathCounts.has(path);
         });
         if (kept.length !== disjuncts.length) {
           if (kept.length === 0) return 'contradiction';
@@ -122,5 +132,5 @@ export const pruneAbsentArms = <T>(
     }
     arms = next;
   }
-  return { arms, changed, counts };
+  return { arms, changed, presentPathCounts };
 };

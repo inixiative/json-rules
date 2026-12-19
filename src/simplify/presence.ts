@@ -109,11 +109,11 @@ const nullCheckField = (arm: Condition): string | null => {
 
 const rewriteNegatedDateWhenPresent = (
   arm: Condition,
-  counts: ReadonlyMap<string, number>,
+  presentPathCounts: ReadonlyMap<string, number>,
 ): Condition | null => {
   if (conditionShape(arm) !== 'date') return null;
   const node = arm as unknown as Record<string, unknown>;
-  if (typeof node.field !== 'string' || !counts.has(node.field)) return null;
+  if (typeof node.field !== 'string' || !presentPathCounts.has(node.field)) return null;
   if (!hasOnlyDefinedKeys(node, DATE_KEYS)) return null;
   // Bare period expressions anchor to `start` on `notBefore` vs `end` on `onOrAfter`; skip them.
   if (isDateExpr(node.value) && isPeriodExpr(node.value)) return null;
@@ -135,13 +135,13 @@ export const simplifyAllPresence = (
     rewriteArm: rewriteNegatedDateWhenPresent,
   });
   if (result === 'contradiction') return false;
-  const { arms, counts } = result;
+  const { arms, presentPathCounts } = result;
   return arms.filter((arm) => {
     const rule = asPlainFieldRule(arm);
     if (!rule || rule.operator !== Operator.exists || !isPlainPath(rule.field)) return true;
-    const count = counts.get(rule.field) ?? 0;
+    const count = presentPathCounts.get(rule.field) ?? 0;
     if (count > 1) {
-      counts.set(rule.field, count - 1);
+      presentPathCounts.set(rule.field, count - 1);
       return false;
     }
     return true;

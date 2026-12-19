@@ -1,5 +1,5 @@
 import { aggregateModeNotCompiled, unknownAggregateMode, windowUnsupported } from '../errors';
-import { ruleShapeOfWalk } from '../fieldMap/shape';
+import { fieldShape } from '../fieldMap/shape';
 import { AGGREGATE_MODES, isCompiledAggregateMode } from '../operatorCatalog';
 import type { AggregateRule, Rule } from '../types';
 import { hasWindow, isNullOverNoValues } from '../window';
@@ -40,7 +40,7 @@ const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): strin
     mode === 'sum' ? `COALESCE(${fn}(${expr}), 0)` : `${fn}(${expr})`;
 
   const walk = walkField(rule.field, state);
-  const shape = ruleShapeOfWalk(walk, undefined);
+  const shape = fieldShape(walk);
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
 
   if (entry?.kind === 'object') {

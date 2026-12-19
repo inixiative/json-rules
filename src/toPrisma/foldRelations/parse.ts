@@ -47,20 +47,27 @@ const hasNonEmptyFilter = (where: PrismaWhere): boolean => {
   for (const key of Object.keys(where)) {
     if (key !== 'AND') return true;
     const value = where.AND;
-    const list = Array.isArray(value) ? value : [value];
-    for (const arm of list) {
+    const arms = Array.isArray(value) ? value : [value];
+    for (const arm of arms) {
       if (!isPlainObject(arm) || hasNonEmptyFilter(arm as PrismaWhere)) return true;
     }
   }
   return false;
 };
 
-const singleRelationEntry = (
+type ParsedRelationFilter = {
+  key: string;
+  target: string;
+  record: PrismaWhere;
+  valueKeys: string[];
+};
+
+const singleRelationFilter = (
   arm: PrismaWhere,
   map: LensFieldMap,
   model: string,
   isList: boolean,
-): { key: string; target: string; record: PrismaWhere; valueKeys: string[] } | null => {
+): ParsedRelationFilter | null => {
   const keys = Object.keys(arm);
   if (keys.length !== 1) return null;
   const target = directRelationTarget(map, model, keys[0], isList);
@@ -71,42 +78,49 @@ const singleRelationEntry = (
   return { key: keys[0], target, record, valueKeys: Object.keys(record) };
 };
 
+const toOneFromParsed = (parsed: ParsedRelationFilter): ToOneFilter | null => {
+  if (parsed.valueKeys.includes('isNot')) return null;
+  if (parsed.valueKeys.includes('is')) {
+    if (parsed.valueKeys.length !== 1 || !isPlainObject(parsed.record.is)) return null;
+    return {
+      key: parsed.key,
+      target: parsed.target,
+      hasIsWrapper: true,
+      inner: parsed.record.is as PrismaWhere,
+    };
+  }
+  if (!hasNonEmptyFilter(parsed.record)) return null;
+  return { key: parsed.key, target: parsed.target, hasIsWrapper: false, inner: parsed.record };
+};
+
 export const asToOneFilter = (
   arm: PrismaWhere,
   map: LensFieldMap,
   model: string,
 ): ToOneFilter | null => {
-  const entry = singleRelationEntry(arm, map, model, false);
-  if (!entry || entry.valueKeys.includes('isNot')) return null;
-  if (entry.valueKeys.includes('is')) {
-    if (entry.valueKeys.length !== 1 || !isPlainObject(entry.record.is)) return null;
-    return {
-      key: entry.key,
-      target: entry.target,
-      hasIsWrapper: true,
-      inner: entry.record.is as PrismaWhere,
-    };
-  }
-  if (!hasNonEmptyFilter(entry.record)) return null;
-  return { key: entry.key, target: entry.target, hasIsWrapper: false, inner: entry.record };
+  const parsed = singleRelationFilter(arm, map, model, false);
+  return parsed ? toOneFromParsed(parsed) : null;
 };
 
 export const asToManyFilter = (
   arm: PrismaWhere,
-  operator: 'some' | 'none',
+  filterKey: 'some' | 'none',
   map: LensFieldMap,
   model: string,
 ): ToManyFilter | null => {
-  const entry = singleRelationEntry(arm, map, model, true);
+  const parsed = singleRelationFilter(arm, map, model, true);
   if (
-    !entry ||
-    entry.valueKeys.length !== 1 ||
-    entry.valueKeys[0] !== operator ||
-    !isPlainObject(entry.record[operator])
+    parsed?.valueKeys.length !== 1 ||
+    parsed.valueKeys[0] !== filterKey ||
+    !isPlainObject(parsed.record[filterKey])
   ) {
     return null;
   }
-  return { key: entry.key, target: entry.target, inner: entry.record[operator] as PrismaWhere };
+  return {
+    key: parsed.key,
+    target: parsed.target,
+    inner: parsed.record[filterKey] as PrismaWhere,
+  };
 };
 
 export const wrapToOne = (key: string, inner: PrismaWhere, hasIsWrapper: boolean): PrismaWhere => {
@@ -133,20 +147,10 @@ export const guaranteedPresentToOnePaths = (
 
 export const absentToOnePath = (arm: unknown, map: LensFieldMap, model: string): string | null => {
   if (!isPlainObject(arm)) return null;
-  const record = arm as PrismaWhere;
-  const keys = Object.keys(record);
-  if (keys.length !== 1) return null;
-  const key = keys[0];
-  const value = record[key];
-  if (
-    directRelationTarget(map, model, key, false) &&
-    isPlainObject(value) &&
-    Object.keys(value as PrismaWhere).length === 1 &&
-    (value as PrismaWhere).is === null
-  ) {
-    return key;
-  }
-  const relation = asToOneFilter(record, map, model);
+  const parsed = singleRelationFilter(arm as PrismaWhere, map, model, false);
+  if (!parsed) return null;
+  if (parsed.valueKeys.length === 1 && parsed.record.is === null) return parsed.key;
+  const relation = toOneFromParsed(parsed);
   if (!relation) return null;
   const deeper = absentToOnePath(relation.inner, map, relation.target);
   return deeper ? `${relation.key}.${deeper}` : null;

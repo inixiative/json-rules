@@ -6,7 +6,7 @@ import {
   isNumericAggregateMode,
   isNumericKind,
   NEGATED_OPERATORS,
-  operatorForComparator,
+  positiveOperatorForComparator,
 } from '../operatorCatalog';
 import { canonicalKey, conditionShape } from '../traverse';
 import type { Condition } from '../types';
@@ -177,11 +177,11 @@ const emitInterval = (
   const family = isDate ? 'date' : 'field';
   const out: Condition[] = [];
   if (lower) {
-    const op = operatorForComparator(lower.inclusive ? 'gte' : 'gt', family);
+    const op = positiveOperatorForComparator(lower.inclusive ? 'gte' : 'gt', family);
     if (op) out.push(build(op, lower.value));
   }
   if (upper) {
-    const op = operatorForComparator(upper.inclusive ? 'lte' : 'lt', family);
+    const op = positiveOperatorForComparator(upper.inclusive ? 'lte' : 'lt', family);
     if (op) out.push(build(op, upper.value));
   }
   return out;

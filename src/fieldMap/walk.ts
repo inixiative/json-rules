@@ -87,7 +87,6 @@ export type MapWalkResult =
   | { kind: 'past-scalar'; hops: MapHop[]; column: string }
   | { kind: 'fallback'; hops: MapHop[] };
 
-// why: single-map loop avoids walkMaps generator and relPath allocations on hot walks.
 export const walkFieldPath = (
   field: string,
   map: LensFieldMap,
@@ -95,20 +94,16 @@ export const walkFieldPath = (
 ): MapWalkResult => {
   const parts = pathSegments(field);
   const hops: MapHop[] = [];
-  let model = rootModel;
-  let prefix = '';
-  for (let i = 0; i < parts.length; i++) {
-    const column = parts[i];
-    const entry = fieldOf(map, model, column);
+  const from = { mapName: '', modelName: rootModel, relPath: [] };
+  for (const { index: i, field: column, at, entry } of walkMaps({ '': map }, from, field)) {
+    const model = at.modelName;
     if (!entry) return { kind: 'fallback', hops };
     if (entry.kind === 'bridge') return { kind: 'bridge', hops };
     const last = i === parts.length - 1;
     if (entry.kind === 'object') {
       if (!modelOf(map, entry.type)) return { kind: 'fallback', hops };
       if (last) return { kind: 'direct', hops, entry, model, column };
-      prefix = prefix ? `${prefix}.${column}` : column;
-      hops.push({ field: column, prefix, entry, from: model });
-      model = entry.type;
+      hops.push({ field: column, prefix: parts.slice(0, i + 1).join('.'), entry, from: model });
       continue;
     }
     if (last) return { kind: 'direct', hops, entry, model, column };
@@ -193,7 +188,7 @@ export const forwardFkColumns = (
   return columns;
 };
 
-const stepForwardFk = (
+const nextForwardFkPath = (
   walk: MapWalkResult | undefined,
   map: LensFieldMap,
   allowRelation: boolean,
@@ -243,20 +238,33 @@ export const forwardFkWalk = (
 ): { path: string; walk: MapWalkResult } | null => {
   if (!map || walk?.kind !== 'direct') return null;
   const rootModel = walk.hops[0]?.from ?? walk.model;
-  const resolve = options.walkField ?? ((field: string) => walkFieldPath(field, map, rootModel));
+  const walkField = options.walkField ?? ((field: string) => walkFieldPath(field, map, rootModel));
   let current: MapWalkResult | undefined = walk;
   let path: string | null = null;
   let allowRelation = options.allowRelation === true;
   for (;;) {
-    const nextPath = stepForwardFk(current, map, allowRelation);
+    const nextPath = nextForwardFkPath(current, map, allowRelation);
     if (!nextPath) break;
-    const nextWalk = resolve(nextPath);
+    const nextWalk = walkField(nextPath);
     if (!nextWalk) break;
     path = nextPath;
     current = nextWalk;
     allowRelation = false;
   }
   return path && current ? { path, walk: current } : null;
+};
+
+/** Walk `field` and unwrap across any chain of single-column forward FKs. */
+export const walkFieldFollowingFk = (
+  field: string,
+  map: LensFieldMap | undefined,
+  model: string | undefined,
+  walkField?: (field: string) => MapWalkResult | undefined,
+): { path: string; walk: MapWalkResult | undefined } => {
+  const walkFn = walkField ?? ((path: string) => walkWith(path, map, model));
+  const walk = walkFn(field);
+  const fk = forwardFkWalk(walk, map, { walkField: walkFn });
+  return fk ?? { path: field, walk };
 };
 
 /** Rewrite a field rule targeting a forward-FK relation (existence) or target key onto its

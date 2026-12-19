@@ -29,10 +29,10 @@ export const foldRelationGroups = (
   const parsed = arms.map((arm) => {
     const toOne = asToOneFilter(arm, context.map, model);
     if (toOne) {
-      const list = toOneGroups.get(toOne.key) ?? [];
-      list.push(toOne);
-      toOneGroups.set(toOne.key, list);
-      if (list.length > 1) hasMerge = true;
+      const toOneGroup = toOneGroups.get(toOne.key) ?? [];
+      toOneGroup.push(toOne);
+      toOneGroups.set(toOne.key, toOneGroup);
+      if (toOneGroup.length > 1) hasMerge = true;
       return { arm, toOne, toMany: null as ToManyFilter | null };
     }
     const toMany = asToManyFilter(arm, options.toManyFilterKey, context.map, model);

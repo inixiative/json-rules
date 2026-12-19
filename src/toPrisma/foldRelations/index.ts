@@ -86,7 +86,6 @@ const foldChild = (key: string, value: unknown, context: FoldContext, model: str
 };
 
 const foldChildren = (where: PrismaWhere, context: FoldContext, model: string): PrismaWhere => {
-  if (isPlainWhereGroup(where, 'OR')) return foldOr(where, context, model);
   const next = mapEntries(where, (key, value) => foldChild(key, value, context, model));
   const keys = Object.keys(next);
   if (keys.length === 1) {

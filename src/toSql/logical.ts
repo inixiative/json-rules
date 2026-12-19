@@ -48,14 +48,14 @@ const buildLogicalGroup = (
   let absorbed = false;
   for (const arm of uniqueArms(arms, state)) {
     const beforeArm = snapshotState(state);
-    const clause = buildCondition(arm, state);
-    if (absorbed || clause === identity) {
+    const compiledArm = buildCondition(arm, state);
+    if (absorbed || compiledArm === identity) {
       restoreState(state, beforeArm);
-    } else if (clause === absorber) {
+    } else if (compiledArm === absorber) {
       absorbed = true;
       restoreState(state, beforeGroup);
     } else {
-      kept.push(clause);
+      kept.push(compiledArm);
     }
   }
   if (absorbed) return absorber;

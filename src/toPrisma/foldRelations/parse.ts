@@ -149,7 +149,8 @@ export const absentToOnePath = (arm: unknown, map: LensFieldMap, model: string):
   if (!isPlainObject(arm)) return null;
   const parsed = singleRelationFilter(arm as PrismaWhere, map, model, false);
   if (!parsed) return null;
-  if (parsed.valueKeys.length === 1 && parsed.record.is === null) return parsed.key;
+  if (parsed.valueKeys.length === 1 && parsed.valueKeys[0] === 'is' && parsed.record.is === null)
+    return parsed.key;
   const relation = toOneFromParsed(parsed);
   if (!relation) return null;
   const deeper = absentToOnePath(relation.inner, map, relation.target);

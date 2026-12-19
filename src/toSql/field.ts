@@ -29,11 +29,11 @@ import type { Rule } from '../types';
 import { hasPath } from '../valueSource';
 import {
   compareSql,
+  membershipSql,
   noOperandSql,
   orderedSql,
   orNull as orNullSql,
   rangeSql,
-  setSql,
 } from './compare';
 import { emptinessSql } from './emptiness';
 import { type FieldSql, resolveField, resolveFieldSql } from './join';
@@ -44,7 +44,7 @@ import { escapeLikePattern } from './quoting';
 import { buildCondition } from './recurse';
 import type { BuilderState } from './types';
 import { dateConfigOf, type ResolvedRhs, resolveSource } from './valueSource';
-import { walkField, walkFieldFollowingFk } from './walk';
+import { walkField, walkFieldUnwrappingForwardFk } from './walk';
 
 /** A field rule as SQL; `computed` compiles a computed left-hand side (an aggregate) in the column's place. */
 export const buildFieldRule = (
@@ -74,7 +74,8 @@ export const buildFieldRule = (
     hasPath(rule) && state.map && state.currentModel
       ? (parseScopeRef(rule.path) ?? { depth: 1, path: rule.path }).path
       : null;
-  const rhsWalk = columnPath === null ? undefined : walkFieldFollowingFk(columnPath, state).walk;
+  const rhsWalk =
+    columnPath === null ? undefined : walkFieldUnwrappingForwardFk(columnPath, state).walk;
   if (columnPath !== null) {
     const problem = columnCompareProblem(
       entry,
@@ -272,7 +273,7 @@ export const buildFieldRule = (
       return orNull(`${lc(field)} <> ${textParam(rhsVal)}`);
 
     case Operator.in:
-      return setSql(
+      return membershipSql(
         field,
         'in',
         splitNull(rhsVal),
@@ -281,7 +282,7 @@ export const buildFieldRule = (
       );
 
     case Operator.notIn:
-      return setSql(
+      return membershipSql(
         field,
         'notIn',
         splitNull(rhsVal),

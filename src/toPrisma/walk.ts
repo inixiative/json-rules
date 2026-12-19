@@ -1,8 +1,8 @@
 import type { LensFieldMap } from '../fieldMap/types';
 import {
-  walkFieldFollowingFk as followForwardFk,
   type MapWalkResult,
   walkFieldCached,
+  walkFieldUnwrappingForwardFk as walkFieldUnwrappingForwardFkInMap,
 } from '../fieldMap/walk';
 import type { ToPrismaOptions } from './types';
 
@@ -29,10 +29,13 @@ export const walkField = (field: string, options?: ToPrismaOptions): MapWalkResu
 };
 
 /** Memoized `walkField` unwrapped across any chain of single-column forward FKs. */
-export const walkFieldFollowingFk = (
+export const walkFieldUnwrappingForwardFk = (
   field: string,
   options?: ToPrismaOptions,
 ): { path: string; walk: MapWalkResult | undefined } =>
-  followForwardFk(field, options?.map as LensFieldMap | undefined, options?.model, (path) =>
-    walkField(path, options),
+  walkFieldUnwrappingForwardFkInMap(
+    field,
+    options?.map as LensFieldMap | undefined,
+    options?.model,
+    (path) => walkField(path, options),
   );

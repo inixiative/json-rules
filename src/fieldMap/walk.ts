@@ -255,15 +255,15 @@ export const forwardFkWalk = (
 };
 
 /** Walk `field` and unwrap across any chain of single-column forward FKs. */
-export const walkFieldFollowingFk = (
+export const walkFieldUnwrappingForwardFk = (
   field: string,
   map: LensFieldMap | undefined,
   model: string | undefined,
   walkField?: (field: string) => MapWalkResult | undefined,
 ): { path: string; walk: MapWalkResult | undefined } => {
-  const walkFn = walkField ?? ((path: string) => walkWith(path, map, model));
-  const walk = walkFn(field);
-  const fk = forwardFkWalk(walk, map, { walkField: walkFn });
+  const walkPath = walkField ?? ((path: string) => walkWith(path, map, model));
+  const walk = walkPath(field);
+  const fk = forwardFkWalk(walk, map, { walkField: walkPath });
   return fk ?? { path: field, walk };
 };
 

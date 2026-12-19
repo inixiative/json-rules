@@ -6,7 +6,7 @@ import { Operator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
 import { postgresSource, readPattern } from '../pattern';
 import type { Rule } from '../types';
-import { noOperandSql, orderedSql, orNull } from './compare';
+import { membershipSql, noOperandSql, orderedSql, orNull } from './compare';
 import { nextParam } from './params';
 import { escapeLikePattern } from './quoting';
 import type { BuilderState } from './types';
@@ -93,24 +93,21 @@ export const buildJsonComparison = (
     case Operator.notEquals:
       return value === null ? `${j} IS NOT NULL` : not(equal(value));
     case Operator.in:
-    case Operator.notIn: {
-      const { values, hasNull } = splitNull(value);
-      let anyOf: string;
-      if (values.length === 0) {
-        anyOf = 'FALSE';
-      } else if (values.length > 1 && !ci) {
-        anyOf = `${jsonb} = ANY(${nextParam(
-          state,
-          values.map((v) => JSON.stringify(v)),
-        )}::jsonb[])`;
-      } else if (values.length > 1 && ci && values.every((v) => typeof v === 'string')) {
-        anyOf = `(${type} = 'string' AND LOWER(${text}) = ANY(${nextParam(state, lowerStrings(values))}))`;
-      } else {
-        anyOf = `(${values.map(equal).join(' OR ')})`;
-      }
-      if (rule.operator === Operator.in) return hasNull ? `(${anyOf} OR ${j} IS NULL)` : anyOf;
-      return hasNull ? `(NOT (${anyOf}) AND ${j} IS NOT NULL)` : not(anyOf);
-    }
+    case Operator.notIn:
+      return membershipSql(j, rule.operator, splitNull(value), (values) => {
+        let anyOf: string;
+        if (values.length > 1 && !ci) {
+          anyOf = `${jsonb} = ANY(${nextParam(
+            state,
+            values.map((v) => JSON.stringify(v)),
+          )}::jsonb[])`;
+        } else if (values.length > 1 && ci && values.every((v) => typeof v === 'string')) {
+          anyOf = `(${type} = 'string' AND LOWER(${text}) = ANY(${nextParam(state, lowerStrings(values))}))`;
+        } else {
+          anyOf = `(${values.map(equal).join(' OR ')})`;
+        }
+        return rule.operator === Operator.in ? anyOf : `NOT (${anyOf})`;
+      });
     case Operator.between:
     case Operator.notBetween: {
       const [low, high] = value as [unknown, unknown];

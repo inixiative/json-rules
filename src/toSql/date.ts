@@ -29,7 +29,7 @@ import {
   type ResolvedRhs,
   resolveSource,
 } from './valueSource';
-import { walkFieldFollowingFk } from './walk';
+import { walkFieldUnwrappingForwardFk } from './walk';
 
 // A known bound binds as an ISO instant, which compares against the column as stored. A bound
 // read per row, or a date stored as text, compares as instants on both sides — independent of
@@ -62,7 +62,7 @@ const sides = (
 };
 
 export const buildDateRule = (rule: DateRule, state: BuilderState): string => {
-  const { path, walk } = walkFieldFollowingFk(rule.field, state);
+  const { path, walk } = walkFieldUnwrappingForwardFk(rule.field, state);
   const field = resolveField(path, state);
   if (!readsDate(field.shape)) throw notADate(rule.field);
   const nullable = !(isRootRequiredColumn(walk) && field.shape === 'instant');

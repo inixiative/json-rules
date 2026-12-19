@@ -6,8 +6,6 @@ export const NULL_TYPE: ValueType = { kind: null, isList: false, nullable: true 
 
 const NO_ITEMS: ValueType = { kind: null, isList: false, nullable: false };
 
-export const isNumeric = (kind: FieldKind | null): boolean => kind !== null && isNumericKind(kind);
-
 const describeType = (type: ValueType): string =>
   `${type.kind ?? 'null'}${type.isList ? '[]' : ''}`;
 
@@ -21,7 +19,7 @@ export const unify = (a: ValueType, b: ValueType, path: string): ValueType => {
   if (b.kind === null && !b.isList) return { ...a, nullable: true };
   if (a.isList === b.isList) {
     if (a.kind === b.kind) return { ...a, nullable };
-    if (isNumeric(a.kind) && isNumeric(b.kind)) {
+    if (isNumericKind(a.kind) && isNumericKind(b.kind)) {
       const isDecimal = a.kind === FieldKind.Decimal || b.kind === FieldKind.Decimal;
       return { kind: isDecimal ? FieldKind.Decimal : FieldKind.Float, isList: a.isList, nullable };
     }

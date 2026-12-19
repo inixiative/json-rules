@@ -87,9 +87,9 @@ export const scopeGroupBySteps = (
     for (const arm of arms) {
       const keys = Object.keys(arm);
       if (keys.length === 1 && !isLogicalKey(keys[0]) && isPushableKeyFilter(arm[keys[0]])) {
-        const list = keyFilters.get(keys[0]) ?? [];
-        list.push(arm[keys[0]] as PrismaWhere);
-        keyFilters.set(keys[0], list);
+        const filters = keyFilters.get(keys[0]) ?? [];
+        filters.push(arm[keys[0]] as PrismaWhere);
+        keyFilters.set(keys[0], filters);
       }
       collectModelStepRefs(arm, stepRefs);
     }

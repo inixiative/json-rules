@@ -123,7 +123,7 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | fold Prisma relation filters | `src/toPrisma/foldRelations/` | Post-compile Prisma to-one/to-many and absent-hop folding. |
 | prune Prisma plan steps | `src/toPrisma/pruneSteps.ts` (`pruneUnreachableSteps`) | Drops unreachable `groupBy` steps and compacts `{ __step }` refs. |
 | scope Prisma groupBy steps | `src/toPrisma/scopeSteps.ts` (`scopeGroupBySteps`) | Pushes sibling parent-key filters into unshared `groupBy` steps to narrow scans by FK. |
-| short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkWalk`, `walkFieldFollowingFk`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
+| short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkWalk`, `walkFieldUnwrappingForwardFk`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
 | memoize field-map walks per compile | `src/fieldMap/walk.ts` (`walkFieldCached`), `src/toPrisma/walk.ts`, `src/toSql/walk.ts` | Call-scoped memo over `walkFieldPath`, keeping `walk` out of compiler leaf signatures. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

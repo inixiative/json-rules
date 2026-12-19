@@ -7,7 +7,7 @@ import { relationKeys } from '../toPrisma/relationUtils';
 import { escapeIdentifier } from './escape';
 import { quoteField } from './quoting';
 import type { BuilderState } from './types';
-import { walkFieldFollowingFk } from './walk';
+import { walkFieldUnwrappingForwardFk } from './walk';
 
 /** A field's SQL and what it reads (a JSON path reads text unless `jsonb`). */
 export type FieldSql = { sql: string; shape: FieldShape };
@@ -24,7 +24,7 @@ const isRequiredForwardHop = (
   forwardFkColumns(map, fromModel, entry)?.every((fk) => fk.isRequired === true) === true;
 
 /**
- * A dot-notation field as SQL. With a map, the path is walked once (walkFieldPath): each relation
+ * A dot-notation field as SQL. With a map, the path is walked once (walkFieldUnwrappingForwardFk): each relation
  * hop becomes an `INNER JOIN` when the entire hop chain is a required forward FK or a `LEFT JOIN`
  * otherwise (reused across the query), and the terminal column is qualified by the last hop's
  * alias, with a Json column's tail as a JSON path. Without a map, or for a path the map doesn't
@@ -41,7 +41,7 @@ export const resolveField = (
     shape: field.includes('.') ? 'json-path' : 'unknown',
   });
   if (!state.map || !state.currentModel || !state.currentAlias) return asWritten();
-  const { walk } = walkFieldFollowingFk(field, state);
+  const { walk } = walkFieldUnwrappingForwardFk(field, state);
   if (!walk) return asWritten();
   if (walk.kind === 'past-scalar') throw pastScalarError(field, walk.column);
   if (walk.kind === 'bridge')

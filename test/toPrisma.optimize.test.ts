@@ -102,13 +102,13 @@ describe('toPrisma plan optimizations', () => {
   });
 
   it('prunes unreachable groupBy steps and renumbers surviving step refs', () => {
-    const dead = {
+    const unreachable = {
       field: 'posts',
       arrayOperator: ArrayOperator.atLeast,
       count: 2,
       condition: { field: 'published', operator: Operator.equals, value: true },
     };
-    const live = {
+    const reachable = {
       field: 'comments',
       arrayOperator: ArrayOperator.atLeast,
       count: 3,
@@ -116,7 +116,7 @@ describe('toPrisma plan optimizations', () => {
     };
     const plan = toPrisma(
       {
-        all: [{ any: [dead, true] }, live],
+        all: [{ any: [unreachable, true] }, reachable],
       },
       opts,
     );

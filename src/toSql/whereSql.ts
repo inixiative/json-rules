@@ -18,7 +18,7 @@ import { pathSegments } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { conditionShape, isPlainGroup } from '../traverse';
 import type { ArrayRule, Condition, Rule } from '../types';
-import { noOperandSql, orNull, setSql } from './compare';
+import { membershipSql, noOperandSql, orNull } from './compare';
 import { foldSqlArms } from './logical';
 import {
   buildAll,
@@ -204,7 +204,6 @@ const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
   if (rule.value === undefined) throw new Error('No value, path or bind specified');
   const value = compileFieldLiteral(rule, rule.value, walk, 'toWhereSql', () => DEFAULT_ZONE);
   const nullable = ctx.joinedRelation !== null || !isRootRequiredColumn(walk);
-  const withNull = (expr: string): string => (nullable ? orNull(field, expr) : expr);
   if (hasNoOperand(rule, value))
     return noOperandSql(field, { negated: NEGATED_OPERATORS.includes(rule.operator), nullable });
   const lit = (v: unknown): string => literal(v, rule.field, ctx.dialect);
@@ -212,10 +211,13 @@ const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
   switch (rule.operator) {
     case Operator.equals:
       return value === null ? `${field} IS NULL` : `${field} = ${lit(value)}`;
-    case Operator.notEquals:
-      return value === null ? `${field} IS NOT NULL` : withNull(`${field} <> ${lit(value)}`);
+    case Operator.notEquals: {
+      if (value === null) return `${field} IS NOT NULL`;
+      const neq = `${field} <> ${lit(value)}`;
+      return nullable ? orNull(field, neq) : neq;
+    }
     case Operator.in:
-      return setSql(
+      return membershipSql(
         field,
         'in',
         splitNull(value),
@@ -224,7 +226,7 @@ const buildField = (rule: Rule, ctx: WhereSqlContext): string => {
       );
     default:
       // notIn
-      return setSql(
+      return membershipSql(
         field,
         'notIn',
         splitNull(value),

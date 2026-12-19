@@ -1,7 +1,7 @@
 import {
-  walkFieldFollowingFk as followForwardFk,
   type MapWalkResult,
   walkFieldCached,
+  walkFieldUnwrappingForwardFk as walkFieldUnwrappingForwardFkInMap,
 } from '../fieldMap/walk';
 import type { BuilderState } from './types';
 
@@ -13,8 +13,10 @@ export const walkField = (field: string, state: BuilderState): MapWalkResult | u
 };
 
 /** Memoized `walkField` unwrapped across any chain of single-column forward FKs. */
-export const walkFieldFollowingFk = (
+export const walkFieldUnwrappingForwardFk = (
   field: string,
   state: BuilderState,
 ): { path: string; walk: MapWalkResult | undefined } =>
-  followForwardFk(field, state.map, state.currentModel, (path) => walkField(path, state));
+  walkFieldUnwrappingForwardFkInMap(field, state.map, state.currentModel, (path) =>
+    walkField(path, state),
+  );

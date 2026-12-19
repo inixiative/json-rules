@@ -2,7 +2,7 @@ import { columnCompareProblem } from '../columnCompare';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { isJsonEntry, isRelationEntry } from '../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { walkFieldFollowingFk } from '../fieldMap/walk';
+import { walkFieldUnwrappingForwardFk } from '../fieldMap/walk';
 import { Operator } from '../operator';
 import { comparatorOf, positiveOperatorForComparator } from '../operatorCatalog';
 import { parseScopeRef } from '../scope';
@@ -45,7 +45,7 @@ const ownColumn = (
   map: LensFieldMap,
   model: string,
 ): { entry: FieldMapEntry; path: string } | string => {
-  const { path: columnPath, walk } = walkFieldFollowingFk(path, map, model);
+  const { path: columnPath, walk } = walkFieldUnwrappingForwardFk(path, map, model);
   if (walk?.kind !== 'direct' || walk.hops.length > 0)
     return `'${path}' is not a column of ${model} (a relation hop or an undeclared path)`;
   const { entry } = walk;

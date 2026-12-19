@@ -73,8 +73,9 @@ export const rangeSql = (
   return nullable ? orNull(field, guarded) : guarded;
 };
 
-/** Membership (`in` / `notIn`) with empty-set and NULL handling shared by `toSql` and `toWhereSql`. */
-export const setSql = (
+/** Membership (`in` / `notIn`) with empty-set and NULL handling shared by `toSql`, JSON
+ *  comparisons, and `toWhereSql`. */
+export const membershipSql = (
   field: string,
   operator: 'in' | 'notIn',
   split: { values: unknown[]; hasNull: boolean },

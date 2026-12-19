@@ -28,7 +28,10 @@ const SIBLING_CANDIDATES = [
 ];
 
 type PrismaRawWhereModule = RawWhereRuntime & {
-  createRawWhereAdapter: <F extends object>(factory: F) => F;
+  withRawWhere: <F extends object, C extends { $extends(ext: unknown): unknown }>(
+    factory: F,
+    createClient: (adapter: F) => C,
+  ) => Omit<C, '$on'>;
 };
 
 const loadRawWhere = async (): Promise<PrismaRawWhereModule | null> => {
@@ -80,7 +83,7 @@ describe.skipIf(!rawWhereModule)(
   () => {
     let db: PGlite;
     let server: PGLiteSocketServer;
-    let prisma: PrismaClient;
+    let prisma: Omit<PrismaClient, '$on'>;
     let dir: string;
     let rows: Awaited<ReturnType<PrismaClient['user']['findMany']>>;
 
@@ -91,13 +94,13 @@ describe.skipIf(!rawWhereModule)(
       dir = mkdtempSync(join(tmpdir(), 'json-rules-raw-where-'));
       server = new PGLiteSocketServer({ db, path: join(dir, '.s.PGSQL.5432') });
       await server.start();
-      const adapter = (rawWhereModule as PrismaRawWhereModule).createRawWhereAdapter(
+      prisma = (rawWhereModule as PrismaRawWhereModule).withRawWhere(
         new PrismaPg({
           connectionString: `postgresql://postgres@localhost/postgres?host=${dir}`,
           max: 1,
         }),
+        (adapter) => new PrismaClient({ adapter }),
       );
-      prisma = new PrismaClient({ adapter });
       rows = await prisma.user.findMany(INCLUDE_ALL);
     });
 

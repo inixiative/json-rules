@@ -125,6 +125,6 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | scope Prisma groupBy steps | `src/toPrisma/scopeSteps.ts` (`scopeGroupBySteps`) | Pushes sibling parent-key filters into unshared `groupBy` steps to narrow scans by FK. |
 | short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkWalk`, `walkFieldUnwrappingForwardFk`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
 | memoize field-map walks per compile | `src/fieldMap/walk.ts` (`walkFieldCached`), `src/toPrisma/walk.ts`, `src/toSql/walk.ts` | Call-scoped memo over `walkFieldPath`, keeping `walk` out of compiler leaf signatures. |
-| emit PostgreSQL rawWhere leaves on Prisma | `src/toPrisma/rawWhere.ts` (`tryRawWhereFieldRule`, `tryRawWhereDateRule`, `rawWhereTerminal`), `src/toPrisma/execute.ts` (`materializeRawWhere`) | Opt-in via `engineGlobals` `prismaOptions.rawWhere`; delegates single-model leaf gaps to `src/toSql/` as immutable `{ __rawWhere }` sentinels backed by a WeakMap. |
+| emit PostgreSQL rawWhere leaves on Prisma | `src/toPrisma/rawWhere/` (`compile.ts`, `terminal.ts`, `payload.ts`, `capabilities.ts`), `src/toPrisma/execute.ts` (`materializeRawWhere`) | Opt-in via `engineGlobals` `prismaOptions.rawWhere`; delegates single-model leaf gaps to `src/toSql/` as immutable `{ __rawWhere }` sentinels backed by a WeakMap. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

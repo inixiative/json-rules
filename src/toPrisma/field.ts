@@ -41,7 +41,7 @@ import {
 import { emptinessWhere } from './emptiness';
 import { andWhere, matchAll, matchNothing, notLeaf, orWhere } from './logical';
 import { absentArms, buildMapAwareFilter, hopArms, nullOf } from './mapFilter';
-import { tryRawWhereFieldRule } from './rawWhere';
+import { tryRawWhereFieldRule } from './rawWhere/compile';
 import { buildCondition } from './recurse';
 import type { PrismaWhere, ToPrismaOptions } from './types';
 import { walkField } from './walk';

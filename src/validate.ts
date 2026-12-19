@@ -80,9 +80,8 @@ import {
   canRawWhereFieldColumnCompare,
   canRawWhereLiteral,
   canRawWhereOffsetPath,
-  type RawWhereTerminal,
-  rawWhereTerminal,
-} from './toPrisma/rawWhere';
+} from './toPrisma/rawWhere/capabilities';
+import { type RawWhereTerminal, rawWhereTerminal } from './toPrisma/rawWhere/terminal';
 import { holdsReservedKey } from './toPrisma/sentinels';
 import { conditionShape, conjuncts, leafSources, valueRefs, visitCondition } from './traverse';
 import type {

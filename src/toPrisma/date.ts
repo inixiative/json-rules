@@ -22,7 +22,7 @@ import { columnCompareError, dateColumnCompare, isNestedScope, isStepScope } fro
 import { notLeaf, orWhere } from './logical';
 import { absentArms, buildMapAwareFilter } from './mapFilter';
 import { offsetDate } from './offset';
-import { tryRawWhereDateRule } from './rawWhere';
+import { tryRawWhereDateRule } from './rawWhere/compile';
 import type { PrismaWhere, ToPrismaOptions } from './types';
 import { dateConfigOf, prismaRead, readSource } from './valueSource';
 import { walkFieldUnwrappingForwardFk } from './walk';

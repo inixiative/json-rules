@@ -95,6 +95,76 @@ describe('bindOptional — absence resolves to null at the seam where absence is
     ).toEqual({ region: { equals: null } });
   });
 
+  test('toPrisma compiles an unsupplied optional bind on a required column as match-nothing for equals and match-all for notEquals', () => {
+    const requiredMap: LensFieldMap = {
+      models: {
+        Organization: {
+          fields: {
+            id: { kind: 'scalar', type: 'String', isRequired: true },
+            parent: { kind: 'object', type: 'Organization', isList: false, isRequired: false },
+          },
+        },
+      },
+    };
+    const opts = {
+      map: { maps: { prisma: requiredMap } },
+      mapName: 'prisma',
+      model: 'Organization',
+    };
+    expect(
+      getWhere(
+        toPrisma(
+          { field: 'id', operator: Operator.equals, bind: 'ownerId', bindOptional: true },
+          opts,
+        ),
+      ),
+    ).toEqual({ OR: [] });
+    expect(
+      getWhere(
+        toPrisma(
+          { field: 'id', operator: Operator.notEquals, bind: 'ownerId', bindOptional: true },
+          opts,
+        ),
+      ),
+    ).toEqual({});
+    // Disjunction with a concrete tenant filter must keep the tenant filter rather than collapsing to {}
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            any: [
+              { field: 'id', operator: Operator.equals, value: 'orgA' },
+              { field: 'id', operator: Operator.equals, bind: 'ownerId', bindOptional: true },
+            ],
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ id: { equals: 'orgA' } });
+    // Nested required column through an optional relation: equals null matches absent parent, notEquals matches present parent
+    expect(
+      getWhere(
+        toPrisma(
+          { field: 'parent.id', operator: Operator.equals, bind: 'parentId', bindOptional: true },
+          opts,
+        ),
+      ),
+    ).toEqual({ NOT: { parent: { is: {} } } });
+    expect(
+      getWhere(
+        toPrisma(
+          {
+            field: 'parent.id',
+            operator: Operator.notEquals,
+            bind: 'parentId',
+            bindOptional: true,
+          },
+          opts,
+        ),
+      ),
+    ).toEqual({ parent: { is: {} } });
+  });
+
   test('toSql compiles a surviving optional token as null', () => {
     const out = toSql(optional, { map, model: 'FanUser', alias: 't0' });
     expect(out.sql).toMatch(/IS NULL/i);

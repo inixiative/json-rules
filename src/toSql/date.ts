@@ -41,7 +41,7 @@ const asOperand = (rhs: ResolvedRhs, state: BuilderState): ResolvedRhs =>
 
 // A date reads from a DateTime column, or text (a String column, a Json path), or a field the map
 // doesn't declare; a number, an enum, a list or a whole Json column is not one on Postgres.
-const readsDate = (shape: FieldShape | undefined): boolean =>
+export const readsDate = (shape: FieldShape | undefined): boolean =>
   shape === undefined ||
   shape === 'instant' ||
   shape === 'text' ||

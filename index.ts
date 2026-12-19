@@ -20,6 +20,9 @@ export {
   type EngineGlobalValues,
   engineGlobals,
   type PrismaProvider,
+  type PrismaRawWhereSetting,
+  type RawWhereFragment,
+  type RawWhereRuntime,
   registerEngineGlobals,
   SqlDialect,
 } from './src/engineGlobals';

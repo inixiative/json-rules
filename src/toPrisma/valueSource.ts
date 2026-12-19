@@ -7,7 +7,7 @@ import { ORDERED_OPERATORS } from '../operatorCatalog';
 import { checkOnlyScopeRef, parseScopeRef } from '../scope';
 import type { ValueSourceFields } from '../types';
 import { compileBinding, hasPath, matchSource, type ReadSource } from '../valueSource';
-import { holdsReservedKey } from './sentinels';
+import { assertNoReservedKeys } from './sentinels';
 import type { ToPrismaOptions } from './types';
 import { walkField } from './walk';
 
@@ -25,10 +25,7 @@ const readPathValue = (ref: string): never => {
 export const readSource = (source: ValueSourceFields<unknown>): unknown =>
   matchSource<unknown>(source, {
     value: (value) => {
-      if (holdsReservedKey(value))
-        throw new Error(
-          `toPrisma: a value holding a '__step' or '__field' key is reserved for the plan's own references`,
-        );
+      assertNoReservedKeys(value);
       return value;
     },
     path: (ref) => readPathValue(ref),

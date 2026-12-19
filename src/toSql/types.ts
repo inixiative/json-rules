@@ -24,6 +24,8 @@ export type BuilderState = {
   keyCache?: WeakMap<object, string | null>;
   // Call-scoped memo for walkFieldPath per (model, field)
   walkCache?: Map<string, MapWalkResult | undefined>;
+  // Optional placeholder hook for rendering `{ strings, params }` fragments (toPrisma rawWhere).
+  rawWhereParam?: (index: number) => string;
 };
 
 export type ToSqlOptions = CompileOptions & {

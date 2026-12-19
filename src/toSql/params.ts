@@ -11,6 +11,8 @@ const bindable = (value: unknown): unknown => {
 };
 
 export const nextParam = (state: BuilderState, value: unknown): string => {
+  const index = state.params.length;
   state.params.push(bindable(value));
-  return `$${++state.paramIndex}`;
+  state.paramIndex += 1;
+  return state.rawWhereParam ? state.rawWhereParam(index) : `$${state.paramIndex}`;
 };

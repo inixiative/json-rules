@@ -1,22 +1,54 @@
 import { isPlainObject } from 'lodash-es';
-import type { PrismaStep } from './types';
+import type { PrismaStep, RawWherePayload, RawWhereRef } from './types';
 
 /**
- * The plan's own references — a `{ __step }` (a groupBy step's result) or a `{ __field }` (a
- * column reference) — are objects this compile emitted, and the plan records where each sits.
- * `executePrismaPlan` resolves those locations only: a rule value shaped like one is data, never a
- * reference, and the compile refuses it outright.
+ * The plan's own references — `{ __step }` (a groupBy step's result), `{ __field }` (a column
+ * reference), or `{ __rawWhere }` (a raw SQL predicate leaf) — are objects this compile emitted,
+ * and the plan records where each sits. `executePrismaPlan` resolves those locations only and
+ * reads `__rawWhere` payloads strictly from the immutable `RAW_WHERE_PAYLOADS` WeakMap so neither
+ * cloned/forged plans nor post-compile payload mutations can inject SQL.
  */
 
 /** Where a step's where (or groupBy args) holds a reference: the keys down to it. */
 export type SentinelRef = { path: (string | number)[] };
 
 const EMITTED = new WeakSet<object>();
+const RAW_WHERE_PAYLOADS = new WeakMap<object, RawWherePayload>();
 
 /** A reference this compile emits. */
 export const emit = <T extends object>(sentinel: T): T => {
   EMITTED.add(sentinel);
   return sentinel;
+};
+
+const freezeValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) return Object.freeze(value.map(freezeValue));
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = freezeValue(v);
+    return Object.freeze(out);
+  }
+  return value;
+};
+
+/** Emit an immutable `{ __rawWhere }` sentinel whose authoritative payload lives in a WeakMap. */
+export const emitRawWhere = (payload: RawWherePayload): RawWhereRef => {
+  const frozen: RawWherePayload = Object.freeze({
+    v: payload.v,
+    strings: Object.freeze([...payload.strings]),
+    params: Object.freeze(
+      payload.params.map((p) =>
+        p.kind === 'self'
+          ? Object.freeze({ kind: 'self' as const })
+          : Object.freeze({ kind: 'value' as const, value: freezeValue(p.value) }),
+      ),
+    ),
+    anchorField: payload.anchorField,
+  });
+  const ref: RawWhereRef = Object.freeze({ __rawWhere: frozen });
+  EMITTED.add(ref);
+  RAW_WHERE_PAYLOADS.set(ref, frozen);
+  return ref;
 };
 
 /** Whether `value` is a `{ __step }` reference emitted by this compile. */
@@ -25,6 +57,10 @@ export const isEmittedStepRef = (value: unknown): value is { __step: number } =>
   typeof value === 'object' &&
   EMITTED.has(value) &&
   typeof (value as { __step?: unknown }).__step === 'number';
+
+/** The authoritative immutable payload for an emitted `{ __rawWhere }` sentinel, or null. */
+export const emittedRawWherePayload = (value: unknown): RawWherePayload | null =>
+  value !== null && typeof value === 'object' ? (RAW_WHERE_PAYLOADS.get(value) ?? null) : null;
 
 /** Read the value at a recorded `SentinelRef` path inside `root`, own properties only. */
 export const readRefAt = (root: unknown, path: readonly (string | number)[]): unknown => {
@@ -86,13 +122,22 @@ export const withRefs = <S extends PrismaStep>(step: S, root: unknown): S => {
   return rest as S;
 };
 
-const RESERVED = ['__step', '__field'];
+const isReservedKey = (key: string): boolean => key.startsWith('__');
 
-/** A value holding an own `__step` / `__field` key anywhere: reserved for the plan's references. */
+/** A value holding an own `__`-prefixed key anywhere: reserved for internal plan references. */
 export const holdsReservedKey = (value: unknown): boolean => {
   if (Array.isArray(value)) return value.some(holdsReservedKey);
   if (!isPlainObject(value)) return false;
   return Object.entries(value as Record<string, unknown>).some(
-    ([key, inner]) => RESERVED.includes(key) || holdsReservedKey(inner),
+    ([key, inner]) => isReservedKey(key) || holdsReservedKey(inner),
   );
+};
+
+/** Reject any value carrying an own `__`-prefixed key. */
+export const assertNoReservedKeys = (value: unknown): void => {
+  if (holdsReservedKey(value)) {
+    throw new Error(
+      `toPrisma: a value holding a '__'-prefixed key is reserved for internal plan references`,
+    );
+  }
 };

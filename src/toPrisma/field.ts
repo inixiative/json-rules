@@ -21,11 +21,13 @@ import { Operator } from '../operator';
 import {
   COMPLEMENT_OPERATORS,
   EQUALITY_OPERATORS,
+  isOperatorSupportedForTarget,
   NEGATED_OPERATORS,
   NEGATED_RANGE_OPERATORS,
   NEGATED_STRING_OPERATORS,
   SET_OPERATORS,
 } from '../operatorCatalog';
+import { valueRefs } from '../traverse';
 import type { Rule } from '../types';
 import { hasPath } from '../valueSource';
 import { columnCompare, columnCompareError, isNestedScope, isStepScope } from './columnRef';
@@ -39,6 +41,7 @@ import {
 import { emptinessWhere } from './emptiness';
 import { andWhere, matchAll, matchNothing, notLeaf, orWhere } from './logical';
 import { absentArms, buildMapAwareFilter, hopArms, nullOf } from './mapFilter';
+import { tryRawWhereFieldRule } from './rawWhere';
 import { buildCondition } from './recurse';
 import type { PrismaWhere, ToPrismaOptions } from './types';
 import { walkField } from './walk';
@@ -103,7 +106,11 @@ const buildColumnCompareRule = (
     nested: isNestedScope(options),
     inStep: isStepScope(options),
   });
-  if ('problem' in compare) throw columnCompareError(rule.path as string, compare.problem);
+  if ('problem' in compare) {
+    const raw = tryRawWhereFieldRule(rule, options);
+    if (raw) return raw;
+    throw columnCompareError(rule.path as string, compare.problem);
+  }
   const filter = buildMapAwareFilter(rule.field, { [compare.key]: compare.ref }, options);
   // Equality compares as IS NOT DISTINCT FROM, as check() and toSql do: two NULLs are equal, a
   // NULL and a value are not; an ordered comparison with a NULL holds for no row.
@@ -175,6 +182,16 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   // A column compared with a column: a Prisma field reference, NULL rows kept on a negation.
   if (hasPath(rule)) return buildColumnCompareRule(rule, map, options);
 
+  // Operators Prisma lacks natively (`matches`, `notMatches`) or per-row `offset: { path }` delegate
+  // to rawWhere when enabled.
+  if (
+    !isOperatorSupportedForTarget(rule.operator, 'field', 'toPrisma') ||
+    valueRefs(rule).length > 0
+  ) {
+    const raw = tryRawWhereFieldRule(rule, options);
+    if (raw) return raw;
+  }
+
   // Nothing to compare against (see hasNoOperand): no row matches; a negation keeps the absent
   // rows only.
   const value = compileRuleValue(rule, options);
@@ -192,6 +209,8 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   }
   // Prisma's list filters take no null element or case-insensitive mode.
   if (shape === 'list' && Array.isArray(value) && value.includes(null)) {
+    const raw = tryRawWhereFieldRule(rule, options);
+    if (raw) return raw;
     throw noCompiledForm('toPrisma', `A list holding null in '${rule.field}'`);
   }
   if (
@@ -199,7 +218,14 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     resolveCaseInsensitive(rule.caseInsensitive) &&
     comparesText('text', value)
   ) {
+    const raw = tryRawWhereFieldRule(rule, options);
+    if (raw) return raw;
     throw noCompiledForm('toPrisma', `A case-insensitive comparison on the list '${rule.field}'`);
+  }
+  // Case-insensitive Json comparisons have no exact Prisma form (Prisma matches JSON text).
+  if (isJsonShape(shape) && resolveCaseInsensitive(rule.caseInsensitive) && value !== null) {
+    const raw = tryRawWhereFieldRule(rule, options);
+    if (raw) return raw;
   }
 
   // An enum compares against its declared values (see enumMatches).
@@ -256,6 +282,8 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   }
   if (complemented) {
     if (isJsonShape(shape)) {
+      const raw = tryRawWhereFieldRule(rule, options);
+      if (raw) return raw;
       throw noCompiledForm(
         'toPrisma',
         `'${rule.operator}' on the Json value '${rule.field}'`,

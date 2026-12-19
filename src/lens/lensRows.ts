@@ -77,7 +77,10 @@ const prismaOrderBy = (policy: Policy, at: MapVisit, orderBy: OrderBy): LensOrde
   });
 
 /** What a clamp's compile reads: the clock, never a schema (the lens is it). */
-export type LensSelectOptions = Omit<ToPrismaOptions, 'map' | 'mapName' | 'model' | 'lens'>;
+export type LensSelectOptions = Omit<
+  ToPrismaOptions,
+  'map' | 'mapName' | 'model' | 'lens' | 'rawWhere'
+>;
 
 /** `keepClampColumns`: keep the columns the lens's `where`s read, though it hides them. The rest is
  *  what each `where` is checked with. */
@@ -181,7 +184,13 @@ const clampWhere = (
   );
   if (policy.inspect) return undefined;
   const plan = compileOrRefuse(`toLensSelect: the clamp on '${at.relPath.join('.')}'`, () =>
-    toPrisma(clamp, { ...options, map: policy.lens, mapName: at.mapName, model: at.modelName }),
+    toPrisma(clamp, {
+      ...options,
+      map: policy.lens,
+      mapName: at.mapName,
+      model: at.modelName,
+      rawWhere: false,
+    }),
   );
   const { where } = plan.steps[0] as WhereStep;
   return Object.keys(where).length ? where : undefined;

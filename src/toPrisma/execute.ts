@@ -1,6 +1,12 @@
+import { prismaRawWhereRuntime } from '../engineGlobals';
 import type { FieldRef } from './columnRef';
-import { readRefAt, referencedStepIndices, type SentinelRef } from './sentinels';
-import type { GroupByStep, ToPrismaResult, WhereStep } from './types';
+import {
+  emittedRawWherePayload,
+  readRefAt,
+  referencedStepIndices,
+  type SentinelRef,
+} from './sentinels';
+import type { GroupByStep, RawWherePayload, ToPrismaResult, WhereStep } from './types';
 
 /**
  * Execute a Prisma query plan produced by toPrisma().
@@ -9,13 +15,15 @@ import type { GroupByStep, ToPrismaResult, WhereStep } from './types';
  * that feed results (via { __step: N } references) into subsequent steps.
  * The final step is always a `where` step whose resolved WHERE clause is returned. A column
  * compared with a column is a `{ __field }` reference resolved to the delegate's field reference
- * (`prisma.user.fields.age`). Each step's `refs` record where its references sit, and only those
+ * (`prisma.user.fields.age`), and a raw SQL leaf is an emitted `{ __rawWhere }` sentinel resolved
+ * against the executing client. Each step's `refs` record where its references sit, and only those
  * locations are resolved: a value shaped like a reference anywhere else stays data. Read a plan's
  * where only through here — Prisma rejects an unresolved reference.
  *
  * @param result         - Result from toPrisma()
- * @param prismaDelegate - Map of camelCase model name → Prisma delegate (or the client)
- *                         e.g. { post: prisma.post, user: prisma.user }
+ * @param prismaDelegate - Prisma client (base, `$extends`, or `$transaction` client — required for
+ *                         `__rawWhere` plans) or map of camelCase model name → Prisma delegate
+ *                         e.g. `{ post: prisma.post, user: prisma.user }`
  * @returns The resolved WHERE clause (ready for findMany/count/etc.)
  *
  * @example
@@ -130,10 +138,35 @@ const writeAt = (root: unknown, path: readonly (string | number)[], value: unkno
   return copy;
 };
 
+const materializeRawWhere = (
+  payload: RawWherePayload,
+  prismaDelegate: Record<string, object>,
+): Record<string, unknown> => {
+  const runtime = prismaRawWhereRuntime();
+  if (!runtime) {
+    throw new Error(
+      `executePrismaPlan: plan contains __rawWhere, but engineGlobals 'prismaOptions.rawWhere' has no runtime ({ rawWhere, self, isRawWhereClient }) configured.`,
+    );
+  }
+  if (!runtime.isRawWhereClient(prismaDelegate)) {
+    throw new Error(
+      `executePrismaPlan: refusing to materialize __rawWhere for a Prisma client without raw-where adapter support (an unwrapped client would treat sentinels as literals and fail open under NOT/every).`,
+    );
+  }
+  const values = payload.params.map((param) =>
+    param.kind === 'self' ? runtime.self : param.value,
+  );
+  return runtime.rawWhere(
+    { strings: payload.strings, values },
+    { anchorField: payload.anchorField, anchorColumn: payload.anchorField },
+  );
+};
+
 /**
- * Put each of the plan's own references in place — a `{ __step }` by that step's results, a
- * `{ __field }` by the delegate's field reference — at the locations the step records, and
- * nowhere else: a value shaped like a reference anywhere else is data.
+ * Put each of the plan's own references in place — `{ __step }` by that step's results,
+ * `{ __field }` by the delegate's field reference, and `{ __rawWhere }` by a materialized
+ * rawWhere leaf (strictly from the immutable emitted WeakMap) — at the locations the step records,
+ * and nowhere else: a value shaped like a reference anywhere else is data.
  */
 const resolveRefs = (
   root: unknown,
@@ -153,6 +186,14 @@ const resolveRefs = (
       out = writeAt(out, path, stepResults[idx]);
     } else if (sentinel && typeof sentinel.__field === 'object' && sentinel.__field !== null) {
       out = writeAt(out, path, fieldRef(prismaDelegate, sentinel.__field as FieldRef['__field']));
+    } else if (sentinel && Object.hasOwn(sentinel, '__rawWhere')) {
+      const payload = emittedRawWherePayload(sentinel);
+      if (!payload) {
+        throw new Error(
+          `executePrismaPlan: __rawWhere at ${path.join('.') || '<root>'} was not emitted by toPrisma() (cloned or forged plans are refused)`,
+        );
+      }
+      out = writeAt(out, path, materializeRawWhere(payload, prismaDelegate));
     } else {
       throw new Error(`executePrismaPlan: no reference at the recorded location ${path.join('.')}`);
     }

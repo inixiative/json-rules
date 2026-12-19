@@ -8,16 +8,17 @@ import { LensRefusal, type Policy } from './policy.ts';
 
 /** Throw a `LensRefusal` when a Prisma compile of a lens's own conditions, AND-ed at a visit,
  *  can't hold, as the rule validator reads it off their shape — no value read (`on` names them) —
- *  and, where no step can run, as in a relation's where in a select (`counting: false`), a count
- *  or an aggregate. Each condition is read once per call and model. */
+ *  and, where no plan executor runs (`executedViaPlan: false`, as in a relation's where inside
+ *  `toLensSelect`), a count, aggregate, or `rawWhere` leaf. Each condition is read once per call
+ *  and model. */
 export const assertPrismaCompilable = (
   policy: Policy,
   conditions: readonly Condition[],
   at: { mapName: string; modelName: string },
   on: string,
-  counting: boolean,
+  executedViaPlan: boolean,
 ): void => {
-  const key = separatedKey(at.mapName, at.modelName);
+  const key = separatedKey(at.mapName, at.modelName, executedViaPlan ? '1' : '0');
   for (const condition of conditions) {
     if (typeof condition === 'boolean') continue;
     const read = policy.memo?.compiles.get(condition) ?? new Map<string, string | null>();
@@ -29,13 +30,14 @@ export const assertPrismaCompilable = (
         map: policy.lens,
         mapName: at.mapName,
         model: at.modelName,
+        rawWhere: executedViaPlan ? undefined : false,
       }).errors;
       problem = issue ? issue.message : null;
       read.set(key, problem);
     }
     if (problem !== null) throw new LensRefusal(`${on}: ${problem}`, 'unsupported_clamp');
   }
-  if (counting) return;
+  if (executedViaPlan) return;
   let counted = false;
   for (const condition of conditions)
     visitCondition(condition, (node) => {

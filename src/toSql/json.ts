@@ -15,7 +15,7 @@ import type { BuilderState } from './types';
 // and never across types; JSON null is null; string operators read strings, and `contains` is
 // also exact membership in an array.
 
-const holdsObject = (v: unknown): boolean =>
+export const holdsObject = (v: unknown): boolean =>
   Array.isArray(v) ? v.some(holdsObject) : typeof v === 'object' && v !== null;
 
 /**

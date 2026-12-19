@@ -11,15 +11,18 @@ import { DateOperator } from '../operator';
 import {
   comparatorOf,
   FieldKind,
+  isOperatorSupportedForTarget,
   NEGATED_OPERATORS,
   NEGATED_RANGE_OPERATORS,
 } from '../operatorCatalog';
+import { valueRefs } from '../traverse';
 import type { DateRule } from '../types';
 import { hasPath } from '../valueSource';
 import { columnCompareError, dateColumnCompare, isNestedScope, isStepScope } from './columnRef';
 import { notLeaf, orWhere } from './logical';
 import { absentArms, buildMapAwareFilter } from './mapFilter';
 import { offsetDate } from './offset';
+import { tryRawWhereDateRule } from './rawWhere';
 import type { PrismaWhere, ToPrismaOptions } from './types';
 import { dateConfigOf, prismaRead, readSource } from './valueSource';
 import { walkFieldUnwrappingForwardFk } from './walk';
@@ -34,19 +37,27 @@ export const buildDateRule = (rule: DateRule, options?: ToPrismaOptions): Prisma
   const { path, walk } = walkFieldUnwrappingForwardFk(rule.field, options);
   if (path !== rule.field) return buildDateRule({ ...rule, field: path }, options);
   const shape = fieldShape(walk);
-  if (isJsonShape(shape))
+  if (isJsonShape(shape)) {
+    const raw = tryRawWhereDateRule(rule, options);
+    if (raw) return raw;
     throw noCompiledForm(
       'toPrisma',
       `A date rule on the Json value '${rule.field}'`,
       'Prisma compares Json text',
     );
+  }
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
-  if (entry && !isRelationEntry(entry) && entryKind(entry) !== FieldKind.DateTime)
+  if (entry && !isRelationEntry(entry) && entryKind(entry) !== FieldKind.DateTime) {
+    if (entryKind(entry) === FieldKind.String) {
+      const raw = tryRawWhereDateRule(rule, options);
+      if (raw) return raw;
+    }
     throw noCompiledForm(
       'toPrisma',
       `A date rule on the ${entry.type} field '${rule.field}'`,
       `Prisma compares it as ${entry.type}, not as an instant`,
     );
+  }
   const arms = NEGATED_OPERATORS.includes(rule.dateOperator) ? absentArms(rule, options) : [];
   // Same-model DateTime-to-DateTime column comparison via Prisma field reference (`fields.<col>`).
   if (hasPath(rule)) {
@@ -54,9 +65,20 @@ export const buildDateRule = (rule: DateRule, options?: ToPrismaOptions): Prisma
       nested: isNestedScope(options),
       inStep: isStepScope(options),
     });
-    if ('problem' in compare) throw columnCompareError(rule.path, compare.problem);
+    if ('problem' in compare) {
+      const raw = tryRawWhereDateRule(rule, options);
+      if (raw) return raw;
+      throw columnCompareError(rule.path, compare.problem);
+    }
     const positive = buildMapAwareFilter(rule.field, { [compare.key]: compare.ref }, options);
     return orWhere([positive, ...arms]);
+  }
+  if (
+    !isOperatorSupportedForTarget(rule.dateOperator, 'date', 'toPrisma') ||
+    valueRefs(rule).length > 0
+  ) {
+    const raw = tryRawWhereDateRule(rule, options);
+    if (raw) return raw;
   }
   const filter = buildDateLeafFilter(rule, options);
   // Nothing to compare against — a null path, bind, offset or magnitude: no row matches, and a

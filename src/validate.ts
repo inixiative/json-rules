@@ -14,7 +14,11 @@ import {
   namedPeriod,
   rollingShift,
 } from './dateExpr';
-import { resolveCaseInsensitive } from './engineGlobals';
+import {
+  isPrismaRawWhereEnabled,
+  type PrismaProvider,
+  resolveCaseInsensitive,
+} from './engineGlobals';
 import {
   aggregateModeNotCompiled,
   aggregatePathUnsupported,
@@ -70,6 +74,16 @@ import { parseScopeRef, pathSegments, type ScopeRef, scopeOutOfBounds } from './
 import { aggregateFieldRequired, aggregateItemProblem } from './toPrisma/aggregate';
 import { columnCompare, columnCompareError, dateColumnCompare } from './toPrisma/columnRef';
 import { groupPath } from './toPrisma/groupStep';
+import {
+  canRawWhereDateColumnCompare,
+  canRawWhereDateField,
+  canRawWhereFieldColumnCompare,
+  canRawWhereLiteral,
+  canRawWhereOffsetPath,
+  type RawWhereTerminal,
+  rawWhereTerminal,
+} from './toPrisma/rawWhere';
+import { holdsReservedKey } from './toPrisma/sentinels';
 import { conditionShape, conjuncts, leafSources, valueRefs, visitCondition } from './traverse';
 import type {
   AggregateMode,
@@ -117,6 +131,8 @@ type ValidationContext = {
   /** Whether each scope sits inside a counting step (a count or relation aggregate condition). */
   stepScopes: boolean[];
   rowKey?: string;
+  /** Whether PostgreSQL `rawWhere` mode is enabled for `target === 'toPrisma'`. */
+  rawWhere: boolean;
 };
 
 /** Which engine a rule must compile for; `check` (the default) accepts every rule. The schema
@@ -127,6 +143,10 @@ export type ValidateRuleOptions = {
   map?: LensFieldMap | FieldMapSet;
   mapName?: string;
   model?: string;
+  /** Override `engineGlobals` `'prismaOptions.rawWhere'` for `target: 'toPrisma'`. */
+  rawWhere?: boolean;
+  /** Override `engineGlobals` `'prismaOptions.datasource.provider'` for `target: 'toPrisma'`. */
+  datasource?: { provider?: PrismaProvider };
   /** Refuse every shape that can hold on a value the row doesn't carry: `if`/`then`/`else`,
    *  array and aggregate rules, and the operators that hold on a missing value. */
   positive?: boolean;
@@ -154,6 +174,7 @@ const newContext = (options: ValidateRuleOptions = {}): ValidationContext => ({
   scopeModels: [options.model],
   stepScopes: [false],
   rowKey: options.rowKey,
+  rawWhere: isPrismaRawWhereEnabled({ rawWhere: options.rawWhere, datasource: options.datasource }),
 });
 
 /** A value expression's aggregate checked without data: what the aggregate rule over the same
@@ -555,10 +576,43 @@ const validateSource = (
       'invalid_value_source',
       'bindOptional is a boolean beside bind',
     );
+  if (form === 'value' && holdsReservedKey(source.value)) {
+    pushIssue(
+      context,
+      `${at}.value`,
+      'reserved_key',
+      "A value holding a '__'-prefixed key is reserved for internal plan references",
+    );
+  }
   if (form === 'path')
     validateRef(source.path as string, 'path', `${at}.path`, context, depth, columnCompare);
   return form;
 };
+
+const rawWhereTerminalFor = (
+  rule: Record<string, unknown>,
+  context: ValidationContext,
+  depth: number,
+): RawWhereTerminal | null =>
+  context.target === 'toPrisma' && context.rawWhere && typeof rule.field === 'string'
+    ? rawWhereTerminal(rule.field, context.map, context.scopeModels[depth - 1])
+    : null;
+
+const canRawWherePath = (
+  ref: string,
+  terminal: RawWhereTerminal | null,
+  context: ValidationContext,
+  depth: number,
+  rejectTextLhs = false,
+): boolean =>
+  canRawWhereOffsetPath(
+    ref,
+    terminal,
+    context.map,
+    context.scopeModels[depth - 1],
+    depth > 1,
+    rejectTextLhs,
+  );
 
 // An offset moves the comparison value by what its own value source reads: a number on a field
 const validateOffsetSource = (
@@ -567,12 +621,17 @@ const validateOffsetSource = (
   at: string,
   context: ValidationContext,
   depth: number,
+  terminal: RawWhereTerminal | null = null,
 ): void => {
   if (!isPlainObject(offset)) {
     pushIssue(context, at, 'invalid_offset', 'An offset is one of { value }, { path } or { bind }');
     return;
   }
-  const form = validateSource(offset, at, context, depth);
+  const allowPath =
+    kind === 'field' &&
+    typeof offset.path === 'string' &&
+    canRawWherePath(offset.path, terminal, context, depth, true);
+  const form = validateSource(offset, at, context, depth, allowPath);
   if (form === 'path') {
     const ref = offset.path as string;
     const scoped = rowRef(offset);
@@ -619,6 +678,7 @@ const validateOffsetSource = (
     `${at}.value.${Object.keys(value as object)[0]}`,
     context,
     depth,
+    terminal,
   );
 };
 
@@ -630,6 +690,7 @@ const validateOffset = (
   path: string,
   context: ValidationContext,
   depth: number,
+  terminal: RawWhereTerminal | null = null,
 ): void => {
   const { offset } = rule;
   if (offset === undefined) return;
@@ -643,7 +704,7 @@ const validateOffset = (
     );
     return;
   }
-  validateOffsetSource(offset, kind, at, context, depth);
+  validateOffsetSource(offset, kind, at, context, depth, terminal);
 };
 
 // A range read from a row column is a scalar, not a pair: toSql has no form for it.
@@ -685,9 +746,15 @@ const validateFieldRule = (
   }
 
   const operator = rule.operator as Operator;
-  validateOffset(rule, 'field', operator, path, context, depth);
+  const terminal = rawWhereTerminalFor(rule, context, depth);
+  validateOffset(rule, 'field', operator, path, context, depth, terminal);
 
-  if (!isOperatorSupportedForTarget(operator, 'field', context.target)) {
+  const rawWhereFieldOpSupported =
+    terminal !== null && isOperatorSupportedForTarget(operator, 'field', 'toSql');
+  if (
+    !isOperatorSupportedForTarget(operator, 'field', context.target) &&
+    !rawWhereFieldOpSupported
+  ) {
     pushIssue(
       context,
       `${path}.operator`,
@@ -717,13 +784,23 @@ const validateFieldRule = (
         inStep: context.stepScopes[depth - 1] === true,
       },
     );
-    if ('problem' in compare)
-      pushIssue(
-        context,
-        `${path}.path`,
-        'unsupported_prisma_path',
-        columnCompareError(rule.path, compare.problem).message,
+    if ('problem' in compare) {
+      const rawWhereSupported = canRawWhereFieldColumnCompare(
+        rule,
+        terminal,
+        context.map,
+        context.scopeModels[depth - 1],
+        depth > 1,
       );
+      if (!rawWhereSupported) {
+        pushIssue(
+          context,
+          `${path}.path`,
+          'unsupported_prisma_path',
+          columnCompareError(rule.path, compare.problem).message,
+        );
+      }
+    }
   }
   if (context.target === 'toSql' && typeof rule.path === 'string' && context.map) {
     const model = context.scopeModels[depth - 1];
@@ -755,9 +832,9 @@ const validateFieldRule = (
       );
   }
   if (typeof rule.path === 'string' || typeof rule.bind === 'string') return;
-  validatePrismaLiteral(rule, operator, path, context, depth);
+  validatePrismaLiteral(rule, operator, path, context, depth, terminal);
 
-  validateValueShape(shape, rule.value, operator, `${path}.value`, context);
+  validateValueShape(shape, rule.value, operator, `${path}.value`, context, terminal !== null);
 };
 
 // What toPrisma reads off a literal against the column it names, as its compile does: a list
@@ -769,8 +846,23 @@ const validatePrismaLiteral = (
   path: string,
   context: ValidationContext,
   depth: number,
+  terminal: RawWhereTerminal | null,
 ): void => {
   if (context.target !== 'toPrisma' || !context.map || typeof rule.field !== 'string') return;
+  if (terminal !== null) {
+    if (!canRawWhereLiteral(rule, terminal, context.map)) {
+      pushIssue(
+        context,
+        `${path}.value`,
+        'unsupported_prisma_operator',
+        noCompiledForm(
+          'toPrisma',
+          `A case-insensitive comparison of '${rule.field}' with a list holding objects`,
+        ).message,
+      );
+    }
+    return;
+  }
   const entry = fieldEntry(rule.field, context.map, context.scopeModels[depth - 1]);
   if (!entry) return;
   const value = rule.value;
@@ -797,6 +889,7 @@ const validateValueShape = (
   operator: string,
   path: string,
   context: ValidationContext,
+  rawWhereEligible = false,
 ): void => {
   switch (shape) {
     case 'scalar':
@@ -840,7 +933,10 @@ const validateValueShape = (
         );
         return;
       }
-      const problem = patternProblem(value, context.target);
+      const problem = patternProblem(
+        value,
+        context.target === 'toPrisma' && rawWhereEligible ? 'toSql' : context.target,
+      );
       if (problem) pushIssue(context, path, 'unsupported_pattern', problem);
       return;
     }
@@ -1280,11 +1376,15 @@ const validateDateRule = (
   }
 
   const operator = rule.dateOperator as DateOperator;
-  validateOffset(rule, 'date', operator, path, context, depth);
+  const terminal = rawWhereTerminalFor(rule, context, depth);
+  const dateRawWhereTerminal = canRawWhereDateField(terminal, context.map) ? terminal : null;
+  validateOffset(rule, 'date', operator, path, context, depth, dateRawWhereTerminal);
   const clockProblem = clockFloorProblem(rule.value, writtenOffset(rule.offset));
   if (clockProblem) pushIssue(context, path, 'clock_unit_below_floor', clockProblem);
 
-  if (!isOperatorSupportedForTarget(operator, 'date', context.target)) {
+  const rawWhereDateOpSupported =
+    dateRawWhereTerminal !== null && isOperatorSupportedForTarget(operator, 'date', 'toSql');
+  if (!isOperatorSupportedForTarget(operator, 'date', context.target) && !rawWhereDateOpSupported) {
     pushIssue(
       context,
       `${path}.dateOperator`,
@@ -1318,19 +1418,29 @@ const validateDateRule = (
       context.scopeModels[depth - 1],
       { nested: depth > 1, inStep: context.stepScopes[depth - 1] === true },
     );
-    if ('problem' in compare)
-      pushIssue(
-        context,
-        `${path}.path`,
-        'unsupported_prisma_path',
-        columnCompareError(rule.path, compare.problem).message,
+    if ('problem' in compare) {
+      const rawWhereSupported = canRawWhereDateColumnCompare(
+        rule,
+        dateRawWhereTerminal,
+        context.map,
+        context.scopeModels[depth - 1],
+        depth > 1,
       );
+      if (!rawWhereSupported) {
+        pushIssue(
+          context,
+          `${path}.path`,
+          'unsupported_prisma_path',
+          columnCompareError(rule.path, compare.problem).message,
+        );
+      }
+    }
   }
   if (typeof rule.path === 'string' || typeof rule.bind === 'string') return;
 
   // Structured date expressions: ago/ahead, this/last/next, start/end.
   if (isDateExpr(rule.value)) {
-    validateDateExpr(rule.value, operator, `${path}.value`, context, depth);
+    validateDateExpr(rule.value, operator, `${path}.value`, context, depth, dateRawWhereTerminal);
     return;
   }
 
@@ -1352,7 +1462,14 @@ const validateDateRule = (
     }
     (rule.value as unknown[]).forEach((item, i) => {
       if (isDateExpr(item)) {
-        validateDateExpr(item, operator, `${path}.value[${i}]`, context, depth);
+        validateDateExpr(
+          item,
+          operator,
+          `${path}.value[${i}]`,
+          context,
+          depth,
+          dateRawWhereTerminal,
+        );
       } else if (isOrderedValue(item) && !isValid(parseDateValue(item, DEFAULT_ZONE))) {
         pushIssue(
           context,
@@ -1393,6 +1510,7 @@ const validateRelativeUnits = (
   path: string,
   context: ValidationContext,
   depth: number,
+  terminal: RawWhereTerminal | null = null,
 ): void => {
   if (!isPlainObject(units) || Object.keys(units).length === 0) {
     pushIssue(
@@ -1414,8 +1532,18 @@ const validateRelativeUnits = (
       continue;
     }
     // An amount is a literal number or a value source; a `{ value }` is checked like a literal.
+    const allowPath =
+      isPlainObject(magnitude) &&
+      typeof (magnitude as Record<string, unknown>).path === 'string' &&
+      canRawWherePath(
+        (magnitude as Record<string, unknown>).path as string,
+        terminal,
+        context,
+        depth,
+        false,
+      );
     const form = isPlainObject(magnitude)
-      ? validateSource(magnitude, `${path}.${key}`, context, depth)
+      ? validateSource(magnitude, `${path}.${key}`, context, depth, allowPath)
       : 'literal';
     if (form === null || form === 'path' || form === 'bind') continue;
     const amount = form === 'value' ? (magnitude as Record<string, unknown>).value : magnitude;
@@ -1436,6 +1564,7 @@ const validateDateExpr = (
   path: string,
   context: ValidationContext,
   depth: number,
+  terminal: RawWhereTerminal | null = null,
 ): void => {
   if (Object.keys(expr).length !== 1) {
     pushIssue(
@@ -1450,7 +1579,7 @@ const validateDateExpr = (
 
   const rolling = rollingShift(expr);
   if (rolling) {
-    validateRelativeUnits(rolling[0], path, context, depth);
+    validateRelativeUnits(rolling[0], path, context, depth, terminal);
     return;
   }
 

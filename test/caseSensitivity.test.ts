@@ -178,12 +178,6 @@ describe('caseInsensitive flag — dialect gating', () => {
       ),
     ).toEqual({ name: { contains: 'cisco', mode: 'insensitive' } });
   });
-
-  test('reset restores default after mutation (no shared ref with DEFAULTS)', () => {
-    engineGlobals.set('jsonRules.prismaOptions.datasource.provider', 'sqlite');
-    engineGlobals.reset();
-    expect(engineGlobals.get('jsonRules.prismaOptions.datasource.provider')).toBe('postgresql');
-  });
 });
 
 describe('engine-global string.caseInsensitive default', () => {

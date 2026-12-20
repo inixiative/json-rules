@@ -1,10 +1,12 @@
-import {
-  type EngineGlobalDefaults,
-  engineGlobals,
-  registerEngineGlobals,
-} from '@inixiative/globals';
+import { engineGlobals, registerEngineGlobals } from '@inixiative/globals';
 import type { FuzzyConfig } from './fuzzy';
-import { CLOCK_UNITS, type ClockUnit, isRelativeUnit, type RelativeUnit } from './operatorCatalog';
+import {
+  CLOCK_UNITS,
+  type ClockUnit,
+  isRelativeUnit,
+  RELATIVE_UNITS,
+  type RelativeUnit,
+} from './operatorCatalog';
 
 export type PrismaProvider =
   | 'postgresql'
@@ -64,12 +66,6 @@ declare module '@inixiative/globals' {
     'jsonRules.clock.finestUnit': ClockUnit | RelativeUnit;
   }
 }
-
-/**
- * The settings json-rules registers in `engineGlobals`, by name. Exported so the d.ts bundle keeps
- * the declaration above.
- */
-export type JsonRulesEngineGlobals = EngineGlobalDefaults<'jsonRules'>;
 
 const assertRawWhereSetting = (value: unknown): void => {
   if (typeof value === 'boolean') return;
@@ -151,9 +147,11 @@ export const prismaProvider = (): PrismaProvider =>
 /** The engine's `jsonRules.sql.dialect`. */
 export const sqlDialect = (): SqlDialect => engineGlobals.get('jsonRules.sql.dialect');
 
-/** The engine's `jsonRules.clock.finestUnit`, singular or plural. */
-export const finestUnitSetting = (): ClockUnit | RelativeUnit =>
-  engineGlobals.get('jsonRules.clock.finestUnit');
+/** The engine's `jsonRules.clock.finestUnit`, set singular or plural, as the one clock unit it names. */
+export const clockFloor = (): ClockUnit => {
+  const unit = engineGlobals.get('jsonRules.clock.finestUnit');
+  return isRelativeUnit(unit) ? RELATIVE_UNITS[unit].clock : unit;
+};
 
 /** The live rawWhere runtime registered in `engineGlobals`, or null when only boolean/disabled. */
 export const prismaRawWhereRuntime = (): RawWhereRuntime | null => {

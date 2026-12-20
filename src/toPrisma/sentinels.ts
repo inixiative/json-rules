@@ -6,7 +6,7 @@ import type { PrismaStep, RawWherePayload, RawWhereRef } from './types';
  * The plan's own references — `{ __step }` (a groupBy step's result), `{ __field }` (a column
  * reference), or `{ __rawWhere }` (a raw SQL predicate leaf) — are objects this compile emitted,
  * and the plan records where each sits. `executePrismaPlan` resolves those locations only and
- * reads `__rawWhere` payloads strictly from the immutable `RAW_WHERE_PAYLOADS` WeakMap so neither
+ * reads `__rawWhere` payloads strictly from the `EMITTED` WeakMap so neither
  * cloned/forged plans nor post-compile payload mutations can inject SQL.
  */
 
@@ -17,16 +17,12 @@ export type SentinelRef = { path: (string | number)[] };
 // `executePrismaPlan`.
 const EMITTED = realmSingleton(
   '@inixiative/json-rules/emittedSentinels@1',
-  () => new WeakSet<object>(),
-);
-const RAW_WHERE_PAYLOADS = realmSingleton(
-  '@inixiative/json-rules/rawWherePayloads@1',
-  () => new WeakMap<object, RawWherePayload>(),
+  () => new WeakMap<object, RawWherePayload | null>(),
 );
 
 /** A reference this compile emits. */
 export const emit = <T extends object>(sentinel: T): T => {
-  EMITTED.add(sentinel);
+  EMITTED.set(sentinel, null);
   return sentinel;
 };
 
@@ -55,8 +51,7 @@ export const emitRawWhere = (payload: RawWherePayload): RawWhereRef => {
     anchorField: payload.anchorField,
   });
   const ref: RawWhereRef = Object.freeze({ __rawWhere: frozen });
-  EMITTED.add(ref);
-  RAW_WHERE_PAYLOADS.set(ref, frozen);
+  EMITTED.set(ref, frozen);
   return ref;
 };
 
@@ -69,7 +64,7 @@ export const isEmittedStepRef = (value: unknown): value is { __step: number } =>
 
 /** The authoritative immutable payload for an emitted `{ __rawWhere }` sentinel, or null. */
 export const emittedRawWherePayload = (value: unknown): RawWherePayload | null =>
-  value !== null && typeof value === 'object' ? (RAW_WHERE_PAYLOADS.get(value) ?? null) : null;
+  value !== null && typeof value === 'object' ? (EMITTED.get(value) ?? null) : null;
 
 /** Read the value at a recorded `SentinelRef` path inside `root`, own properties only. */
 export const readRefAt = (root: unknown, path: readonly (string | number)[]): unknown => {

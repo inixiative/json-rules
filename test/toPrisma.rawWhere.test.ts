@@ -259,7 +259,7 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
     );
   });
 
-  test('rejects malformed RawWhereRuntime eagerly and keeps engineGlobals.with() atomic (no runtime mutation or leak)', () => {
+  test('rejects a malformed RawWhereRuntime', () => {
     expect(() =>
       engineGlobals.set('jsonRules.prismaOptions.rawWhere', {
         rawWhere: () => ({}),
@@ -272,33 +272,6 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
         () => undefined,
       ),
     ).toThrow(/RawWhereRuntime/i);
-
-    const symA = Symbol('selfA');
-    const symB = Symbol('selfB');
-    const checkA = (c: unknown) => c === WRAPPED_CLIENT;
-    const checkB = (c: unknown) => c === PLAIN_CLIENT;
-    const runtimeA: RawWhereRuntime = {
-      self: symA,
-      rawWhere: () => ({}),
-      isRawWhereClient: checkA,
-    };
-    const runtimeB: RawWhereRuntime = {
-      self: symB,
-      rawWhere: () => ({}),
-      isRawWhereClient: checkB,
-    };
-
-    engineGlobals.set('jsonRules.prismaOptions.rawWhere', runtimeA);
-    engineGlobals.with({ 'jsonRules.prismaOptions.rawWhere': runtimeB }, () => {
-      const inside = engineGlobals.get('jsonRules.prismaOptions.rawWhere') as RawWhereRuntime;
-      expect(inside.self).toBe(symB);
-      expect(inside.isRawWhereClient).toBe(checkB);
-    });
-    expect(runtimeA.self).toBe(symA);
-    expect(runtimeA.isRawWhereClient).toBe(checkA);
-    expect((engineGlobals.get('jsonRules.prismaOptions.rawWhere') as RawWhereRuntime).self).toBe(
-      symA,
-    );
   });
 
   test('never rewrites or rejects literal JSON rule values containing a "path" key', () => {

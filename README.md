@@ -13,11 +13,11 @@ So a rule that validates a form can also select the matching rows, without a sec
 ## Installation
 
 ```bash
-npm install @inixiative/json-rules
+npm install @inixiative/json-rules @inixiative/globals
 # or
-yarn add @inixiative/json-rules
+yarn add @inixiative/json-rules @inixiative/globals
 # or
-bun add @inixiative/json-rules
+bun add @inixiative/json-rules @inixiative/globals
 ```
 
 ## Quick Start
@@ -1215,7 +1215,7 @@ Rules:
 - rule parts: `All`, `Any`, `IfThenElse`, `RuleValue`, `RuleScalar`, `OrderedRuleValue`, `ValueSourceOf`, `ValueSourceFields`, `NumberOffset`, `Magnitude`, `WindowFields`, `OrderBy`, `SortDir` (and `orderRecords` to sort records by an `OrderBy`, `picksOne` to tell whether a `pick` window returns one value)
 - dates: `DateRuleValue`, `DateInputValue`, `DateInputOrExpr`, `DateExpr`, `RollingExpr`, `PeriodExpr`, `EdgeExpr`, `PeriodUnit`, `RelativeUnits`, `DateOffset`, `DateConfig`, `TimeZoneConfig`, `WeekStart`
 - the strict shapes, which pair each operator with its operand's type: `StrictCondition`, `StrictAll`, `StrictAny`, `StrictIfThenElse`, `StrictRule`, `StrictEqualityRule`, `StrictMembershipRule`, `StrictOrderedComparisonRule`, `StrictRangeRule`, `StrictContainsRule`, `StrictStringBoundaryRule`, `StrictPatternRule`, `StrictPresenceRule`, `StrictDateRule`, `StrictDateComparisonRule`, `StrictDateRangeRule`, `StrictDateDayRule`, `StrictArrayRule`, `StrictArrayPredicateRule`, `StrictArrayCountRule`, `StrictArrayPresenceRule`, `StrictAggregateRule`
-- `JsonRulesEngineGlobals`, `PrismaProvider`, `PrismaRawWhereSetting`, `RawWhereRuntime`, `SqlDialect`, `FuzzyConfig`
+- `PrismaProvider`, `PrismaRawWhereSetting`, `RawWhereRuntime`, `SqlDialect`, `FuzzyConfig`
 
 Lens & bridges:
 

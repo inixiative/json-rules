@@ -84,15 +84,6 @@ describe('fuzzy — engine-global default via with()', () => {
       true,
     );
   });
-
-  test('with() restores even when the callback throws', () => {
-    expect(() =>
-      engineGlobals.with({ 'jsonRules.string.fuzzy': true }, () => {
-        throw new Error('boom');
-      }),
-    ).toThrow('boom');
-    expect(engineGlobals.get('jsonRules.string.fuzzy')).toBe(false);
-  });
 });
 
 describe('fuzzy — unsupported in compilers', () => {

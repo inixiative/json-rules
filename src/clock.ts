@@ -1,6 +1,6 @@
 import { castArray, isPlainObject } from 'lodash-es';
 import { edgePeriod, isDateExpr, isEdgeExpr, namedPeriod, rollingShift } from './dateExpr';
-import { finestUnitSetting } from './engineGlobals';
+import { clockFloor } from './engineGlobals';
 import {
   CLOCK_UNITS,
   type ClockUnit,
@@ -45,12 +45,6 @@ export const finestClockUnit = (units: readonly (ClockUnit | null)[]): ClockUnit
     if (finest === null || r < finest) finest = r;
   }
   return finest === null ? null : CLOCK_UNITS[finest];
-};
-
-// The engine's floor, set singular or plural, as the one clock unit it names.
-const clockFloor = (): ClockUnit => {
-  const floor = finestUnitSetting();
-  return isRelativeUnit(floor) ? RELATIVE_UNITS[floor].clock : floor;
 };
 
 /** The problem message when any unit a date comparison names, in its value or its offset as

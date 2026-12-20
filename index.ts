@@ -14,7 +14,6 @@ export {
   rollingShift,
 } from './src/dateExpr';
 export {
-  type JsonRulesEngineGlobals,
   type PrismaProvider,
   type PrismaRawWhereSetting,
   type RawWhereFragment,

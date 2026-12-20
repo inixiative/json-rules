@@ -153,7 +153,7 @@ export const clockFloor = (): ClockUnit => {
   return isRelativeUnit(unit) ? RELATIVE_UNITS[unit].clock : unit;
 };
 
-/** The live rawWhere runtime registered in `engineGlobals`, or null when only boolean/disabled. */
+/** The `RawWhereRuntime` the app set as `jsonRules.prismaOptions.rawWhere`, or null when the setting is a boolean. */
 export const prismaRawWhereRuntime = (): RawWhereRuntime | null => {
   const setting = engineGlobals.get('jsonRules.prismaOptions.rawWhere');
   return typeof setting === 'boolean' ? null : setting;

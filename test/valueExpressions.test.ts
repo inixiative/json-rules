@@ -704,7 +704,7 @@ describe('valueClockUnit', () => {
     expect(valueClockUnit([{ if: true, then: { value: 1 } }])).toBeNull();
   });
 
-  test('a unit finer than clock.finestUnit throws, and evaluating it does too', () => {
+  test('a unit finer than jsonRules.clock.finestUnit throws, and evaluating it does too', () => {
     const expr: ValueExpression = {
       field: 'fanMissions',
       aggregate: { mode: 'count' },

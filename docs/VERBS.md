@@ -76,7 +76,7 @@ modules allowed to implement it, and every exported function must appear in this
 | look up | `aggregateModesForKind` | The aggregate modes that read values of a kind (`sum` and `avg` read `Json` in memory and SQL, not Prisma); `{ comparable: true }` keeps the ones an aggregate rule compares, `{ compiled: true }` the ones it compiles to SQL and Prisma. |
 | look up | `isCompiledAggregateMode` | Whether an aggregate rule in a mode compiles on `toSql` / `toPrisma` (`sum`, `avg`; `pick` is check() only). |
 
-Process-wide defaults are the `jsonRules.*` settings of `engineGlobals`, from `@inixiative/globals`;
+Realm-wide defaults are the `jsonRules.*` settings of `engineGlobals`, from `@inixiative/globals`;
 `src/engineGlobals.ts` registers and reads them. `Operator`, `DateOperator`,
 `ArrayOperator`, `FieldKind`, `RuleTarget`, `ValueShape`, `ConditionShape`, `NUMERIC_KINDS`, `ALL_KINDS`,
 `CLOCK_UNITS`, `RELATIVE_UNITS`, `PERIOD_UNITS`, `AGGREGATE_MODES`, `VALUE_AGGREGATE_MODES`, `ORDERED_VALUE_KINDS` and `DISTINCT_VALUE_KINDS` are
@@ -92,7 +92,8 @@ tells them apart):
 - `UsageError` — the caller's input missing or malformed: no `now` for a relative date, an invalid
   `now`, date value, date format or time zone, a bind that was never bound.
 
-Any other Error is a rule-shape problem the validators report (`validateRule`).
+A setting json-rules can't use throws a plain Error when it is set. Any other Error is a rule-shape
+problem the validators report (`validateRule`).
 
 ## Internal verbs and their owners
 

@@ -831,11 +831,11 @@ field, and counts from any `all` above the comparison, never from an `any`:
 
 ## Engine Globals
 
-json-rules' process-wide defaults are the `jsonRules.*` settings of
+json-rules' realm-wide defaults are the `jsonRules.*` settings of
 [`@inixiative/globals`](https://github.com/inixiative/globals), a peer dependency. Every library
 built on the engine keeps its settings in the same store, under its own namespace. Each path takes
-only its own values, and a `rawWhere`, `sql.dialect` or `finestUnit` json-rules can't use throws
-when it is set.
+only its own values, and a `jsonRules.prismaOptions.rawWhere`, `jsonRules.sql.dialect` or
+`jsonRules.clock.finestUnit` value json-rules can't use throws when it is set.
 
 | Key | Default | Governs |
 | --- | --- | --- |
@@ -859,7 +859,8 @@ engineGlobals.set('jsonRules.clock.finestUnit', 'hour'); // a rule reading minut
 engineGlobals.with({ 'jsonRules.string.caseInsensitive': true }, () => check(rule, data));
 ```
 
-Every copy of json-rules in the process (a nested install, an ESM and a CJS build) reads the same
+Every copy of json-rules in the same JavaScript realm (a nested install, an ESM and a CJS build; a
+worker is its own realm) reads the same
 settings, and one copy's `executePrismaPlan` runs a plan another copy compiled.
 
 ## PostgreSQL SQL Generation

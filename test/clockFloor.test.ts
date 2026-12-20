@@ -38,7 +38,7 @@ const finer: [string, Condition][] = [
   ],
 ];
 
-describe('clock.finestUnit: a rule reading the clock finer than the floor fails to evaluate', () => {
+describe('jsonRules.clock.finestUnit: a rule reading the clock finer than the floor fails to evaluate', () => {
   for (const [name, rule] of finer) {
     test(`${name}: check, toPrisma and toSql throw`, () => {
       hourly(() => {
@@ -108,7 +108,7 @@ const rails = (
   ];
 };
 
-describe('clock.finestUnit: the rule as written decides, whatever the row or binding holds', () => {
+describe('jsonRules.clock.finestUnit: the rule as written decides, whatever the row or binding holds', () => {
   const pathMinutes = created({ ago: { minutes: { path: 'n' } } });
 
   test('an amount read from the row: check throws on every row, null included, and toSql throws', () => {
@@ -145,7 +145,7 @@ describe('clock.finestUnit: the rule as written decides, whatever the row or bin
   });
 });
 
-describe('clock.finestUnit: an offset is held to the floor', () => {
+describe('jsonRules.clock.finestUnit: an offset is held to the floor', () => {
   const shifted = (offset: unknown): Condition =>
     ({
       field: 'createdAt',
@@ -186,7 +186,7 @@ describe('clock.finestUnit: an offset is held to the floor', () => {
   });
 });
 
-describe('clock.finestUnit takes a unit, singular or plural', () => {
+describe('jsonRules.clock.finestUnit takes a unit, singular or plural', () => {
   const minutes = created({ ago: { minutes: 30 } });
 
   test('a plural floor reads as its unit', () => {

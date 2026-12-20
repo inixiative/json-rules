@@ -98,7 +98,7 @@ afterEach(() => {
   engineGlobals.reset();
 });
 
-describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
+describe('jsonRules.prismaOptions.rawWhere engineGlobal & provenance', () => {
   test('defaults to false and preserves existing toPrisma refusals', () => {
     expect(engineGlobals.get('jsonRules.prismaOptions.rawWhere')).toBe(false);
     expect(() =>

@@ -103,7 +103,7 @@ describe('clockUnit: the finest clock unit a rule reads', () => {
   });
 });
 
-describe('clockUnit under clock.finestUnit: a finer unit fails', () => {
+describe('clockUnit under jsonRules.clock.finestUnit: a finer unit fails', () => {
   const hourly = <T>(fn: () => T): T =>
     engineGlobals.with({ 'jsonRules.clock.finestUnit': 'hour' }, fn);
 

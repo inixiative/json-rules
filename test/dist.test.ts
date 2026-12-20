@@ -72,7 +72,7 @@ describe('the built dist', () => {
   });
 });
 
-describe('the built ESM and CJS copies in one process', () => {
+describe('the built ESM and CJS copies in one realm', () => {
   test('are two copies that read the same settings', () => {
     expect(esm.check).not.toBe(cjs.check);
     const rule = { field: 'name', operator: Operator.equals, value: 'ACME' };

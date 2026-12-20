@@ -710,7 +710,7 @@ describe('conditionForRootRowsWithRelatedRows', () => {
     ).toBeNull();
   });
 
-  test('respects case sensitivity on IDs even when global string.caseInsensitive is true', () => {
+  test('respects case sensitivity on IDs even when global jsonRules.string.caseInsensitive is true', () => {
     const condition = conditionForRootRowsWithRelatedRows(users, 'posts', [{ authorId: 'AbC' }]);
     engineGlobals.with({ 'jsonRules.string.caseInsensitive': true }, () => {
       expect(check(condition as Condition, { id: 'AbC' })).toBe(true);
@@ -922,7 +922,7 @@ describe('composing conditionForRootRowsWithRelatedRows with toPrisma and narrow
     });
   });
 
-  test('does not emit mode: insensitive on join keys under global string.caseInsensitive: true', () => {
+  test('does not emit mode: insensitive on join keys under global jsonRules.string.caseInsensitive: true', () => {
     engineGlobals.with({ 'jsonRules.string.caseInsensitive': true }, () => {
       const cond = conditionForRootRowsWithRelatedRows(tenantScopedUsers, 'memberships.org', [
         { id: 'Org_AbC' },

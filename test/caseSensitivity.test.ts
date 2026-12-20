@@ -180,7 +180,7 @@ describe('caseInsensitive flag — dialect gating', () => {
   });
 });
 
-describe('engine-global string.caseInsensitive default', () => {
+describe('engine-global jsonRules.string.caseInsensitive default', () => {
   const row = { name: 'Cisco Systems' };
   afterEach(() => engineGlobals.reset());
 

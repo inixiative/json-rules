@@ -138,7 +138,7 @@ describe('evaluateValue — DateExpr', () => {
     expect(() => evaluateValue({ ahead: { days: 1 } }, {})).toThrow(UsageError);
   });
 
-  test('enforces clock.finestUnit floor', () => {
+  test('enforces jsonRules.clock.finestUnit floor', () => {
     engineGlobals.set('jsonRules.clock.finestUnit', 'hour');
     expect(() => evaluateValue({ ahead: { minutes: 5 } }, {}, { now: NOW })).toThrow();
     expect(evaluateValue({ ahead: { hours: 1 } }, {}, { now: NOW })).toEqual(
@@ -260,7 +260,7 @@ describe('validateValue, inferValueType, valueClockUnit, describeValue on date e
     });
   });
 
-  test('valueClockUnit reports the finest clock unit and enforces clock.finestUnit', () => {
+  test('valueClockUnit reports the finest clock unit and enforces jsonRules.clock.finestUnit', () => {
     expect(valueClockUnit({ ahead: { weeks: 1 } })).toBe('week');
     expect(valueClockUnit({ ahead: { weeks: 1, hours: 2 } })).toBe('hour');
     expect(valueClockUnit({ next: 'month' })).toBe('month');

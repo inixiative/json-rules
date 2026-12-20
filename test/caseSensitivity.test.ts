@@ -167,9 +167,15 @@ describe('caseInsensitive flag — dialect gating', () => {
     ).toEqual({ name: { contains: 'cisco', mode: 'insensitive' } });
   });
 
-  test('a value that is no Prisma provider is refused when it is set', () => {
+  test('a value that is no Prisma provider is refused, set or passed per call', () => {
     expect(() =>
       engineGlobals.set('jsonRules.prismaOptions.datasource.provider', 'postgres' as never),
+    ).toThrow(/not a Prisma provider/);
+    expect(() =>
+      toPrisma(
+        { field: 'name', operator: Operator.contains, value: 'cisco', caseInsensitive: true },
+        { datasource: { provider: 'postgres' as never } },
+      ),
     ).toThrow(/not a Prisma provider/);
   });
 

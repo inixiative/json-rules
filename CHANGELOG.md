@@ -4,7 +4,7 @@
 - **Every setting sits under `jsonRules.`**: `'sql.dialect'` is `'jsonRules.sql.dialect'`. The store is shared by every library, where a bare name could collide.
 - **`with()` takes paths only**: `{ string: { fuzzy: true } }` is `{ 'jsonRules.string.fuzzy': true }`. `withAsync()` runs async work in a block. A value is held as given, never copied, and an override replaces the outer value instead of merging into it: `{ maxDistance: 1 }` inside a block drops an outer `maxRatio`.
 - **A bad `sql.dialect` or `clock.finestUnit` throws when it is set**, instead of at the first rule that reads it. It is a plain `Error`, no longer a `UsageError`.
-- **A bad `prismaOptions.datasource.provider` throws when it is set.** `'postgres'` was accepted, and case-insensitive rules silently compiled without `mode: 'insensitive'`.
+- **A bad `prismaOptions.datasource.provider` throws when it is set**, and a bad per-call `datasource.provider` when the rule compiles. `'postgres'` was accepted, and case-insensitive rules silently compiled without `mode: 'insensitive'`.
 - **Bugfixes:** `set()` inside `with()` was silently discarded and now throws. A namespace registered inside `with()` lost its defaults when the block ended. Two versions of json-rules in one process shared a store they read differently.
 - **Bugfix:** a raw-where plan compiled by the ESM build was refused as forged by the CJS build's `executePrismaPlan`, and the other way around. The references a compile emits are now shared by every copy in the realm; a cloned plan is still refused.
 

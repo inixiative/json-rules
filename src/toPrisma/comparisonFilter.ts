@@ -62,7 +62,7 @@ export const queryMode = (
   shape: FieldShape,
   value: unknown,
 ): { mode?: 'insensitive' } => {
-  const provider = options?.datasource?.provider ?? prismaProvider();
+  const provider = prismaProvider(options?.datasource?.provider);
   if (!resolveCaseInsensitive(rule.caseInsensitive)) return NO_QUERY_MODE;
   if (!supportsQueryMode(provider) || !comparesText(shape, value)) return NO_QUERY_MODE;
   return INSENSITIVE_QUERY_MODE;

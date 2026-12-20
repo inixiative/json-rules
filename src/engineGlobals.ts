@@ -87,7 +87,7 @@ const assertRawWhereSetting = (value: unknown): void => {
 const assertPrismaProvider = (value: unknown): void => {
   if ((PRISMA_PROVIDERS as readonly unknown[]).includes(value)) return;
   throw new Error(
-    `jsonRules.prismaOptions.datasource.provider '${String(value)}' is not a Prisma provider: ${PRISMA_PROVIDERS.join(', ')} are.`,
+    `datasource provider '${String(value)}' is not a Prisma provider: ${PRISMA_PROVIDERS.join(', ')} are.`,
   );
 };
 
@@ -151,9 +151,13 @@ export const resolveFuzzy = (ruleFlag?: boolean | FuzzyConfig): FuzzyConfig | fa
 export const prismaAnyNullSetting = (): unknown =>
   engineGlobals.get('jsonRules.prismaOptions.anyNull');
 
-/** The engine's `jsonRules.prismaOptions.datasource.provider`. */
-export const prismaProvider = (): PrismaProvider =>
-  engineGlobals.get('jsonRules.prismaOptions.datasource.provider');
+/** A call's own provider, or the engine's `jsonRules.prismaOptions.datasource.provider`. */
+export const prismaProvider = (callProvider?: PrismaProvider): PrismaProvider => {
+  if (callProvider === undefined)
+    return engineGlobals.get('jsonRules.prismaOptions.datasource.provider');
+  assertPrismaProvider(callProvider);
+  return callProvider;
+};
 
 /** The engine's `jsonRules.sql.dialect`. */
 export const sqlDialect = (): SqlDialect => engineGlobals.get('jsonRules.sql.dialect');
@@ -179,5 +183,5 @@ export const isPrismaRawWhereEnabled = (options?: {
   const enabled =
     options?.rawWhere === true || Boolean(engineGlobals.get('jsonRules.prismaOptions.rawWhere'));
   if (!enabled) return false;
-  return (options?.datasource?.provider ?? prismaProvider()) === 'postgresql';
+  return prismaProvider(options?.datasource?.provider) === 'postgresql';
 };

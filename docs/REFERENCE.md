@@ -1424,6 +1424,11 @@ if (!result.ok) {
 assertValidRule(rule, { target: 'toPrisma' });
 ```
 
+`validateRule` reads the keys the grammar reads and passes over any other. `strict: true` refuses
+a key a node's shape does not declare (`unexpected_key`, at the key's path), on every node, so a rule
+from outside carries no free text beside what the engine reads. `getConditionShapeKeys` lists the
+keys each shape takes.
+
 Two error classes say whose input went wrong; each sets `name`, so check with `instanceof` or
 `error.name`:
 

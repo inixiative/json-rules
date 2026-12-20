@@ -83,7 +83,14 @@ import {
 } from './toPrisma/rawWhere/capabilities';
 import { type RawWhereTerminal, rawWhereTerminal } from './toPrisma/rawWhere/terminal';
 import { holdsReservedKey } from './toPrisma/sentinels';
-import { conditionShape, conjuncts, leafSources, valueRefs, visitCondition } from './traverse';
+import {
+  conditionShape,
+  conjuncts,
+  getConditionShapeKeys,
+  leafSources,
+  valueRefs,
+  visitCondition,
+} from './traverse';
 import type {
   AggregateMode,
   ArrayRule,
@@ -132,6 +139,7 @@ type ValidationContext = {
   rowKey?: string;
   /** Whether PostgreSQL `rawWhere` mode is enabled for `target === 'toPrisma'`. */
   rawWhere: boolean;
+  strict?: boolean;
 };
 
 /** Which engine a rule must compile for; `check` (the default) accepts every rule. The schema
@@ -152,6 +160,9 @@ export type ValidateRuleOptions = {
   /** Under `positive`, the column every row carries (`id`): a null check is accepted with an
    *  `exists` on its own row's key beside it in an `all`. Without it every null check is refused. */
   rowKey?: string;
+  /** Refuse a key a node's shape does not declare (`getConditionShapeKeys`), on every node: a rule
+   *  checked this way carries only what the grammar reads, never free text beside it. */
+  strict?: boolean;
 };
 
 /** A rule's shape checked without data: every node well formed, and runnable on `target`
@@ -174,6 +185,7 @@ const newContext = (options: ValidateRuleOptions = {}): ValidationContext => ({
   stepScopes: [false],
   rowKey: options.rowKey,
   rawWhere: isPrismaRawWhereEnabled({ rawWhere: options.rawWhere, datasource: options.datasource }),
+  strict: options.strict,
 });
 
 /** A value expression's aggregate checked without data: what the aggregate rule over the same
@@ -422,6 +434,18 @@ const validateCondition = (
   if (!shape) {
     pushIssue(context, path, 'ambiguous_condition', ambiguousCondition().message);
     return;
+  }
+
+  if (context.strict) {
+    const { required, optional } = getConditionShapeKeys(shape);
+    for (const key of Object.keys(condition))
+      if (!required.includes(key) && !optional.includes(key))
+        pushIssue(
+          context,
+          `${path}.${key}`,
+          'unexpected_key',
+          `A ${shape} node takes no '${key}' key`,
+        );
   }
 
   switch (shape) {

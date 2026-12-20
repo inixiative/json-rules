@@ -201,9 +201,8 @@ describe('engine-global jsonRules.string.caseInsensitive default', () => {
       expect(() => engineGlobals.set('jsonRules.string.caseInsensitive', wrong)).toThrow();
       expect(() => engineGlobals.set('jsonRules.string.fuzzy', wrong)).toThrow();
     }
-    expect(() =>
-      engineGlobals.set('jsonRules.string.fuzzy', { maxDistance: '1' } as never),
-    ).toThrow();
+    for (const wrong of [{ maxDistance: '1' }, { maxRatio: Number.NaN }, ['false']] as never[])
+      expect(() => engineGlobals.set('jsonRules.string.fuzzy', wrong)).toThrow();
     engineGlobals.set('jsonRules.string.fuzzy', { maxRatio: 0.2 });
   });
 

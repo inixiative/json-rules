@@ -1,4 +1,5 @@
 import { engineGlobals, registerEngineGlobals } from '@inixiative/globals';
+import { isPlainObject } from 'lodash-es';
 import type { FuzzyConfig } from './fuzzy';
 import {
   CLOCK_UNITS,
@@ -75,17 +76,12 @@ const assertCaseInsensitiveSetting = (value: unknown): void => {
   throw new Error(`jsonRules.string.caseInsensitive is true or false (got ${String(value)}).`);
 };
 
-const isFuzzyLimit = (limit: unknown): boolean => limit === undefined || typeof limit === 'number';
+const isFuzzyLimit = (limit: unknown): boolean => limit === undefined || Number.isFinite(limit);
 
 const assertFuzzySetting = (value: unknown): void => {
   if (typeof value === 'boolean') return;
   const config = value as FuzzyConfig | null;
-  if (
-    typeof config === 'object' &&
-    config !== null &&
-    isFuzzyLimit(config.maxDistance) &&
-    isFuzzyLimit(config.maxRatio)
-  )
+  if (isPlainObject(config) && isFuzzyLimit(config?.maxDistance) && isFuzzyLimit(config?.maxRatio))
     return;
   throw new Error(
     `jsonRules.string.fuzzy is true, false or { maxDistance?, maxRatio? } (got ${String(value)}).`,

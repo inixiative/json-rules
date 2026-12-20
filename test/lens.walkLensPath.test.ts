@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { isMatchNothing, toSourceQueries, validateNarrowing } from '../index';
 import type { FieldMapSet } from '../src/fieldMap/types';
 import type { Lens, LensNarrowing } from '../src/lens/types';
 import { validateRuleInLens } from '../src/lens/validateRuleInLens';
@@ -132,5 +133,54 @@ describe('walkLensPath — one dotted path through the lens, verified hop by hop
     expect(validateRuleInLens(anyPost('author.name'), narrowed).ok).toBe(false);
     expect(validateRuleInLens(rule('meta.settings.theme'), bare).ok).toBe(true);
     expect(validateRuleInLens(rule('posts.title'), bare).ok).toBe(false);
+  });
+});
+
+describe('a later layer closes a sourced column to rules by hiding it, never by shutting its source', () => {
+  const sourced: LensNarrowing = {
+    ...turnedOn,
+    mapDefaults: { app: { models: { User: { sources: { name: true } } } } },
+  };
+  const closed: LensNarrowing = {
+    parent: sourced,
+    mapDefaults: { app: { models: { User: { omits: ['name'] } } } },
+  };
+  const shut: LensNarrowing = {
+    parent: sourced,
+    mapDefaults: { app: { models: { User: { sources: { name: false } } } } },
+  };
+  const named = { field: 'name', operator: Operator.contains, value: 'acme' } as Condition;
+  const namedByAuthor = {
+    field: 'posts',
+    arrayOperator: 'any',
+    condition: { field: 'author.name', operator: Operator.contains, value: 'acme' },
+  } as Condition;
+  const nameQueries = (lens: LensNarrowing) =>
+    toSourceQueries(lens).filter(({ model, field }) => model === 'User' && field === 'name');
+
+  test('hidden at every visit of the model: the walk and the gate refuse it, a sibling resolves', () => {
+    expect(validateNarrowing(closed).ok).toBe(true);
+    expect(walkLensPath(closed, 'name')).toMatchObject({ outcome: 'hidden', index: 0 });
+    expect(walkLensPath(closed, 'posts.author.name')).toMatchObject({
+      outcome: 'hidden',
+      index: 2,
+    });
+    expect(walkLensPath(closed, 'meta').outcome).toBe('resolved');
+    expect(walkLensPath(closed, 'posts.title').outcome).toBe('resolved');
+    expect(validateRuleInLens(named, closed).errors.map(({ code }) => code)).toEqual([
+      'not_in_lens',
+    ]);
+    expect(validateRuleInLens(namedByAuthor, closed).ok).toBe(false);
+    expect(nameQueries(closed)).toEqual([]);
+  });
+
+  test('a shut source offers no value and leaves the column readable', () => {
+    expect(validateNarrowing(shut).ok).toBe(true);
+    expect(walkLensPath(shut, 'name').outcome).toBe('resolved');
+    expect(walkLensPath(shut, 'posts.author.name').outcome).toBe('resolved');
+    expect(validateRuleInLens(named, shut).ok).toBe(true);
+    expect(validateRuleInLens(namedByAuthor, shut).ok).toBe(true);
+    expect(nameQueries(shut).length).toBeGreaterThan(0);
+    for (const query of nameQueries(shut)) expect(isMatchNothing(query.prisma.where)).toBe(true);
   });
 });

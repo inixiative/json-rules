@@ -1,7 +1,10 @@
-import { cloneDeep, cloneDeepWith, isEqual, isPlainObject, mergeWith, set } from 'lodash-es';
+import {
+  type EngineGlobalDefaults,
+  engineGlobals,
+  registerEngineGlobals,
+} from '@inixiative/globals';
 import type { FuzzyConfig } from './fuzzy';
-import type { ClockUnit, RelativeUnit } from './operatorCatalog';
-import { readOwnPath } from './scope';
+import { CLOCK_UNITS, type ClockUnit, isRelativeUnit, type RelativeUnit } from './operatorCatalog';
 
 export type PrismaProvider =
   | 'postgresql'
@@ -12,16 +15,13 @@ export type PrismaProvider =
   | 'mongodb';
 
 /** The SQL dialects the engine writes. `toSql` writes PostgreSQL; `toWhereSql` writes the
- *  engine's `sql.dialect`. */
+ *  engine's `jsonRules.sql.dialect`. */
 export const SqlDialect = {
   postgres: 'postgres',
   mysql: 'mysql',
 } as const;
 
 export type SqlDialect = (typeof SqlDialect)[keyof typeof SqlDialect];
-
-export const isSqlDialect = (value: unknown): value is SqlDialect =>
-  Object.values(SqlDialect).includes(value as SqlDialect);
 
 export type RawWhereFragment = {
   readonly strings: readonly string[];
@@ -43,226 +43,80 @@ export type RawWhereRuntime = {
 
 export type PrismaRawWhereSetting = boolean | RawWhereRuntime;
 
-export type EngineGlobalsState = {
-  // Defaults for string operators; a rule's own `caseInsensitive` / `fuzzy` overrides them.
-  string: {
-    caseInsensitive: boolean;
-    fuzzy: boolean | FuzzyConfig;
-  };
-  prismaOptions: {
-    datasource: {
-      provider: PrismaProvider;
-    };
-    /** Prisma's `AnyNull` — matches a DB NULL, a JSON null and an absent Json path. Defaults to
+declare module '@inixiative/globals' {
+  interface EngineGlobalValues {
+    /** Default for string operators; a rule's own `caseInsensitive` overrides it. */
+    'jsonRules.string.caseInsensitive': boolean;
+    /** Default for string operators; a rule's own `fuzzy` overrides it. */
+    'jsonRules.string.fuzzy': boolean | FuzzyConfig;
+    'jsonRules.prismaOptions.datasource.provider': PrismaProvider;
+    /** Prisma's `AnyNull`, which matches a DB NULL, a JSON null and an absent Json path. Defaults to
      *  your installed @prisma/client's; set it only to use another. */
-    anyNull?: unknown;
+    'jsonRules.prismaOptions.anyNull': unknown;
     /** Opt-in PostgreSQL raw SQL escape hatch for `toPrisma`. `true` enables compilation and
      *  validation (browser & unit tests); pass a `RawWhereRuntime` (`{ rawWhere, self, isRawWhereClient }`)
      *  on the server to materialize plans. */
-    rawWhere: PrismaRawWhereSetting;
-  };
-  sql: {
+    'jsonRules.prismaOptions.rawWhere': PrismaRawWhereSetting;
     /** The dialect SQL-writing functions that take one emit (`toWhereSql`, `toLensWhereSql`). */
-    dialect: SqlDialect;
-  };
-  clock: {
+    'jsonRules.sql.dialect': SqlDialect;
     /** The finest clock unit a rule may read, singular or plural: a rule naming a finer one
      *  fails to evaluate. */
-    finestUnit: ClockUnit | RelativeUnit;
-  };
-};
-
-/**
- * Each path `engineGlobals` reads and writes, and the values it takes. An interface, so a library
- * built on the engine adds its own namespace's paths by module augmentation:
- *
- * ```ts
- * declare module '@inixiative/json-rules' {
- *   interface EngineGlobalValues { 'permissions.idField': string }
- * }
- * ```
- */
-export interface EngineGlobalValues {
-  'string.caseInsensitive': EngineGlobalsState['string']['caseInsensitive'];
-  'string.fuzzy': EngineGlobalsState['string']['fuzzy'];
-  'prismaOptions.datasource.provider': EngineGlobalsState['prismaOptions']['datasource']['provider'];
-  'prismaOptions.anyNull': EngineGlobalsState['prismaOptions']['anyNull'];
-  'prismaOptions.rawWhere': EngineGlobalsState['prismaOptions']['rawWhere'];
-  'sql.dialect': EngineGlobalsState['sql']['dialect'];
-  'clock.finestUnit': EngineGlobalsState['clock']['finestUnit'];
+    'jsonRules.clock.finestUnit': ClockUnit | RelativeUnit;
+  }
 }
-export type EngineGlobalPath = keyof EngineGlobalValues;
-
-/** The defaults a namespace registers: its paths, relative to the namespace. */
-export type EngineGlobalDefaults<N extends string> = {
-  [P in EngineGlobalPath as P extends `${N}.${infer K}` ? K : never]: EngineGlobalValues[P];
-};
-
-type DeepPartial<T> = {
-  [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K];
-};
-
-type Overrides = Partial<EngineGlobalValues> | DeepPartial<EngineGlobalsState>;
-
-const DEFAULTS: EngineGlobalsState = {
-  string: {
-    caseInsensitive: false,
-    fuzzy: false,
-  },
-  prismaOptions: {
-    datasource: {
-      provider: 'postgresql',
-    },
-    rawWhere: false,
-  },
-  sql: {
-    dialect: SqlDialect.postgres,
-  },
-  clock: {
-    finestUnit: 'second',
-  },
-};
-
-const RESERVED = new Set(Object.keys(DEFAULTS));
-
-const isRawWhereRuntime = (value: unknown): value is RawWhereRuntime =>
-  typeof value === 'object' &&
-  value !== null &&
-  typeof (value as RawWhereRuntime).rawWhere === 'function' &&
-  typeof (value as RawWhereRuntime).self === 'symbol' &&
-  typeof (value as RawWhereRuntime).isRawWhereClient === 'function';
-
-const assertValidRawWhereSetting = (value: unknown): void => {
-  if (typeof value === 'boolean' || isRawWhereRuntime(value)) return;
-  throw new Error(
-    "engineGlobals 'prismaOptions.rawWhere' must be a boolean or a RawWhereRuntime ({ rawWhere, self, isRawWhereClient }).",
-  );
-};
-
-// Plain data is copied; runtime instances (Prisma's AnyNull, RawWhereRuntime) are held as given.
-const copy = <T>(value: T): T =>
-  cloneDeepWith(value, (v) =>
-    typeof v === 'object' &&
-    v !== null &&
-    !Array.isArray(v) &&
-    (!isPlainObject(v) || isRawWhereRuntime(v))
-      ? v
-      : undefined,
-  );
-
-// Atomic replacement for runtime handles (`rawWhere`, `anyNull`) so `with()` never deep-merges
-// one runtime object onto another in place.
-const mergeState = (
-  base: Record<string, unknown>,
-  override: Record<string, unknown>,
-): Record<string, unknown> =>
-  mergeWith(base, override, (_objValue, srcValue, key) => {
-    if (key === 'rawWhere' || key === 'anyNull' || isRawWhereRuntime(srcValue)) return srcValue;
-    return undefined;
-  });
-
-type Holder = {
-  store: Record<string, unknown>;
-  registry: Map<string, Record<string, unknown>>;
-};
-
-// One store per process, whatever number of json-rules copies are loaded (a nested install, or
-// a bundler loading both the ESM and the CJS build): every 3.x copy finds the same holder.
-const HOLDER = Symbol.for('@inixiative/json-rules/engineGlobals@3');
-
-const holder = (): Holder => {
-  const root = globalThis as typeof globalThis & { [HOLDER]?: Holder };
-  root[HOLDER] ??= { store: cloneDeep(DEFAULTS), registry: new Map() };
-  return root[HOLDER];
-};
-
-// A flat override (`{ 'sql.dialect': 'mysql' }`) as the nested shape the store holds.
-const nested = (overrides: Overrides): Record<string, unknown> => {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(overrides)) {
-    if (key.includes('.')) set(out, key, copy(value));
-    else if (isPlainObject(value))
-      out[key] = mergeState(
-        (out[key] as Record<string, unknown> | undefined) ?? {},
-        copy(value) as Record<string, unknown>,
-      );
-    else out[key] = copy(value);
-  }
-  const rawWhere = readOwnPath(out, 'prismaOptions.rawWhere');
-  if (rawWhere !== undefined) assertValidRawWhereSetting(rawWhere);
-  return out;
-};
-
-const applyUnder = (store: Record<string, unknown>, namespace: string, defaults: object) => {
-  for (const [key, value] of Object.entries(defaults)) {
-    const path = `${namespace}.${key}`;
-    if (readOwnPath(store, path) === undefined) set(store, path, copy(value));
-  }
-};
-
-const isThenable = (v: unknown): boolean =>
-  v != null && typeof (v as { then?: unknown }).then === 'function';
 
 /**
- * Register a library's namespace of engine globals and its defaults. A library built on the
- * engine calls this at the top of the module that reads the setting, for its own namespace only.
- * Defaults go in under any value already set (an app may configure a library before importing
- * it). Registering the same defaults again is a no-op (a second installed copy of the library);
- * different defaults, a dotted namespace or one of the engine's own roots throw.
+ * The settings json-rules registers in `engineGlobals`, by name. Exported so the d.ts bundle keeps
+ * the declaration above.
  */
-export const registerEngineGlobals = <N extends string>(
-  namespace: N,
-  defaults: EngineGlobalDefaults<N>,
-): void => {
-  if (!namespace || namespace.includes('.'))
-    throw new Error(`engine globals namespace "${namespace}" must be one non-empty segment`);
-  if (RESERVED.has(namespace))
-    throw new Error(`engine globals namespace "${namespace}" belongs to json-rules`);
-  const { store, registry } = holder();
-  const known = registry.get(namespace);
-  if (known) {
-    if (isEqual(known, defaults)) return;
-    throw new Error(`engine globals namespace "${namespace}" is registered with other defaults`);
-  }
-  registry.set(namespace, copy(defaults as Record<string, unknown>));
-  applyUnder(store, namespace, defaults);
+export type JsonRulesEngineGlobals = EngineGlobalDefaults<'jsonRules'>;
+
+const assertRawWhereSetting = (value: unknown): void => {
+  if (typeof value === 'boolean') return;
+  const runtime = value as RawWhereRuntime | null;
+  if (
+    typeof runtime?.rawWhere === 'function' &&
+    typeof runtime.self === 'symbol' &&
+    typeof runtime.isRawWhereClient === 'function'
+  )
+    return;
+  throw new Error(
+    'jsonRules.prismaOptions.rawWhere must be a boolean or a RawWhereRuntime ({ rawWhere, self, isRawWhereClient }).',
+  );
 };
 
-/** Process-wide defaults, read and written by dotted path (`EngineGlobalPath`). */
-export const engineGlobals = {
-  set: <P extends EngineGlobalPath>(path: P, value: EngineGlobalValues[P]): void => {
-    if (path === 'prismaOptions.rawWhere') assertValidRawWhereSetting(value);
-    set(holder().store, path, copy(value));
-  },
-  get: <P extends EngineGlobalPath>(path: P): EngineGlobalValues[P] =>
-    readOwnPath(holder().store, path) as EngineGlobalValues[P],
-  // Back to the engine's defaults and every registered namespace's.
-  reset: (): void => {
-    const target = holder();
-    target.store = cloneDeep(DEFAULTS);
-    for (const [namespace, defaults] of target.registry)
-      applyUnder(target.store, namespace, defaults);
-  },
-  // Scoped override: merge `overrides` (flat paths, or the nested shape) over the current state,
-  // run `fn`, restore. SYNCHRONOUS ONLY — JS run-to-completion makes a sync `fn` atomic, so
-  // overlapping evaluations never observe the override. An async `fn` would yield mid-scope and
-  // leak/collide, so it throws. A `set` inside `fn` is discarded on restore.
-  with: <T>(overrides: Overrides, fn: () => T): T => {
-    const target = holder();
-    const prev = target.store;
-    target.store = mergeState(copy(prev), nested(overrides));
-    try {
-      const result = fn();
-      if (isThenable(result))
-        throw new Error(
-          'engineGlobals.with() callback must be synchronous (it returned a Promise).',
-        );
-      return result;
-    } finally {
-      target.store = prev;
-    }
-  },
+const assertSqlDialect = (value: unknown): void => {
+  if (Object.values<unknown>(SqlDialect).includes(value)) return;
+  throw new Error(
+    `jsonRules.sql.dialect '${String(value)}' is not a SQL dialect: ${Object.values(SqlDialect).join(', ')} are.`,
+  );
 };
+
+const assertFinestUnit = (value: unknown): void => {
+  if ((CLOCK_UNITS as readonly unknown[]).includes(value)) return;
+  if (typeof value === 'string' && isRelativeUnit(value)) return;
+  throw new Error(
+    `jsonRules.clock.finestUnit reads a clock unit, singular or plural (got ${String(value)}).`,
+  );
+};
+
+registerEngineGlobals(
+  'jsonRules',
+  {
+    'string.caseInsensitive': false,
+    'string.fuzzy': false,
+    'prismaOptions.datasource.provider': 'postgresql',
+    'prismaOptions.anyNull': undefined,
+    'prismaOptions.rawWhere': false,
+    'sql.dialect': SqlDialect.postgres,
+    'clock.finestUnit': 'second',
+  },
+  {
+    'prismaOptions.rawWhere': assertRawWhereSetting,
+    'sql.dialect': assertSqlDialect,
+    'clock.finestUnit': assertFinestUnit,
+  },
+);
 
 // Providers whose Prisma connector accepts `mode: 'insensitive'` (QueryMode). The
 // rest are case-insensitive by collation and reject the argument.
@@ -277,20 +131,34 @@ export const supportsQueryMode = (provider: PrismaProvider): boolean =>
 
 // A rule's explicit flag wins; otherwise fall back to the engine-global default.
 export const resolveCaseInsensitive = (ruleFlag?: boolean): boolean =>
-  ruleFlag ?? (engineGlobals.get('string.caseInsensitive') as boolean | undefined) ?? false;
+  ruleFlag ?? engineGlobals.get('jsonRules.string.caseInsensitive');
 
 // Resolve a rule's fuzzy flag against the global default, normalized to a config or false.
 export const resolveFuzzy = (ruleFlag?: boolean | FuzzyConfig): FuzzyConfig | false => {
-  const resolved =
-    ruleFlag ?? (engineGlobals.get('string.fuzzy') as boolean | FuzzyConfig | undefined) ?? false;
+  const resolved = ruleFlag ?? engineGlobals.get('jsonRules.string.fuzzy');
   if (!resolved) return false;
   return resolved === true ? {} : resolved;
 };
 
+/** The engine's `jsonRules.prismaOptions.anyNull`, or undefined when the app sets none. */
+export const prismaAnyNullSetting = (): unknown =>
+  engineGlobals.get('jsonRules.prismaOptions.anyNull');
+
+/** The engine's `jsonRules.prismaOptions.datasource.provider`. */
+export const prismaProvider = (): PrismaProvider =>
+  engineGlobals.get('jsonRules.prismaOptions.datasource.provider');
+
+/** The engine's `jsonRules.sql.dialect`. */
+export const sqlDialect = (): SqlDialect => engineGlobals.get('jsonRules.sql.dialect');
+
+/** The engine's `jsonRules.clock.finestUnit`, singular or plural. */
+export const finestUnitSetting = (): ClockUnit | RelativeUnit =>
+  engineGlobals.get('jsonRules.clock.finestUnit');
+
 /** The live rawWhere runtime registered in `engineGlobals`, or null when only boolean/disabled. */
 export const prismaRawWhereRuntime = (): RawWhereRuntime | null => {
-  const setting = engineGlobals.get('prismaOptions.rawWhere');
-  return isRawWhereRuntime(setting) ? setting : null;
+  const setting = engineGlobals.get('jsonRules.prismaOptions.rawWhere');
+  return typeof setting === 'boolean' ? null : setting;
 };
 
 /** Whether PostgreSQL rawWhere mode is active for a `toPrisma` compile or validation call. */
@@ -300,9 +168,7 @@ export const isPrismaRawWhereEnabled = (options?: {
 }): boolean => {
   if (options?.rawWhere === false) return false;
   const enabled =
-    options?.rawWhere === true || Boolean(engineGlobals.get('prismaOptions.rawWhere'));
+    options?.rawWhere === true || Boolean(engineGlobals.get('jsonRules.prismaOptions.rawWhere'));
   if (!enabled) return false;
-  const provider =
-    options?.datasource?.provider ?? engineGlobals.get('prismaOptions.datasource.provider');
-  return provider === 'postgresql';
+  return (options?.datasource?.provider ?? prismaProvider()) === 'postgresql';
 };

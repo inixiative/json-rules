@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import type {
   Bridge,
   Categorization,
@@ -17,7 +18,6 @@ import {
   describeCategorization,
   describeRule,
   describeValue,
-  engineGlobals,
   getLensRoot,
   LensRefusal,
   narrowRule,
@@ -712,7 +712,7 @@ describe('conditionForRootRowsWithRelatedRows', () => {
 
   test('respects case sensitivity on IDs even when global string.caseInsensitive is true', () => {
     const condition = conditionForRootRowsWithRelatedRows(users, 'posts', [{ authorId: 'AbC' }]);
-    engineGlobals.with({ string: { caseInsensitive: true } }, () => {
+    engineGlobals.with({ 'jsonRules.string.caseInsensitive': true }, () => {
       expect(check(condition as Condition, { id: 'AbC' })).toBe(true);
       expect(check(condition as Condition, { id: 'abc' })).not.toBe(true);
     });
@@ -923,7 +923,7 @@ describe('composing conditionForRootRowsWithRelatedRows with toPrisma and narrow
   });
 
   test('does not emit mode: insensitive on join keys under global string.caseInsensitive: true', () => {
-    engineGlobals.with({ string: { caseInsensitive: true } }, () => {
+    engineGlobals.with({ 'jsonRules.string.caseInsensitive': true }, () => {
       const cond = conditionForRootRowsWithRelatedRows(tenantScopedUsers, 'memberships.org', [
         { id: 'Org_AbC' },
       ]) as Condition;

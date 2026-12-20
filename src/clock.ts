@@ -1,7 +1,6 @@
 import { castArray, isPlainObject } from 'lodash-es';
 import { edgePeriod, isDateExpr, isEdgeExpr, namedPeriod, rollingShift } from './dateExpr';
-import { engineGlobals } from './engineGlobals';
-import { UsageError } from './errors';
+import { finestUnitSetting } from './engineGlobals';
 import {
   CLOCK_UNITS,
   type ClockUnit,
@@ -48,27 +47,25 @@ export const finestClockUnit = (units: readonly (ClockUnit | null)[]): ClockUnit
   return finest === null ? null : CLOCK_UNITS[finest];
 };
 
-// The engine's floor, singular or plural; anything else would switch the floor off unseen.
+// The engine's floor, set singular or plural, as the one clock unit it names.
 const clockFloor = (): ClockUnit => {
-  const floor = engineGlobals.get('clock.finestUnit');
-  if ((CLOCK_UNITS as readonly unknown[]).includes(floor)) return floor as ClockUnit;
-  if (typeof floor === 'string' && isRelativeUnit(floor)) return RELATIVE_UNITS[floor].clock;
-  throw new UsageError(
-    `clock.finestUnit reads a clock unit, singular or plural (got ${String(floor)})`,
-  );
+  const floor = finestUnitSetting();
+  return isRelativeUnit(floor) ? RELATIVE_UNITS[floor].clock : floor;
 };
 
 /** The problem message when any unit a date comparison names, in its value or its offset as
- *  read, is finer than the engine's `clock.finestUnit`; null when none is. */
+ *  read, is finer than the engine's `jsonRules.clock.finestUnit`; null when none is. */
 export const clockFloorProblem = (value: unknown, offset?: unknown): string | null => {
   const units = comparisonUnits(value, offset);
   if (units.length === 0) return null;
   const floor = clockFloor();
   const finer = units.find((unit) => rank(unit) < rank(floor));
-  return finer ? `'${finer}' is finer than the engine's clock.finestUnit '${floor}'` : null;
+  return finer
+    ? `'${finer}' is finer than the engine's jsonRules.clock.finestUnit '${floor}'`
+    : null;
 };
 
-/** Enforce `clock.finestUnit` on a date comparison's value and optional offset. */
+/** Enforce `jsonRules.clock.finestUnit` on a date comparison's value and optional offset. */
 export const assertWithinClockFloor = (value: unknown, offset?: unknown): void => {
   const problem = clockFloorProblem(value, offset);
   if (problem) throw new Error(problem);
@@ -78,7 +75,7 @@ export const assertWithinClockFloor = (value: unknown, offset?: unknown): void =
 export const writtenOffset = (offset: unknown): unknown =>
   isPlainObject(offset) ? (offset as { value?: unknown }).value : undefined;
 
-/** Clock units a value (and optional written offset) reads; enforces `clock.finestUnit`. */
+/** Clock units a value (and optional written offset) reads; enforces `jsonRules.clock.finestUnit`. */
 export const clockUnitsOf = (value: unknown, offset?: unknown): ClockUnit[] => {
   assertWithinClockFloor(value, offset);
   return readsClock(value) ? comparisonUnits(value, offset) : [];
@@ -90,7 +87,7 @@ export const clockUnitsOf = (value: unknown, offset?: unknown): ClockUnit[] => {
  * `hour`, `{ this: 'week' }` → `week`), at any depth. Null when the rule reads no clock: absolute
  * dates, column compares and their offsets, weekday lists. A bound value (`{ bind }`) is read as
  * written, not as what a binding may supply. Throws when any unit the rule names, offsets
- * included, is finer than the engine's `clock.finestUnit`, as evaluating the rule does.
+ * included, is finer than the engine's `jsonRules.clock.finestUnit`, as evaluating the rule does.
  */
 export const clockUnit = (condition: Condition): ClockUnit | null => {
   const units: ClockUnit[] = [];

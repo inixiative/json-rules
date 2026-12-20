@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import {
   type AggregateValue,
   ArrayOperator,
@@ -9,7 +10,6 @@ import {
   createLens,
   DateOperator,
   describeValue,
-  engineGlobals,
   evaluateValue,
   type FieldKind,
   type FieldMapEntry,
@@ -714,7 +714,7 @@ describe('valueClockUnit', () => {
         value: { ago: { minutes: 5 } },
       },
     };
-    engineGlobals.with({ clock: { finestUnit: 'hour' } }, () => {
+    engineGlobals.with({ 'jsonRules.clock.finestUnit': 'hour' }, () => {
       expect(() => valueClockUnit(expr)).toThrow();
       expect(() => evaluateValue(expr, rows({ approvedAt: NOW }), { now: NOW })).toThrow();
       expect(describeValue(expr, lens).errors.map((e) => e.code)).toEqual([
@@ -993,7 +993,7 @@ describe('the distinct aggregate', () => {
     expect(
       evaluateValue({ ...distinctTitles, caseInsensitive: true } as ValueExpression, missions),
     ).toEqual(['Acme', 'Beta']);
-    engineGlobals.with({ string: { caseInsensitive: true } }, () => {
+    engineGlobals.with({ 'jsonRules.string.caseInsensitive': true }, () => {
       expect(evaluateValue(distinctTitles as ValueExpression, missions)).toEqual(['Acme', 'Beta']);
       expect(
         evaluateValue({ ...distinctTitles, caseInsensitive: false } as ValueExpression, missions),

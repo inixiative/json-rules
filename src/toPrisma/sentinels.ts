@@ -1,3 +1,4 @@
+import { realmSingleton } from '@inixiative/globals';
 import { isPlainObject } from 'lodash-es';
 import type { PrismaStep, RawWherePayload, RawWhereRef } from './types';
 
@@ -12,8 +13,16 @@ import type { PrismaStep, RawWherePayload, RawWhereRef } from './types';
 /** Where a step's where (or groupBy args) holds a reference: the keys down to it. */
 export type SentinelRef = { path: (string | number)[] };
 
-const EMITTED = new WeakSet<object>();
-const RAW_WHERE_PAYLOADS = new WeakMap<object, RawWherePayload>();
+// Shared by every copy of json-rules in the realm, so a plan one copy compiled runs through another's
+// `executePrismaPlan`.
+const EMITTED = realmSingleton(
+  '@inixiative/json-rules/emittedSentinels@1',
+  () => new WeakSet<object>(),
+);
+const RAW_WHERE_PAYLOADS = realmSingleton(
+  '@inixiative/json-rules/rawWherePayloads@1',
+  () => new WeakMap<object, RawWherePayload>(),
+);
 
 /** A reference this compile emits. */
 export const emit = <T extends object>(sentinel: T): T => {

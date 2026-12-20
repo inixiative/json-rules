@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import {
   ArrayOperator,
   CLOCK_UNITS,
   type Condition,
   clockUnit,
   DateOperator,
-  engineGlobals,
   Operator,
 } from '../index';
 
@@ -104,10 +104,11 @@ describe('clockUnit: the finest clock unit a rule reads', () => {
 });
 
 describe('clockUnit under clock.finestUnit: a finer unit fails', () => {
-  const hourly = <T>(fn: () => T): T => engineGlobals.with({ clock: { finestUnit: 'hour' } }, fn);
+  const hourly = <T>(fn: () => T): T =>
+    engineGlobals.with({ 'jsonRules.clock.finestUnit': 'hour' }, fn);
 
   test('the default floor is second: every unit comes back as it is', () => {
-    expect(engineGlobals.get('clock.finestUnit')).toBe('second');
+    expect(engineGlobals.get('jsonRules.clock.finestUnit')).toBe('second');
     expect(clockUnit(created({ ago: { minutes: 30 } }))).toBe('minute');
     expect(clockUnit(created({ this: 'second' }))).toBe('second');
   });

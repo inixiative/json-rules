@@ -1,7 +1,16 @@
+## 4.14.0 — settings move to `@inixiative/globals` (breaking)
+
+- **`engineGlobals` and `registerEngineGlobals` come from `@inixiative/globals`**, a new peer dependency. json-rules no longer exports them, nor `EngineGlobalsState`, `EngineGlobalValues`, `EngineGlobalPath` and `EngineGlobalDefaults`.
+- **Every setting sits under `jsonRules.`**: `'sql.dialect'` is `'jsonRules.sql.dialect'`. The store is shared by every library, where a bare name could collide.
+- **`with()` takes paths only**: `{ string: { fuzzy: true } }` is `{ 'jsonRules.string.fuzzy': true }`. `withAsync()` runs async work in a block.
+- **A bad `sql.dialect` or `clock.finestUnit` throws when it is set**, instead of at the first rule that reads it.
+- **Bugfixes:** `set()` inside `with()` was silently discarded and now throws. A namespace registered inside `with()` lost its defaults when the block ended. Two versions of json-rules in one process shared a store they read differently.
+- **Bugfix:** a raw-where plan compiled by the ESM build was refused as forged by the CJS build's `executePrismaPlan`, and the other way around. The references a compile emits are now shared by every copy in the process; a cloned plan is still refused.
+
 ## 4.13.0 — `prismaOptions.rawWhere` mode, `__*` reserved-key rejection (#82), and `bindOptional` null fix (#83)
 
 - **Bugfix (`toPrisma`, #83):** normalize `{ ...rule, value: null, path: undefined, bind: undefined }` before calling `requiredPresenceWhere` when an optional binding (`bindOptional: true`) resolves to `null` on a required column (`isRequired: true`). Previously (`4.12.0`), `isNullMatchingExistenceTest` required a literal `rule.value === null`, causing `equals` with an unsupplied `bindOptional` on a required column to compile to `MATCH_ALL` (`{}`) instead of `matchNothing()` (`{ OR: [] }`) and collapse enclosing `OR` filters.
-- **`prismaOptions.rawWhere` mode (#82):** adds `prismaOptions.rawWhere` (`'off' | 'auto' | 'always'`, plus `rawWhere` compilation in `src/toPrisma/rawWhere/`) to compile supported Postgres Prisma queries into raw SQL `WHERE` payloads verified on PGlite, enforcing `isRawWhereClient(client, 'postgres')` in `executePrismaPlan`, and rejects `__*` reserved keys in rule values across `validateRule` and `toPrisma` sentinels.
+- **`prismaOptions.rawWhere` mode (#82):** adds `prismaOptions.rawWhere` (`boolean | RawWhereRuntime`, plus `rawWhere` compilation in `src/toPrisma/rawWhere/`) to compile supported Postgres Prisma queries into raw SQL `WHERE` payloads verified on PGlite, enforcing `isRawWhereClient(client, 'postgres')` in `executePrismaPlan`, and rejects `__*` reserved keys in rule values across `validateRule` and `toPrisma` sentinels.
 
 ## 4.12.0 — optimize `toPrisma` & `toSql` query plans and export `simplifyCondition` (#81)
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import {
   createLens,
   describeValue,
-  engineGlobals,
   evaluateValue,
   FieldKind,
   formatDate,
@@ -58,7 +58,7 @@ const narrowedLens = {
 };
 
 afterEach(() => {
-  engineGlobals.set('clock.finestUnit', 'second');
+  engineGlobals.set('jsonRules.clock.finestUnit', 'second');
 });
 
 describe('evaluateValue — DateExpr', () => {
@@ -139,7 +139,7 @@ describe('evaluateValue — DateExpr', () => {
   });
 
   test('enforces clock.finestUnit floor', () => {
-    engineGlobals.set('clock.finestUnit', 'hour');
+    engineGlobals.set('jsonRules.clock.finestUnit', 'hour');
     expect(() => evaluateValue({ ahead: { minutes: 5 } }, {}, { now: NOW })).toThrow();
     expect(evaluateValue({ ahead: { hours: 1 } }, {}, { now: NOW })).toEqual(
       new Date('2026-11-26T20:00:00.000Z'),
@@ -274,7 +274,7 @@ describe('validateValue, inferValueType, valueClockUnit, describeValue on date e
       }),
     ).toBe('day');
 
-    engineGlobals.set('clock.finestUnit', 'day');
+    engineGlobals.set('jsonRules.clock.finestUnit', 'day');
     expect(() => valueClockUnit({ ahead: { hours: 1 } })).toThrow();
     expect(() =>
       valueClockUnit({ path: 'createdAt', offset: { value: { ahead: { minutes: 5 } } } }),
@@ -460,7 +460,7 @@ describe('adversarial regressions — offset typing, magnitude gating, and inert
   });
 
   test('treats { value: DateExpr } without offset as inert, and validates it when offset is present', () => {
-    engineGlobals.set('clock.finestUnit', 'hour');
+    engineGlobals.set('jsonRules.clock.finestUnit', 'hour');
     const inert = { value: { ahead: { minutes: 5 } } };
     expect(validateValue(inert).ok).toBe(true);
     expect(valueClockUnit(inert)).toBeNull();

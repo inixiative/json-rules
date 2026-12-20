@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { engineGlobals } from '@inixiative/globals';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   ArrayOperator,
   type Condition,
   check,
   DateOperator,
-  engineGlobals,
   executePrismaPlan,
   Operator,
   type RawWhereRuntime,
@@ -121,7 +121,7 @@ describe.skipIf(!rawWhereModule)(
     ): Promise<number[]> => {
       const { sqlSupported = true, ...evalOpts } = opts;
       const options = { now: NOW, ...evalOpts };
-      engineGlobals.set('prismaOptions.rawWhere', rawWhereModule as PrismaRawWhereModule);
+      engineGlobals.set('jsonRules.prismaOptions.rawWhere', rawWhereModule as PrismaRawWhereModule);
 
       const checkIds = rows
         .filter((row) => check(rule, row, options) === true)
@@ -409,7 +409,7 @@ describe.skipIf(!rawWhereModule)(
     });
 
     test('per-client isolation: wrapped Client A works across $extends and $transaction while plain Client B in the same process refuses before SQL under NOT/every', async () => {
-      engineGlobals.set('prismaOptions.rawWhere', rawWhereModule as PrismaRawWhereModule);
+      engineGlobals.set('jsonRules.prismaOptions.rawWhere', rawWhereModule as PrismaRawWhereModule);
 
       const plainClientB = new PrismaClient({
         adapter: new PrismaPg({ connectionString: 'postgresql://postgres@localhost/unused' }),

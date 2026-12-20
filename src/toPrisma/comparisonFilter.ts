@@ -1,10 +1,5 @@
 import { compileFieldLiteral } from '../compileLiteral';
-import {
-  engineGlobals,
-  type PrismaProvider,
-  resolveCaseInsensitive,
-  supportsQueryMode,
-} from '../engineGlobals';
+import { prismaProvider, resolveCaseInsensitive, supportsQueryMode } from '../engineGlobals';
 import { assertNotFuzzy, assertOrderableOperand, noCompiledForm } from '../errors';
 import { comparesText, type FieldShape, isJsonShape, ruleShapeOfWalk } from '../fieldMap/shape';
 import { orderPair, readPair } from '../number';
@@ -67,8 +62,7 @@ export const queryMode = (
   shape: FieldShape,
   value: unknown,
 ): { mode?: 'insensitive' } => {
-  const provider = (options?.datasource?.provider ??
-    engineGlobals.get('prismaOptions.datasource.provider')) as PrismaProvider;
+  const provider = options?.datasource?.provider ?? prismaProvider();
   if (!resolveCaseInsensitive(rule.caseInsensitive)) return NO_QUERY_MODE;
   if (!supportsQueryMode(provider) || !comparesText(shape, value)) return NO_QUERY_MODE;
   return INSENSITIVE_QUERY_MODE;

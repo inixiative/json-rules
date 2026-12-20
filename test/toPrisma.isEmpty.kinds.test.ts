@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { engineGlobals } from '../src/engineGlobals';
+import { engineGlobals } from '@inixiative/globals';
 import type { LensFieldMap } from '../src/fieldMap/types';
 import { Operator } from '../src/operator';
 import { toPrisma } from '../src/toPrisma';
@@ -12,7 +12,7 @@ import { getWhere } from './fixtures/helpers';
 // String (and Json) columns only; everything typed compiles to a pure null check.
 // Stands in for a client's Prisma.AnyNull: Prisma knows it by identity.
 const AnyNull = new (class AnyNull {})();
-beforeAll(() => engineGlobals.set('prismaOptions.anyNull', AnyNull));
+beforeAll(() => engineGlobals.set('jsonRules.prismaOptions.anyNull', AnyNull));
 afterAll(() => engineGlobals.reset());
 
 const map: LensFieldMap = {

@@ -49,7 +49,7 @@ export type ToPrismaResult = {
 
 export type ToPrismaOptions = CompileOptions & {
   datasource?: { provider?: PrismaProvider };
-  /** Override `engineGlobals` `'prismaOptions.rawWhere'` for this compile call. */
+  /** Override `engineGlobals` `'jsonRules.prismaOptions.rawWhere'` for this compile call. */
   rawWhere?: boolean;
 };
 

@@ -284,7 +284,7 @@ significant digits, as a bigint past the safe range does. A value that won't coe
 as `Int` gives `[3, 'abc']`), and `min` / `max` throw on it. A Decimal column orders by value without
 `coerceType`; `min` / `max` return the Decimal as stored. `min` / `max` never order raw strings: character-code order
 (`'Zebra'` before `'apple'`) would disagree with a database collation. `distinct` over strings
-takes `caseInsensitive` (default: the engine's `string.caseInsensitive`), keeping the first spelling
+takes `caseInsensitive` (default: the engine's `jsonRules.string.caseInsensitive`), keeping the first spelling
 seen; it lowers strings, which is close to, not the same as, a case- and accent-insensitive
 collation such as MySQL's default.
 
@@ -614,7 +614,7 @@ format grows a node type, and it goes blind silently.
 | `listBindings(rule, { required: true })` | Names a bindings map must cover: every `{ bind }` token not marked `bindOptional`, sorted. A name optional at one leaf and required at another is required. |
 | `listBindings(rule)` | Every `{ bind }` name in the tree, optional or not, sorted: what a lens declares. |
 | `bindRule(rule, bindings)` | Substitutes covered binds with their values, leaving uncovered tokens in place (partial resolution). |
-| `clockUnit(rule)` | The finest clock unit the rule's answer can change by while its data stays the same: the smallest unit any relative date in the tree names (`{ ago: { hours: 2 } }` → `hour`, `{ this: 'week' }` → `week`, `isoWeek` → `week`), one of `CLOCK_UNITS` (`second` … `year`); throws on a unit finer than the engine's `clock.finestUnit`, as evaluating the rule does. `null` when it reads no clock: absolute dates, column compares and their offsets, weekday lists. A caller re-evaluates a stored rule on that tick instead of guessing from its JSON. |
+| `clockUnit(rule)` | The finest clock unit the rule's answer can change by while its data stays the same: the smallest unit any relative date in the tree names (`{ ago: { hours: 2 } }` → `hour`, `{ this: 'week' }` → `week`, `isoWeek` → `week`), one of `CLOCK_UNITS` (`second` … `year`); throws on a unit finer than the engine's `jsonRules.clock.finestUnit`, as evaluating the rule does. `null` when it reads no clock: absolute dates, column compares and their offsets, weekday lists. A caller re-evaluates a stored rule on that tick instead of guessing from its JSON. |
 
 A leaf may mark its bind optional: `{ field, operator, bind: 'region', bindOptional: true }`. An
 unsupplied required bind is a caller bug: `check()` throws, and both compilers refuse a
@@ -775,7 +775,7 @@ const where = await executePrismaPlan(plan, prisma);
 A Json column holds a DB NULL or a JSON `null`, and a path inside it can be absent. `check()`
 reads all three as null, and Prisma matches them together only with its `AnyNull` instance,
 which it knows by identity. `toPrisma()` takes it from your installed `@prisma/client` (an
-optional peer dependency), so there is nothing to configure; set `prismaOptions.anyNull` only to
+optional peer dependency), so there is nothing to configure; set `jsonRules.prismaOptions.anyNull` only to
 use a different client's. Without `@prisma/client`, a Json null check throws.
 
 Prisma filters follow the column kind the map
@@ -831,60 +831,36 @@ field, and counts from any `all` above the comparison, never from an `any`:
 
 ## Engine Globals
 
-`engineGlobals` holds process-wide defaults. Keys are dotted paths into one state object, and `set` / `get` are typed per path (`EngineGlobalPath`, `EngineGlobalValues`): each path takes only its own values.
+json-rules' process-wide defaults are the `jsonRules.*` settings of
+[`@inixiative/globals`](https://github.com/inixiative/globals), a peer dependency. Every library
+built on the engine keeps its settings in the same store, under its own namespace. Each path takes
+only its own values, and a `rawWhere`, `sql.dialect` or `finestUnit` json-rules can't use throws
+when it is set.
 
 | Key | Default | Governs |
 | --- | --- | --- |
-| `string.caseInsensitive` | `false` | Default for a rule's `caseInsensitive`, and for a `distinct` value's. A rule's own flag wins. Read by `check()`, `toSql()`, `toPrisma()` and `evaluateValue()`. |
-| `string.fuzzy` | `false` | Default for a rule's `fuzzy` (`true` or a `FuzzyConfig` `{ maxDistance?, maxRatio? }`): typo-tolerant `contains` / `notContains` on strings. A rule's own flag wins. The compilers have no fuzzy form: they refuse `contains` / `notContains` whenever fuzzy is on, by the rule or by this default. |
-| `prismaOptions.datasource.provider` | `'postgresql'` | The Prisma connector. `toPrisma()` emits `mode: 'insensitive'` only for `postgresql`, `cockroachdb` and `mongodb`; the others are case-insensitive by collation and reject it. `toPrisma(rule, { datasource: { provider } })` overrides it per call. |
-| `prismaOptions.anyNull` | your `@prisma/client`'s | Prisma's `AnyNull` for Json null checks (see above); set it only to use another client's. |
-| `clock.finestUnit` | `'second'` | The finest unit a date rule may name: one of `CLOCK_UNITS`, or its plural (`'hours'` reads as `'hour'`); anything else throws when a date rule is evaluated. Every unit a date rule names counts, in its value (a relative date, either end of a range) and in its offset, whatever it compares against: a relative date, an absolute one or another column. A finer one fails: `check`, `toPrisma` and `toSql` throw and `validateRule` reports `clock_unit_below_floor`. The rule decides as written, so an amount read from the row or a binding (`{ minutes: { path } }`, a null one too) fails the same, and a bound whole expression is held to it once bound. Under `'hour'`, `{ ago: { minutes: 30 } }`, `{ this: 'minute' }`, and any compare offset by `{ ago: { minutes: 5 } }` fail. A caller whose finest tick is an hour sets it once at boot. |
+| `jsonRules.string.caseInsensitive` | `false` | Default for a rule's `caseInsensitive`, and for a `distinct` value's. A rule's own flag wins. Read by `check()`, `toSql()`, `toPrisma()` and `evaluateValue()`. |
+| `jsonRules.string.fuzzy` | `false` | Default for a rule's `fuzzy` (`true` or a `FuzzyConfig` `{ maxDistance?, maxRatio? }`): typo-tolerant `contains` / `notContains` on strings. A rule's own flag wins. The compilers have no fuzzy form: they refuse `contains` / `notContains` whenever fuzzy is on, by the rule or by this default. |
+| `jsonRules.prismaOptions.datasource.provider` | `'postgresql'` | The Prisma connector. `toPrisma()` emits `mode: 'insensitive'` only for `postgresql`, `cockroachdb` and `mongodb`; the others are case-insensitive by collation and reject it. `toPrisma(rule, { datasource: { provider } })` overrides it per call. |
+| `jsonRules.prismaOptions.anyNull` | your `@prisma/client`'s | Prisma's `AnyNull` for Json null checks (see above); set it only to use another client's. |
+| `jsonRules.prismaOptions.rawWhere` | `false` | Opt-in raw SQL for what Prisma can't express on PostgreSQL. `true` compiles and validates it; pass a `RawWhereRuntime` (`{ rawWhere, self, isRawWhereClient }`, which `@inixiative/prisma-raw-where` exports) to run the plans. |
+| `jsonRules.sql.dialect` | `'postgres'` | The dialect `toWhereSql()` and `toLensWhereSql()` write: `SqlDialect.postgres` or `SqlDialect.mysql`. |
+| `jsonRules.clock.finestUnit` | `'second'` | The finest unit a date rule may name: one of `CLOCK_UNITS`, or its plural (`'hours'` reads as `'hour'`); setting anything else throws. Every unit a date rule names counts, in its value (a relative date, either end of a range) and in its offset, whatever it compares against: a relative date, an absolute one or another column. A finer one fails: `check`, `toPrisma` and `toSql` throw and `validateRule` reports `clock_unit_below_floor`. The rule decides as written, so an amount read from the row or a binding (`{ minutes: { path } }`, a null one too) fails the same, and a bound whole expression is held to it once bound. Under `'hour'`, `{ ago: { minutes: 30 } }`, `{ this: 'minute' }`, and any compare offset by `{ ago: { minutes: 5 } }` fail. A caller whose finest tick is an hour sets it once at boot. |
 
 ```ts
-import { check, engineGlobals, SqlDialect } from '@inixiative/json-rules';
+import { engineGlobals } from '@inixiative/globals';
+import { check, SqlDialect } from '@inixiative/json-rules';
 
-engineGlobals.set('string.caseInsensitive', true);
-engineGlobals.get('string.caseInsensitive'); // true
-engineGlobals.set('prismaOptions.datasource.provider', 'mysql');
-engineGlobals.set('sql.dialect', SqlDialect.mysql); // what toWhereSql / toLensWhereSql write
-engineGlobals.set('clock.finestUnit', 'hour'); // a rule reading minutes or seconds fails to evaluate
-engineGlobals.reset(); // back to the defaults, registered namespaces' included
+engineGlobals.set('jsonRules.string.caseInsensitive', true);
+engineGlobals.set('jsonRules.sql.dialect', SqlDialect.mysql);
+engineGlobals.set('jsonRules.clock.finestUnit', 'hour'); // a rule reading minutes or seconds fails to evaluate
 
-// A scoped override: merged over the current state for the duration of a synchronous callback.
-// Flat paths or the nested shape.
-const result = engineGlobals.with({ 'string.caseInsensitive': true }, () => check(rule, data));
+// For one piece of work, in a block. `withAsync` does the same for async work.
+engineGlobals.with({ 'jsonRules.string.caseInsensitive': true }, () => check(rule, data));
 ```
 
-`with()` restores the previous state when the callback returns or throws. The callback must be
-synchronous: one that returns a Promise throws. `set()` copies plain data and keeps a class
-instance (like `AnyNull`) as given, since Prisma recognizes it by identity.
-
-### One engine interaction point for the libraries built on it
-
-`engineGlobals` is the settings store for every engine built on json-rules (permissions,
-transitions, rules-builder). A library registers its own namespace, once, at the top of the module
-that reads it, and adds its paths to the types by augmentation:
-
-```ts
-import { engineGlobals, registerEngineGlobals } from '@inixiative/json-rules';
-
-declare module '@inixiative/json-rules' {
-  interface EngineGlobalValues { 'permissions.idField': string }
-}
-registerEngineGlobals('permissions', { idField: 'id' });
-
-engineGlobals.set('permissions.idField', 'uuid'); // the app, at boot
-```
-
-- A namespace is one segment and never one of json-rules' own roots (`string`, `prismaOptions`,
-  `sql`, `clock`). A library registers only its own, and reads its own and those of the engines
-  below it.
-- Defaults go in under a value already set, so an app may configure a library before importing it.
-  Registering the same defaults again is a no-op; different ones throw.
-- The store lives on `globalThis` under `Symbol.for('@inixiative/json-rules/engineGlobals@3')`:
-  every 3.x copy in the process (a nested install, an ESM and a CJS build) reads and writes the same
-  settings.
+Every copy of json-rules in the process (a nested install, an ESM and a CJS build) reads the same
+settings, and one copy's `executePrismaPlan` runs a plan another copy compiled.
 
 ## PostgreSQL SQL Generation
 
@@ -929,15 +905,16 @@ toSql(rule, { map: lens, mapName: 'prisma', model: 'Post' });
 
 Two small helpers write a condition, or a lens's row filters, as a SQL predicate for a caller
 that names its own columns and writes its own joins (an Omni topic, for one). They write the
-engine's `sql.dialect` (`SqlDialect.postgres` by default, `SqlDialect.mysql` the other) and
+engine's `jsonRules.sql.dialect` (`SqlDialect.postgres` by default, `SqlDialect.mysql` the other) and
 are not a second `toSql`.
 
 ### `toWhereSql`: a condition as a predicate
 
 ```ts
-import { ArrayOperator, engineGlobals, Operator, SqlDialect, toLensWhereSql, toWhereSql } from '@inixiative/json-rules';
+import { engineGlobals } from '@inixiative/globals';
+import { ArrayOperator, Operator, SqlDialect, toLensWhereSql, toWhereSql } from '@inixiative/json-rules';
 
-engineGlobals.set('sql.dialect', SqlDialect.mysql);
+engineGlobals.set('jsonRules.sql.dialect', SqlDialect.mysql);
 
 toWhereSql(
   { field: 'affiliation', operator: Operator.in, value: ['advocate', 'consultant'] },
@@ -1238,7 +1215,7 @@ Rules:
 - rule parts: `All`, `Any`, `IfThenElse`, `RuleValue`, `RuleScalar`, `OrderedRuleValue`, `ValueSourceOf`, `ValueSourceFields`, `NumberOffset`, `Magnitude`, `WindowFields`, `OrderBy`, `SortDir` (and `orderRecords` to sort records by an `OrderBy`, `picksOne` to tell whether a `pick` window returns one value)
 - dates: `DateRuleValue`, `DateInputValue`, `DateInputOrExpr`, `DateExpr`, `RollingExpr`, `PeriodExpr`, `EdgeExpr`, `PeriodUnit`, `RelativeUnits`, `DateOffset`, `DateConfig`, `TimeZoneConfig`, `WeekStart`
 - the strict shapes, which pair each operator with its operand's type: `StrictCondition`, `StrictAll`, `StrictAny`, `StrictIfThenElse`, `StrictRule`, `StrictEqualityRule`, `StrictMembershipRule`, `StrictOrderedComparisonRule`, `StrictRangeRule`, `StrictContainsRule`, `StrictStringBoundaryRule`, `StrictPatternRule`, `StrictPresenceRule`, `StrictDateRule`, `StrictDateComparisonRule`, `StrictDateRangeRule`, `StrictDateDayRule`, `StrictArrayRule`, `StrictArrayPredicateRule`, `StrictArrayCountRule`, `StrictArrayPresenceRule`, `StrictAggregateRule`
-- `engineGlobals`, `EngineGlobalsState`, `PrismaProvider`, `FuzzyConfig`
+- `JsonRulesEngineGlobals`, `PrismaProvider`, `PrismaRawWhereSetting`, `RawWhereRuntime`, `SqlDialect`, `FuzzyConfig`
 
 Lens & bridges:
 

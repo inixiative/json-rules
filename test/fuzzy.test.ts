@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { check, engineGlobals, Operator, toPrisma, toSql } from '../index';
+import { engineGlobals } from '@inixiative/globals';
+import { check, Operator, toPrisma, toSql } from '../index';
 
 describe('fuzzy flag — in-memory check()', () => {
   const row = { name: 'Acme Payroll Cloud' };
@@ -74,7 +75,7 @@ describe('fuzzy — engine-global default via with()', () => {
   afterEach(() => engineGlobals.reset());
 
   test('with() scopes fuzzy for a synchronous pass, then restores', () => {
-    const matched = engineGlobals.with({ string: { fuzzy: true } }, () =>
+    const matched = engineGlobals.with({ 'jsonRules.string.fuzzy': true }, () =>
       check({ field: 'name', operator: Operator.contains, value: 'payrll' }, row),
     );
     expect(matched).toBe(true);
@@ -86,23 +87,17 @@ describe('fuzzy — engine-global default via with()', () => {
 
   test('with() restores even when the callback throws', () => {
     expect(() =>
-      engineGlobals.with({ string: { fuzzy: true } }, () => {
+      engineGlobals.with({ 'jsonRules.string.fuzzy': true }, () => {
         throw new Error('boom');
       }),
     ).toThrow('boom');
-    expect(engineGlobals.get('string.fuzzy')).toBe(false);
-  });
-
-  test('with() rejects an async callback', () => {
-    expect(() => engineGlobals.with({ string: { fuzzy: true } }, () => Promise.resolve(1))).toThrow(
-      /must be synchronous/,
-    );
+    expect(engineGlobals.get('jsonRules.string.fuzzy')).toBe(false);
   });
 });
 
 describe('fuzzy — unsupported in compilers', () => {
   test('a global fuzzy default is refused too, where check() would apply it', () => {
-    engineGlobals.with({ string: { fuzzy: true } }, () => {
+    engineGlobals.with({ 'jsonRules.string.fuzzy': true }, () => {
       const rule = { field: 'name', operator: Operator.contains, value: 'x' };
       expect(() => toSql(rule)).toThrow(/no compiled form/);
       expect(() => toPrisma(rule)).toThrow(/no compiled form/);

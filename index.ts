@@ -14,16 +14,11 @@ export {
   rollingShift,
 } from './src/dateExpr';
 export {
-  type EngineGlobalDefaults,
-  type EngineGlobalPath,
-  type EngineGlobalsState,
-  type EngineGlobalValues,
-  engineGlobals,
+  type JsonRulesEngineGlobals,
   type PrismaProvider,
   type PrismaRawWhereSetting,
   type RawWhereFragment,
   type RawWhereRuntime,
-  registerEngineGlobals,
   SqlDialect,
 } from './src/engineGlobals';
 export { UsageError } from './src/errors';

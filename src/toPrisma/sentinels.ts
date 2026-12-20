@@ -14,7 +14,8 @@ import type { PrismaStep, RawWherePayload, RawWhereRef } from './types';
 export type SentinelRef = { path: (string | number)[] };
 
 // Shared by every copy of json-rules in the realm, so a plan one copy compiled runs through another's
-// `executePrismaPlan`.
+// `executePrismaPlan`. It keeps data out: a cloned plan or one parsed from JSON holds no entry. Code in
+// the realm can reach it, and needs no plan to run SQL.
 const EMITTED_SENTINELS = realmSingleton(
   '@inixiative/json-rules/emittedSentinels@1',
   () => new WeakMap<object, RawWherePayload | null>(),

@@ -834,7 +834,7 @@ field, and counts from any `all` above the comparison, never from an `any`:
 json-rules' realm-wide settings are the `jsonRules.*` ones of
 [`@inixiative/globals`](https://github.com/inixiative/globals), a peer dependency. Every library
 built on the engine keeps its settings in the same store, under its own namespace. Each path takes
-only its own values, and a provider, dialect, clock unit or `rawWhere` value json-rules can't use throws when it is set.
+only its own values, and a value json-rules can't use throws when it is set.
 
 | Setting | Default | Governs |
 | --- | --- | --- |
@@ -860,7 +860,9 @@ engineGlobals.with({ 'jsonRules.string.caseInsensitive': true }, () => check(rul
 
 Every copy of json-rules in the same JavaScript realm (a nested install, an ESM and a CJS build; a
 worker is its own realm) reads the same
-settings, and one copy's `executePrismaPlan` runs a plan another copy compiled.
+settings, and one copy's `executePrismaPlan` runs a plan another copy compiled. A cloned plan, or one
+parsed from JSON, is still refused: data cannot carry raw SQL. Code running in the same realm is
+trusted, as it is with your Prisma client.
 
 ## PostgreSQL SQL Generation
 

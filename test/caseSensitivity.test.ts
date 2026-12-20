@@ -196,6 +196,17 @@ describe('engine-global jsonRules.string.caseInsensitive default', () => {
   const row = { name: 'Cisco Systems' };
   afterEach(() => engineGlobals.reset());
 
+  test('a value of the wrong type is refused when it is set', () => {
+    for (const wrong of ['false', 0, null] as never[]) {
+      expect(() => engineGlobals.set('jsonRules.string.caseInsensitive', wrong)).toThrow();
+      expect(() => engineGlobals.set('jsonRules.string.fuzzy', wrong)).toThrow();
+    }
+    expect(() =>
+      engineGlobals.set('jsonRules.string.fuzzy', { maxDistance: '1' } as never),
+    ).toThrow();
+    engineGlobals.set('jsonRules.string.fuzzy', { maxRatio: 0.2 });
+  });
+
   test('off by default — matching is case-sensitive', () => {
     expect(check({ field: 'name', operator: Operator.contains, value: 'cisco' }, row)).not.toBe(
       true,

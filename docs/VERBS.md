@@ -92,8 +92,8 @@ tells them apart):
 - `UsageError` — the caller's input missing or malformed: no `now` for a relative date, an invalid
   `now`, date value, date format or time zone, a bind that was never bound.
 
-A provider, dialect, clock unit or `rawWhere` value json-rules can't use throws a plain Error when it
-is set; a per-call `datasource.provider` throws one when a rule that reads it compiles. Any other
+A setting json-rules can't use throws a plain Error when it is set (`prismaOptions.anyNull` is taken as
+given); a per-call `datasource.provider` throws one when a rule that reads it compiles. Any other
 Error is a rule-shape problem the validators report (`validateRule`).
 
 ## Internal verbs and their owners

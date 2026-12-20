@@ -70,6 +70,28 @@ declare module '@inixiative/globals' {
   }
 }
 
+const assertCaseInsensitiveSetting = (value: unknown): void => {
+  if (typeof value === 'boolean') return;
+  throw new Error(`jsonRules.string.caseInsensitive is true or false (got ${String(value)}).`);
+};
+
+const isFuzzyLimit = (limit: unknown): boolean => limit === undefined || typeof limit === 'number';
+
+const assertFuzzySetting = (value: unknown): void => {
+  if (typeof value === 'boolean') return;
+  const config = value as FuzzyConfig | null;
+  if (
+    typeof config === 'object' &&
+    config !== null &&
+    isFuzzyLimit(config.maxDistance) &&
+    isFuzzyLimit(config.maxRatio)
+  )
+    return;
+  throw new Error(
+    `jsonRules.string.fuzzy is true, false or { maxDistance?, maxRatio? } (got ${String(value)}).`,
+  );
+};
+
 const assertRawWhereSetting = (value: unknown): void => {
   if (typeof value === 'boolean') return;
   const runtime = value as RawWhereRuntime | null;
@@ -118,6 +140,8 @@ registerEngineGlobals(
     'clock.finestUnit': 'second',
   },
   {
+    'string.caseInsensitive': assertCaseInsensitiveSetting,
+    'string.fuzzy': assertFuzzySetting,
     'prismaOptions.datasource.provider': assertPrismaProvider,
     'prismaOptions.rawWhere': assertRawWhereSetting,
     'sql.dialect': assertSqlDialect,

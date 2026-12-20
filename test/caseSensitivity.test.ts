@@ -167,6 +167,12 @@ describe('caseInsensitive flag — dialect gating', () => {
     ).toEqual({ name: { contains: 'cisco', mode: 'insensitive' } });
   });
 
+  test('a value that is no Prisma provider is refused when it is set', () => {
+    expect(() =>
+      engineGlobals.set('jsonRules.prismaOptions.datasource.provider', 'postgres' as never),
+    ).toThrow(/not a Prisma provider/);
+  });
+
   test('per-call datasource overrides engineGlobals', () => {
     engineGlobals.set('jsonRules.prismaOptions.datasource.provider', 'mysql');
     expect(

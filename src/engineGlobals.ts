@@ -8,13 +8,16 @@ import {
   type RelativeUnit,
 } from './operatorCatalog';
 
-export type PrismaProvider =
-  | 'postgresql'
-  | 'mysql'
-  | 'sqlite'
-  | 'sqlserver'
-  | 'cockroachdb'
-  | 'mongodb';
+const PRISMA_PROVIDERS = [
+  'postgresql',
+  'mysql',
+  'sqlite',
+  'sqlserver',
+  'cockroachdb',
+  'mongodb',
+] as const;
+
+export type PrismaProvider = (typeof PRISMA_PROVIDERS)[number];
 
 /** The SQL dialects the engine writes. `toSql` writes PostgreSQL; `toWhereSql` writes the
  *  engine's `jsonRules.sql.dialect`. */
@@ -81,6 +84,13 @@ const assertRawWhereSetting = (value: unknown): void => {
   );
 };
 
+const assertPrismaProvider = (value: unknown): void => {
+  if ((PRISMA_PROVIDERS as readonly unknown[]).includes(value)) return;
+  throw new Error(
+    `jsonRules.prismaOptions.datasource.provider '${String(value)}' is not a Prisma provider: ${PRISMA_PROVIDERS.join(', ')} are.`,
+  );
+};
+
 const assertSqlDialect = (value: unknown): void => {
   if (Object.values<unknown>(SqlDialect).includes(value)) return;
   throw new Error(
@@ -108,6 +118,7 @@ registerEngineGlobals(
     'clock.finestUnit': 'second',
   },
   {
+    'prismaOptions.datasource.provider': assertPrismaProvider,
     'prismaOptions.rawWhere': assertRawWhereSetting,
     'sql.dialect': assertSqlDialect,
     'clock.finestUnit': assertFinestUnit,

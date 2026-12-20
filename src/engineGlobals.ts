@@ -151,7 +151,8 @@ export const resolveFuzzy = (ruleFlag?: boolean | FuzzyConfig): FuzzyConfig | fa
 export const prismaAnyNullSetting = (): unknown =>
   engineGlobals.get('jsonRules.prismaOptions.anyNull');
 
-/** A call's own provider, or the engine's `jsonRules.prismaOptions.datasource.provider`. */
+/** A call's own provider, or the engine's `jsonRules.prismaOptions.datasource.provider`. Throws on
+ *  a call's value that is no Prisma provider. */
 export const prismaProvider = (callProvider?: PrismaProvider): PrismaProvider => {
   if (callProvider === undefined)
     return engineGlobals.get('jsonRules.prismaOptions.datasource.provider');

@@ -202,7 +202,7 @@ describe('jsonRules.prismaOptions.rawWhere engineGlobal & provenance', () => {
     ).toThrow();
   });
 
-  test('enforces strict EMITTED provenance on __rawWhere and per-client adapter isolation', async () => {
+  test('enforces strict emitted provenance on __rawWhere and per-client adapter isolation', async () => {
     engineGlobals.set('jsonRules.prismaOptions.rawWhere', makeRuntime());
     const plan = toPrisma(
       { field: 'name', operator: Operator.matches, value: '^A' },
@@ -236,7 +236,7 @@ describe('jsonRules.prismaOptions.rawWhere engineGlobal & provenance', () => {
       name: { equals: '__fake_leaf__:|."name" ~ |:SELF,"^A"' },
     });
 
-    // JSON round-tripped / cloned plan loses EMITTED provenance and MUST fail closed!
+    // JSON round-tripped / cloned plan loses emitted provenance and MUST fail closed!
     const cloned = JSON.parse(JSON.stringify(plan));
     await expect(executePrismaPlan(cloned, WRAPPED_CLIENT)).rejects.toThrow(
       /not emitted|cloned or forged/i,

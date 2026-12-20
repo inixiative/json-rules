@@ -831,12 +831,12 @@ field, and counts from any `all` above the comparison, never from an `any`:
 
 ## Engine Globals
 
-json-rules' realm-wide defaults are the `jsonRules.*` settings of
+json-rules' realm-wide settings are the `jsonRules.*` ones of
 [`@inixiative/globals`](https://github.com/inixiative/globals), a peer dependency. Every library
 built on the engine keeps its settings in the same store, under its own namespace. Each path takes
 only its own values, and a provider, dialect, clock unit or `rawWhere` value json-rules can't use throws when it is set.
 
-| Key | Default | Governs |
+| Setting | Default | Governs |
 | --- | --- | --- |
 | `jsonRules.string.caseInsensitive` | `false` | Default for a rule's `caseInsensitive`, and for a `distinct` value's. A rule's own flag wins. Read by `check()`, `toSql()`, `toPrisma()` and `evaluateValue()`. |
 | `jsonRules.string.fuzzy` | `false` | Default for a rule's `fuzzy` (`true` or a `FuzzyConfig` `{ maxDistance?, maxRatio? }`): typo-tolerant `contains` / `notContains` on strings. A rule's own flag wins. The compilers have no fuzzy form: they refuse `contains` / `notContains` whenever fuzzy is on, by the rule or by this default. |

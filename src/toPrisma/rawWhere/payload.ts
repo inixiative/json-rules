@@ -1,3 +1,4 @@
+import { KEY_SEPARATOR } from '@inixiative/field-map';
 import { isPlainObject } from 'lodash-es';
 import type { LensFieldMap } from '../../fieldMap/types';
 import { escapeIdentifier } from '../../toSql/escape';
@@ -18,8 +19,8 @@ const hasMarker = (value: unknown, marker: string): boolean => {
 };
 
 const chooseDelimiter = (seed: unknown): string => {
-  let delimiter = '\0';
-  while (hasMarker(seed, delimiter)) delimiter += '\0';
+  let delimiter = KEY_SEPARATOR;
+  while (hasMarker(seed, delimiter)) delimiter += KEY_SEPARATOR;
   return delimiter;
 };
 

@@ -9,6 +9,12 @@
   "files": [
     "dist",
     "README.md",
+    "COMPARISON.md",
+    "CHANGELOG.md",
+    "docs/REFERENCE.md",
+    "docs/VERBS.md",
+    "docs/LENS.md",
+    "docs/TIMEZONE.md",
     "LICENSE"
   ],
   "scripts": {

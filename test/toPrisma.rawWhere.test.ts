@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import {
   ArrayOperator,
   createLens,
   DateOperator,
   describeRule,
-  engineGlobals,
   executePrismaPlan,
   type LensFieldMap,
   Operator,
@@ -98,9 +98,9 @@ afterEach(() => {
   engineGlobals.reset();
 });
 
-describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
+describe('jsonRules.prismaOptions.rawWhere engineGlobal & provenance', () => {
   test('defaults to false and preserves existing toPrisma refusals', () => {
-    expect(engineGlobals.get('prismaOptions.rawWhere')).toBe(false);
+    expect(engineGlobals.get('jsonRules.prismaOptions.rawWhere')).toBe(false);
     expect(() =>
       toPrisma(
         { field: 'name', operator: Operator.matches, value: '^A' },
@@ -116,7 +116,7 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
   });
 
   test('boolean true enables deterministic pure-JSON __rawWhere compilation & validation, throws on execute without runtime', async () => {
-    engineGlobals.set('prismaOptions.rawWhere', true);
+    engineGlobals.set('jsonRules.prismaOptions.rawWhere', true);
     const rule = { field: 'name', operator: Operator.matches, value: '^A' };
 
     expect(validateRule(rule, { target: 'toPrisma', map: MAP, model: 'User' }).ok).toBe(true);
@@ -142,7 +142,7 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
   });
 
   test('prefers @id String anchor on Org and falls back to first String scalar on Int-@id User', () => {
-    engineGlobals.set('prismaOptions.rawWhere', true);
+    engineGlobals.set('jsonRules.prismaOptions.rawWhere', true);
 
     const orgPlan = toPrisma(
       { field: 'name', operator: Operator.matches, value: '^A' },
@@ -158,7 +158,7 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
   });
 
   test('stays off on non-postgresql providers, when per-call rawWhere: false, without map/model, on non-String models, and on @map fields', () => {
-    engineGlobals.set('prismaOptions.rawWhere', true);
+    engineGlobals.set('jsonRules.prismaOptions.rawWhere', true);
 
     // Non-postgres provider
     expect(() =>
@@ -202,8 +202,8 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
     ).toThrow();
   });
 
-  test('enforces strict EMITTED provenance on __rawWhere and per-client adapter isolation', async () => {
-    engineGlobals.set('prismaOptions.rawWhere', makeRuntime());
+  test('enforces strict emitted provenance on __rawWhere and per-client adapter isolation', async () => {
+    engineGlobals.set('jsonRules.prismaOptions.rawWhere', makeRuntime());
     const plan = toPrisma(
       { field: 'name', operator: Operator.matches, value: '^A' },
       { map: MAP, model: 'User' },
@@ -236,7 +236,7 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
       name: { equals: '__fake_leaf__:|."name" ~ |:SELF,"^A"' },
     });
 
-    // JSON round-tripped / cloned plan loses EMITTED provenance and MUST fail closed!
+    // JSON round-tripped / cloned plan loses emitted provenance and MUST fail closed!
     const cloned = JSON.parse(JSON.stringify(plan));
     await expect(executePrismaPlan(cloned, WRAPPED_CLIENT)).rejects.toThrow(
       /not emitted|cloned or forged/i,
@@ -259,48 +259,23 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
     );
   });
 
-  test('rejects malformed RawWhereRuntime eagerly and keeps engineGlobals.with() atomic (no runtime mutation or leak)', () => {
+  test('rejects a malformed RawWhereRuntime', () => {
     expect(() =>
-      engineGlobals.set('prismaOptions.rawWhere', {
+      engineGlobals.set('jsonRules.prismaOptions.rawWhere', {
         rawWhere: () => ({}),
         self: FAKE_SELF,
       } as never),
     ).toThrow(/RawWhereRuntime/i);
     expect(() =>
       engineGlobals.with(
-        { prismaOptions: { rawWhere: { rawWhere: () => ({}) } as never } },
+        { 'jsonRules.prismaOptions.rawWhere': { rawWhere: () => ({}) } as never },
         () => undefined,
       ),
     ).toThrow(/RawWhereRuntime/i);
-
-    const symA = Symbol('selfA');
-    const symB = Symbol('selfB');
-    const checkA = (c: unknown) => c === WRAPPED_CLIENT;
-    const checkB = (c: unknown) => c === PLAIN_CLIENT;
-    const runtimeA: RawWhereRuntime = {
-      self: symA,
-      rawWhere: () => ({}),
-      isRawWhereClient: checkA,
-    };
-    const runtimeB: RawWhereRuntime = {
-      self: symB,
-      rawWhere: () => ({}),
-      isRawWhereClient: checkB,
-    };
-
-    engineGlobals.set('prismaOptions.rawWhere', runtimeA);
-    engineGlobals.with({ prismaOptions: { rawWhere: runtimeB } }, () => {
-      const inside = engineGlobals.get('prismaOptions.rawWhere') as RawWhereRuntime;
-      expect(inside.self).toBe(symB);
-      expect(inside.isRawWhereClient).toBe(checkB);
-    });
-    expect(runtimeA.self).toBe(symA);
-    expect(runtimeA.isRawWhereClient).toBe(checkA);
-    expect((engineGlobals.get('prismaOptions.rawWhere') as RawWhereRuntime).self).toBe(symA);
   });
 
   test('never rewrites or rejects literal JSON rule values containing a "path" key', () => {
-    engineGlobals.set('prismaOptions.rawWhere', true);
+    engineGlobals.set('jsonRules.prismaOptions.rawWhere', true);
 
     // Literal JSON value `{ path: 'org.name' }` stays intact, never rewritten to `'name'`
     const ciPlan = toPrisma(
@@ -345,7 +320,7 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
 
       expect(() => toPrisma(rule, { map: MAP, model: 'User' })).toThrow(/__.*reserved/i);
 
-      engineGlobals.with({ prismaOptions: { rawWhere: true } }, () => {
+      engineGlobals.with({ 'jsonRules.prismaOptions.rawWhere': true }, () => {
         expect(() =>
           toPrisma(
             { field: 'meta', operator: Operator.notContains, value: payload },
@@ -357,7 +332,7 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
   });
 
   test('composes cleanly with foldRelationFilters, andWhere, describeRule, and keeps toLensSelect rawWhere: false', async () => {
-    engineGlobals.set('prismaOptions.rawWhere', makeRuntime());
+    engineGlobals.set('jsonRules.prismaOptions.rawWhere', makeRuntime());
 
     // Sibling to-one filters fold into ONE `{ org: { is: { AND: [...] } } }` join
     const plan = toPrisma(
@@ -424,7 +399,7 @@ describe('prismaOptions.rawWhere engineGlobal & provenance', () => {
   });
 
   test('validates unlocked field/date rawWhere rules and keeps cross-relation/unsupported shapes refused', () => {
-    engineGlobals.set('prismaOptions.rawWhere', true);
+    engineGlobals.set('jsonRules.prismaOptions.rawWhere', true);
     const opts = { target: 'toPrisma' as const, map: MAP, model: 'User' };
 
     // Unlocked in rawWhere mode

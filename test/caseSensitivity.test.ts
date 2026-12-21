@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { check, engineGlobals, Operator, toPrisma, toSql } from '../index';
+import { engineGlobals } from '@inixiative/globals';
+import { check, Operator, toPrisma, toSql } from '../index';
 import { getWhere } from './fixtures/helpers';
 
 describe('caseInsensitive flag — in-memory check()', () => {
@@ -141,7 +142,7 @@ describe('caseInsensitive flag — dialect gating', () => {
   });
 
   test('engineGlobals mysql default omits mode; reset restores postgres', () => {
-    engineGlobals.set('prismaOptions.datasource.provider', 'mysql');
+    engineGlobals.set('jsonRules.prismaOptions.datasource.provider', 'mysql');
     expect(
       getWhere(
         toPrisma({
@@ -166,8 +167,20 @@ describe('caseInsensitive flag — dialect gating', () => {
     ).toEqual({ name: { contains: 'cisco', mode: 'insensitive' } });
   });
 
+  test('a value that is no Prisma provider is refused, set or passed per call', () => {
+    expect(() =>
+      engineGlobals.set('jsonRules.prismaOptions.datasource.provider', 'postgres' as never),
+    ).toThrow(/not a Prisma provider/);
+    expect(() =>
+      toPrisma(
+        { field: 'name', operator: Operator.contains, value: 'cisco', caseInsensitive: true },
+        { datasource: { provider: 'postgres' as never } },
+      ),
+    ).toThrow(/not a Prisma provider/);
+  });
+
   test('per-call datasource overrides engineGlobals', () => {
-    engineGlobals.set('prismaOptions.datasource.provider', 'mysql');
+    engineGlobals.set('jsonRules.prismaOptions.datasource.provider', 'mysql');
     expect(
       getWhere(
         toPrisma(
@@ -177,17 +190,21 @@ describe('caseInsensitive flag — dialect gating', () => {
       ),
     ).toEqual({ name: { contains: 'cisco', mode: 'insensitive' } });
   });
-
-  test('reset restores default after mutation (no shared ref with DEFAULTS)', () => {
-    engineGlobals.set('prismaOptions.datasource.provider', 'sqlite');
-    engineGlobals.reset();
-    expect(engineGlobals.get('prismaOptions.datasource.provider')).toBe('postgresql');
-  });
 });
 
-describe('engine-global string.caseInsensitive default', () => {
+describe('engine-global jsonRules.string.caseInsensitive default', () => {
   const row = { name: 'Cisco Systems' };
   afterEach(() => engineGlobals.reset());
+
+  test('a value of the wrong type is refused when it is set', () => {
+    for (const wrong of ['false', 0, null] as never[]) {
+      expect(() => engineGlobals.set('jsonRules.string.caseInsensitive', wrong)).toThrow();
+      expect(() => engineGlobals.set('jsonRules.string.fuzzy', wrong)).toThrow();
+    }
+    for (const wrong of [{ maxDistance: '1' }, { maxRatio: Number.NaN }, ['false']] as never[])
+      expect(() => engineGlobals.set('jsonRules.string.fuzzy', wrong)).toThrow();
+    engineGlobals.set('jsonRules.string.fuzzy', { maxRatio: 0.2 });
+  });
 
   test('off by default — matching is case-sensitive', () => {
     expect(check({ field: 'name', operator: Operator.contains, value: 'cisco' }, row)).not.toBe(
@@ -196,7 +213,7 @@ describe('engine-global string.caseInsensitive default', () => {
   });
 
   test('set true — string ops go insensitive with no per-rule flag', () => {
-    engineGlobals.set('string.caseInsensitive', true);
+    engineGlobals.set('jsonRules.string.caseInsensitive', true);
     expect(check({ field: 'name', operator: Operator.contains, value: 'cisco' }, row)).toBe(true);
     expect(
       getWhere(toPrisma({ field: 'name', operator: Operator.contains, value: 'cisco' })),
@@ -207,7 +224,7 @@ describe('engine-global string.caseInsensitive default', () => {
   });
 
   test('per-rule caseInsensitive:false overrides the global true', () => {
-    engineGlobals.set('string.caseInsensitive', true);
+    engineGlobals.set('jsonRules.string.caseInsensitive', true);
     expect(
       check(
         { field: 'name', operator: Operator.contains, value: 'cisco', caseInsensitive: false },

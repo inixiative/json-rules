@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
 import type { PGlite } from '@electric-sql/pglite';
+import { engineGlobals } from '@inixiative/globals';
 import type { LensNarrowing } from '../index';
-import { engineGlobals, SqlDialect, toLensWhereSql, toWhereSql } from '../index';
+import { SqlDialect, toLensWhereSql, toWhereSql } from '../index';
 import {
   affiliations,
   checkedIds,
@@ -74,7 +75,7 @@ beforeAll(async () => {
 
 describe('toWhereSql (postgres, the default) — check() and PGlite agree', () => {
   it('runs under the default dialect', () => {
-    expect(engineGlobals.get('sql.dialect')).toBe(SqlDialect.postgres);
+    expect(engineGlobals.get('jsonRules.sql.dialect')).toBe(SqlDialect.postgres);
   });
 
   for (const [label, rule] of Object.entries(rules)) {

@@ -1,23 +1,29 @@
+import { realmSingleton } from '@inixiative/globals';
 import { isPlainObject } from 'lodash-es';
 import type { PrismaStep, RawWherePayload, RawWhereRef } from './types';
 
 /**
  * The plan's own references — `{ __step }` (a groupBy step's result), `{ __field }` (a column
- * reference), or `{ __rawWhere }` (a raw SQL predicate leaf) — are objects this compile emitted,
+ * reference), or `{ __rawWhere }` (a raw SQL predicate leaf) — are objects a compile emitted,
  * and the plan records where each sits. `executePrismaPlan` resolves those locations only and
- * reads `__rawWhere` payloads strictly from the immutable `RAW_WHERE_PAYLOADS` WeakMap so neither
+ * reads `__rawWhere` payloads strictly from the `EMITTED_SENTINELS` WeakMap so neither
  * cloned/forged plans nor post-compile payload mutations can inject SQL.
  */
 
 /** Where a step's where (or groupBy args) holds a reference: the keys down to it. */
 export type SentinelRef = { path: (string | number)[] };
 
-const EMITTED = new WeakSet<object>();
-const RAW_WHERE_PAYLOADS = new WeakMap<object, RawWherePayload>();
+// Shared by every copy of json-rules in the realm, so a plan one copy compiled runs through another's
+// `executePrismaPlan`. It keeps data out: a cloned plan or one parsed from JSON holds no entry. Code in
+// the realm can reach it, and needs no plan to run SQL.
+const EMITTED_SENTINELS = realmSingleton(
+  '@inixiative/json-rules/emittedSentinels@1',
+  () => new WeakMap<object, RawWherePayload | null>(),
+);
 
 /** A reference this compile emits. */
 export const emit = <T extends object>(sentinel: T): T => {
-  EMITTED.add(sentinel);
+  EMITTED_SENTINELS.set(sentinel, null);
   return sentinel;
 };
 
@@ -46,21 +52,20 @@ export const emitRawWhere = (payload: RawWherePayload): RawWhereRef => {
     anchorField: payload.anchorField,
   });
   const ref: RawWhereRef = Object.freeze({ __rawWhere: frozen });
-  EMITTED.add(ref);
-  RAW_WHERE_PAYLOADS.set(ref, frozen);
+  EMITTED_SENTINELS.set(ref, frozen);
   return ref;
 };
 
-/** Whether `value` is a `{ __step }` reference emitted by this compile. */
+/** Whether `value` is a `{ __step }` reference emitted by a compile. */
 export const isEmittedStepRef = (value: unknown): value is { __step: number } =>
   value !== null &&
   typeof value === 'object' &&
-  EMITTED.has(value) &&
+  EMITTED_SENTINELS.has(value) &&
   typeof (value as { __step?: unknown }).__step === 'number';
 
 /** The authoritative immutable payload for an emitted `{ __rawWhere }` sentinel, or null. */
 export const emittedRawWherePayload = (value: unknown): RawWherePayload | null =>
-  value !== null && typeof value === 'object' ? (RAW_WHERE_PAYLOADS.get(value) ?? null) : null;
+  value !== null && typeof value === 'object' ? (EMITTED_SENTINELS.get(value) ?? null) : null;
 
 /** Read the value at a recorded `SentinelRef` path inside `root`, own properties only. */
 export const readRefAt = (root: unknown, path: readonly (string | number)[]): unknown => {
@@ -91,7 +96,7 @@ export const recordRefs = (root: unknown): SentinelRef[] => {
   const path: (string | number)[] = [];
   const walk = (at: unknown): void => {
     if (at === null || typeof at !== 'object') return;
-    if (EMITTED.has(at)) {
+    if (EMITTED_SENTINELS.has(at)) {
       refs.push({ path: path.slice() });
       return;
     }

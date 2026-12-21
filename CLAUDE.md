@@ -58,7 +58,7 @@ recursion — their descent IS their semantics — and are guarded by differenti
   by `coerceValue`, from the lens, never guessed from values at evaluation.
 - **`distinct`** lists strings, enums, dates, booleans and numbers; it skips NULLs as every
   aggregate mode does, and `[]` is no rows. `caseInsensitive` folds strings, defaulting to the
-  engine's `string.caseInsensitive`. It is a value, never a comparison.
+  engine's `jsonRules.string.caseInsensitive`. It is a value, never a comparison.
 - **`avg` over no values is NULL, in a value and in a rule, on every rail** (`tickets/FEAT-007`,
   3.21.0). A positive comparison fails on it, a negated one holds, and `negate()` adds a
   "no values" arm to opposite-operator flips — the aggregate's `notExists`. Shipped as a minor:

@@ -1,8 +1,8 @@
-import { engineGlobals } from '../engineGlobals';
+import { prismaAnyNullSetting } from '../engineGlobals';
 
 // Prisma matches a DB NULL, a JSON null and an absent Json path together only with its AnyNull
 // instance, which it knows by identity. The default is your own @prisma/client's (an optional
-// peer dependency); `engineGlobals.set('prismaOptions.anyNull', …)` overrides it.
+// peer dependency); `engineGlobals.set('jsonRules.prismaOptions.anyNull', …)` overrides it.
 
 const RUNTIMES = ['@prisma/client/runtime/client', '@prisma/client/runtime/library'];
 
@@ -48,10 +48,10 @@ const loaders = (): Require[] => {
 };
 
 export const prismaAnyNull = (): unknown => {
-  const anyNull = engineGlobals.get('prismaOptions.anyNull') ?? installedAnyNull();
+  const anyNull = prismaAnyNullSetting() ?? installedAnyNull();
   if (anyNull === undefined)
     throw new Error(
-      "A null check on a Json field needs Prisma's AnyNull, and @prisma/client isn't installed: engineGlobals.set('prismaOptions.anyNull', Prisma.AnyNull).",
+      "A null check on a Json field needs Prisma's AnyNull, and @prisma/client isn't installed: engineGlobals.set('jsonRules.prismaOptions.anyNull', Prisma.AnyNull).",
     );
   return anyNull;
 };

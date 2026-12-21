@@ -421,7 +421,7 @@ export type AggregateValue<TRuleValue = RuleValue, TDateValue = DateRuleValue> =
    *  string as a date, `Decimal('1')` as 1). Without it values compare as stored, kind by kind. */
   coerceType?: FieldKind;
   /** `distinct` over strings: `'Acme'` and `'acme'` are one value (the first seen is kept).
-   *  Defaults to the engine's `string.caseInsensitive`. */
+   *  Defaults to the engine's `jsonRules.string.caseInsensitive`. */
   caseInsensitive?: boolean;
   operator?: never;
   value?: never;

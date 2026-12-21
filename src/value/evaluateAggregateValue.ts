@@ -48,7 +48,7 @@ const extreme = (values: Ordered[], mode: 'min' | 'max', field: string): unknown
  *  `distinct` (the values without repeats, first seen first; NULLs skipped as every mode skips
  *  them; `[]` over none), `pick` (the values in the window's order: one for `take: 1`, null over
  *  none; else a list, `[]` over none). Every mode but `count` reads each value through `coerceType`;
- *  `distinct` folds case under `caseInsensitive` (default `string.caseInsensitive`). */
+ *  `distinct` folds case under `caseInsensitive` (default `jsonRules.string.caseInsensitive`). */
 export const evaluateAggregateValue = (
   node: AggregateValue,
   opts: EvalOptions,

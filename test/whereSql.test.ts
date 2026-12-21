@@ -1,14 +1,8 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: Omni names a column ${view.dimension}, as plain text.
 import { describe, expect, it } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import type { Condition, FieldMapSet, Lens, LensNarrowing, RelationTable } from '../index';
-import {
-  DateOperator,
-  engineGlobals,
-  Operator,
-  SqlDialect,
-  toLensWhereSql,
-  toWhereSql,
-} from '../index';
+import { DateOperator, Operator, SqlDialect, toLensWhereSql, toWhereSql } from '../index';
 import { whereSqlJoinCases, whereSqlLensColumns } from './fixtures/whereSql';
 
 const maps: FieldMapSet['maps'] = {
@@ -62,7 +56,7 @@ const participant = { ...set, model: 'BrandReferenceRequestFanUser' };
 const affiliation = '${brand_reference_request_fan_user.affiliation}';
 
 const onMysql = <T>(fn: () => T): T =>
-  engineGlobals.with({ sql: { dialect: SqlDialect.mysql } }, fn);
+  engineGlobals.with({ 'jsonRules.sql.dialect': SqlDialect.mysql }, fn);
 
 /** A rule on the request's `status`, read as column `c`, under the MySQL dialect. */
 const mysql = (condition: Condition, columns: Record<string, string> = { status: 'c' }) =>
@@ -74,12 +68,12 @@ describe('SqlDialect', () => {
   });
 
   it('is an engine global that defaults to postgres', () => {
-    expect(engineGlobals.get('sql.dialect')).toBe(SqlDialect.postgres);
+    expect(engineGlobals.get('jsonRules.sql.dialect')).toBe(SqlDialect.postgres);
   });
 
   it('refuses a dialect the engine does not know', () => {
     expect(() =>
-      engineGlobals.with({ sql: { dialect: 'oracle' as never } }, () =>
+      engineGlobals.with({ 'jsonRules.sql.dialect': 'oracle' as never }, () =>
         toWhereSql(true, { columns: {}, ...request }),
       ),
     ).toThrow("sql.dialect 'oracle'");

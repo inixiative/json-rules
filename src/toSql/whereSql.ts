@@ -2,7 +2,7 @@ import { modelOf } from '@inixiative/field-map';
 import { normalizeBooleanArms } from '../algebra';
 import { compileFieldLiteral } from '../compileLiteral';
 import { DEFAULT_ZONE } from '../dateExpr';
-import { engineGlobals, isSqlDialect, SqlDialect } from '../engineGlobals';
+import { SqlDialect, sqlDialect } from '../engineGlobals';
 import { relationNotValue, UsageError, unrecognizedCondition } from '../errors';
 import { hasNoOperand, isExistenceTest } from '../field';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
@@ -92,18 +92,8 @@ const BARE_READS: RelationReads = {
   vetJoined: () => {},
 };
 
-/** The engine's `sql.dialect`, refused when it names none. */
-const sqlDialect = (): SqlDialect => {
-  const dialect = engineGlobals.get('sql.dialect');
-  if (!isSqlDialect(dialect))
-    throw new UsageError(
-      `toWhereSql: sql.dialect '${String(dialect)}' is not a SQL dialect — ${Object.values(SqlDialect).join(', ')} are`,
-    );
-  return dialect;
-};
-
 /**
- * A condition as a SQL predicate in the engine's `sql.dialect`, with every value written inline
+ * A condition as a SQL predicate in the engine's `jsonRules.sql.dialect`, with every value written inline
  * and every field read from `columns` or `tables` — no parameters to fill, no correlated `EXISTS`.
  * Negations keep NULL rows, as on every rail. A relation named in `tables` (to-one or to-many) is
  * read in an uncorrelated `<key> IN (SELECT … FROM <from> WHERE …)` subquery; one absent from
@@ -262,7 +252,7 @@ const columnOf = (rule: Rule, walk: MapWalkResult, ctx: WhereSqlContext): string
   return ctx.column(rule.field);
 };
 
-/** A value as a SQL literal in the engine's `sql.dialect`. A string doubles `'` everywhere;
+/** A value as a SQL literal in the engine's `jsonRules.sql.dialect`. A string doubles `'` everywhere;
  *  MySQL's default mode also reads a backslash as an escape, so it is doubled there. */
 const literal = (value: unknown, field: string, dialect: SqlDialect): string => {
   if (typeof value === 'string') {

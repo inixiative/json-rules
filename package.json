@@ -1,6 +1,6 @@
 {
   "name": "@inixiative/json-rules",
-  "version": "4.13.0",
+  "version": "4.14.0",
   "description": "Serializable JSON rules engine for TypeScript: one rule AST runs in memory (check), as a Prisma query (toPrisma) and as SQL WHERE (toSql)",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -47,6 +47,7 @@
     "@electric-sql/pglite": "^0.4.1",
     "@electric-sql/pglite-socket": "0.1.1",
     "@inixiative/config": "^0.5.291",
+    "@inixiative/globals": "^0.1.0",
     "@prisma/adapter-pg": "7.8.0",
     "@prisma/client": "7.8.0",
     "@types/bun": "1.4.4",
@@ -59,6 +60,7 @@
     "typescript": "6.0.3"
   },
   "peerDependencies": {
+    "@inixiative/globals": "^0.1.0",
     "@prisma/client": ">=6.0.0",
     "typescript": ">=6.0.0"
   },

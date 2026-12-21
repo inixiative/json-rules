@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import type { Condition, FieldMapSet, Lens, LensNarrowing, RelationTable } from '../index';
-import {
-  ArrayOperator,
-  engineGlobals,
-  Operator,
-  SqlDialect,
-  toLensWhereSql,
-  toWhereSql,
-} from '../index';
+import { ArrayOperator, Operator, SqlDialect, toLensWhereSql, toWhereSql } from '../index';
 import { whereSqlMaps } from './fixtures/whereSql';
 
 const maps: FieldMapSet['maps'] = {
@@ -47,7 +41,7 @@ const maps: FieldMapSet['maps'] = {
 };
 
 const onMysql = <T>(fn: () => T): T =>
-  engineGlobals.with({ sql: { dialect: SqlDialect.mysql } }, fn);
+  engineGlobals.with({ 'jsonRules.sql.dialect': SqlDialect.mysql }, fn);
 
 const participant = { map: { maps }, mapName: 'app', model: 'BrandReferenceRequestFanUser' };
 const columns = {

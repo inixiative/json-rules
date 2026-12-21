@@ -145,7 +145,7 @@ const materializeRawWhere = (
   const runtime = prismaRawWhereRuntime();
   if (!runtime) {
     throw new Error(
-      `executePrismaPlan: plan contains __rawWhere, but engineGlobals 'prismaOptions.rawWhere' has no runtime ({ rawWhere, self, isRawWhereClient }) configured.`,
+      `executePrismaPlan: plan contains __rawWhere, but engineGlobals 'jsonRules.prismaOptions.rawWhere' has no runtime ({ rawWhere, self, isRawWhereClient }) configured.`,
     );
   }
   if (!runtime.isRawWhereClient(prismaDelegate, 'postgres')) {

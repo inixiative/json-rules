@@ -91,7 +91,7 @@ A relation list (a to-many relation) takes no array or aggregate rule in `toSql(
 ## Inline predicates (`whereSql.ts`, `whereSqlRelation.ts`)
 
 `toWhereSql(condition, { columns, tables?, map, mapName?, model })` writes a condition as a predicate in
-the engine's `sql.dialect` (`SqlDialect.postgres` by default, `mysql` the other) with values
+the engine's `jsonRules.sql.dialect` (`SqlDialect.postgres` by default, `mysql` the other) with values
 inline and every field read from the caller's `columns` or `tables` map — no parameters, no
 identifiers, no correlated `EXISTS`. It is a separate, deliberately small compiler, not a dialect of
 `toSql` (which stays PostgreSQL): `equals`, `notEquals`, `in` (`IN (…)`), `notIn`, `exists`,

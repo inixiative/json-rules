@@ -142,9 +142,9 @@ export type ValidateRuleOptions = {
   map?: LensFieldMap | FieldMapSet;
   mapName?: string;
   model?: string;
-  /** Override `engineGlobals` `'prismaOptions.rawWhere'` for `target: 'toPrisma'`. */
+  /** Override `engineGlobals` `'jsonRules.prismaOptions.rawWhere'` for `target: 'toPrisma'`. */
   rawWhere?: boolean;
-  /** Override `engineGlobals` `'prismaOptions.datasource.provider'` for `target: 'toPrisma'`. */
+  /** Override `engineGlobals` `'jsonRules.prismaOptions.datasource.provider'` for `target: 'toPrisma'`. */
   datasource?: { provider?: PrismaProvider };
   /** Refuse every shape that can hold on a value the row doesn't carry: `if`/`then`/`else`,
    *  array and aggregate rules, and the operators that hold on a missing value. */

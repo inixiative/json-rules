@@ -14,7 +14,7 @@ modules allowed to implement it, and every exported function must appear in this
 | categorize | `categorize` | Put a row in a category: the value of the first case whose rule holds (or, with `match: 'all'`, of every one), else the default. |
 | compile | `toSql`, `toPrisma` | Compile a rule to a SQL WHERE, or a Prisma query plan; with `{ lens }`, narrowed by it against its base lens. |
 | compile | `toLensSelect` | Compile what a lens shows — the relations turned on, and the columns its clamps read — to Prisma `findMany` select args, to-many clamps as relation `where`s, and each `orderBy` the lens gives (the root's beside `select`). |
-| compile | `toWhereSql`, `toLensWhereSql` | Compile a condition, or a lens's `where`s where the lens wrote them (`root`, `relations` by path, `mapDefaults` by map and model), to a predicate in the engine's `sql.dialect`: values inline, no correlated `EXISTS`. Equality, membership and existence inside `all` / `any`, and `any` / `all` / `none` / `empty` / `notEmpty` over to-many relations. Every relation follows one rule: absent from `tables` reads the caller's join (`columns`); named in `tables` (`RelationTable = { from, columns }`) compiles to an uncorrelated `<key> IN (SELECT …)` / `IS NOT TRUE` subquery carrying its lens clamps (so hidden hops are allowed when subqueried, and one call can mix joined and subqueried relations); anything else throws. |
+| compile | `toWhereSql`, `toLensWhereSql` | Compile a condition, or a lens's `where`s where the lens wrote them (`root`, `relations` by path, `mapDefaults` by map and model), to a predicate in the engine's `jsonRules.sql.dialect`: values inline, no correlated `EXISTS`. Equality, membership and existence inside `all` / `any`, and `any` / `all` / `none` / `empty` / `notEmpty` over to-many relations. Every relation follows one rule: absent from `tables` reads the caller's join (`columns`); named in `tables` (`RelationTable = { from, columns }`) compiles to an uncorrelated `<key> IN (SELECT …)` / `IS NOT TRUE` subquery carrying its lens clamps (so hidden hops are allowed when subqueried, and one call can mix joined and subqueried relations); anything else throws. |
 | compile | `toSourceQueries` | Compile a lens's sources to option queries (Prisma and SQL). |
 | execute | `executePrismaPlan` | Run a Prisma query plan's steps and return its final WHERE. |
 | compose | `andWhere`, `orWhere`, `matchAll`, `matchNothing` | AND / OR compiled WHEREs with a consumer's own filters, flattening plain nested groups and folding the boolean constants the way the compiler does — Prisma drops `{ OR: [] }` as an AND arm, so a hand-written `AND: [x, { OR: [] }]` is just `x`, not match-nothing. |
@@ -76,8 +76,8 @@ modules allowed to implement it, and every exported function must appear in this
 | look up | `aggregateModesForKind` | The aggregate modes that read values of a kind (`sum` and `avg` read `Json` in memory and SQL, not Prisma); `{ comparable: true }` keeps the ones an aggregate rule compares, `{ compiled: true }` the ones it compiles to SQL and Prisma. |
 | look up | `isCompiledAggregateMode` | Whether an aggregate rule in a mode compiles on `toSql` / `toPrisma` (`sum`, `avg`; `pick` is check() only). |
 
-`engineGlobals` (configure) holds process-wide defaults, one store per process however many
-copies are loaded; `registerEngineGlobals` adds a library's own namespace to it; `Operator`, `DateOperator`,
+Realm-wide settings are the `jsonRules.*` ones of `engineGlobals`, from `@inixiative/globals`;
+`src/engineGlobals.ts` registers and reads them. `Operator`, `DateOperator`,
 `ArrayOperator`, `FieldKind`, `RuleTarget`, `ValueShape`, `ConditionShape`, `NUMERIC_KINDS`, `ALL_KINDS`,
 `CLOCK_UNITS`, `RELATIVE_UNITS`, `PERIOD_UNITS`, `AGGREGATE_MODES`, `VALUE_AGGREGATE_MODES`, `ORDERED_VALUE_KINDS` and `DISTINCT_VALUE_KINDS` are
 the catalog's constants; `SqlDialect` names the inline predicates' dialects and
@@ -92,7 +92,9 @@ tells them apart):
 - `UsageError` — the caller's input missing or malformed: no `now` for a relative date, an invalid
   `now`, date value, date format or time zone, a bind that was never bound.
 
-Any other Error is a rule-shape problem the validators report (`validateRule`).
+A setting json-rules can't use throws a plain Error when it is set (`prismaOptions.anyNull` is taken as
+given); a per-call `datasource.provider` throws one when a rule that reads it compiles. Any other
+Error is a rule-shape problem the validators report (`validateRule`).
 
 ## Internal verbs and their owners
 
@@ -125,6 +127,6 @@ Any other Error is a rule-shape problem the validators report (`validateRule`).
 | scope Prisma groupBy steps | `src/toPrisma/scopeSteps.ts` (`scopeGroupBySteps`) | Pushes sibling parent-key filters into unshared `groupBy` steps to narrow scans by FK. |
 | short-circuit forward FK walks | `src/fieldMap/walk.ts` (`forwardFkColumns`, `forwardFkWalk`, `walkFieldUnwrappingForwardFk`, `rewriteForwardFkRule`) | Rewrites `rel.id` / `rel` existence on single-column forward FKs to the owning model's FK column. |
 | memoize field-map walks per compile | `src/fieldMap/walk.ts` (`walkFieldCached`), `src/toPrisma/walk.ts`, `src/toSql/walk.ts` | Call-scoped memo over `walkFieldPath`, keeping `walk` out of compiler leaf signatures. |
-| emit PostgreSQL rawWhere leaves on Prisma | `src/toPrisma/rawWhere/` (`compile.ts`, `terminal.ts`, `payload.ts`, `capabilities.ts`), `src/toPrisma/execute.ts` (`materializeRawWhere`) | Opt-in via `engineGlobals` `prismaOptions.rawWhere`; delegates single-model leaf gaps to `src/toSql/` as immutable `{ __rawWhere }` sentinels backed by a WeakMap. |
+| emit PostgreSQL rawWhere leaves on Prisma | `src/toPrisma/rawWhere/` (`compile.ts`, `terminal.ts`, `payload.ts`, `capabilities.ts`), `src/toPrisma/execute.ts` (`materializeRawWhere`) | Opt-in via `engineGlobals` `jsonRules.prismaOptions.rawWhere`; delegates single-model leaf gaps to `src/toSql/` as immutable `{ __rawWhere }` sentinels backed by a WeakMap. |
 
 Public names never start with `resolve`: it named five different verbs before 3.0.

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import {
   bindRule,
   type ClockUnit,
@@ -6,7 +7,6 @@ import {
   check,
   clockUnit,
   DateOperator,
-  engineGlobals,
   type RelativeUnit,
   toPrisma,
   toSql,
@@ -20,7 +20,8 @@ const row = {
   updatedAt: new Date('2026-06-11T12:30:00Z'),
 };
 
-const hourly = <T>(fn: () => T): T => engineGlobals.with({ clock: { finestUnit: 'hour' } }, fn);
+const hourly = <T>(fn: () => T): T =>
+  engineGlobals.with({ 'jsonRules.clock.finestUnit': 'hour' }, fn);
 
 const created = (value: unknown, dateOperator: DateOperator = DateOperator.within): Condition =>
   ({ field: 'createdAt', dateOperator, value }) as Condition;
@@ -37,7 +38,7 @@ const finer: [string, Condition][] = [
   ],
 ];
 
-describe('clock.finestUnit: a rule reading the clock finer than the floor fails to evaluate', () => {
+describe('jsonRules.clock.finestUnit: a rule reading the clock finer than the floor fails to evaluate', () => {
   for (const [name, rule] of finer) {
     test(`${name}: check, toPrisma and toSql throw`, () => {
       hourly(() => {
@@ -107,7 +108,7 @@ const rails = (
   ];
 };
 
-describe('clock.finestUnit: the rule as written decides, whatever the row or binding holds', () => {
+describe('jsonRules.clock.finestUnit: the rule as written decides, whatever the row or binding holds', () => {
   const pathMinutes = created({ ago: { minutes: { path: 'n' } } });
 
   test('an amount read from the row: check throws on every row, null included, and toSql throws', () => {
@@ -144,7 +145,7 @@ describe('clock.finestUnit: the rule as written decides, whatever the row or bin
   });
 });
 
-describe('clock.finestUnit: an offset is held to the floor', () => {
+describe('jsonRules.clock.finestUnit: an offset is held to the floor', () => {
   const shifted = (offset: unknown): Condition =>
     ({
       field: 'createdAt',
@@ -185,37 +186,40 @@ describe('clock.finestUnit: an offset is held to the floor', () => {
   });
 });
 
-describe('clock.finestUnit takes a unit, singular or plural', () => {
+describe('jsonRules.clock.finestUnit takes a unit, singular or plural', () => {
   const minutes = created({ ago: { minutes: 30 } });
 
   test('a plural floor reads as its unit', () => {
-    engineGlobals.with({ clock: { finestUnit: 'hours' } }, () => {
+    engineGlobals.with({ 'jsonRules.clock.finestUnit': 'hours' }, () => {
       expect(() => check(minutes, row, config)).toThrow(/finer than.*'hour'/);
       expect(check(created({ ago: { hours: 2 } }), row, config)).toBe(true);
     });
   });
 
   test('anything else fails loudly instead of switching the floor off', () => {
-    engineGlobals.with({ clock: { finestUnit: 'fortnight' as never } }, () => {
-      expect(() => check(minutes, row, config)).toThrow(/clock\.finestUnit/);
-      expect(() => validateRule(minutes)).toThrow(/clock\.finestUnit/);
-    });
+    const fortnight = 'fortnight' as never;
+    expect(() => engineGlobals.set('jsonRules.clock.finestUnit', fortnight)).toThrow(
+      /clock\.finestUnit/,
+    );
+    expect(() =>
+      engineGlobals.with({ 'jsonRules.clock.finestUnit': fortnight }, () => check(minutes, row)),
+    ).toThrow(/clock\.finestUnit/);
   });
 
   test('each path takes only its own values', () => {
     const typeOnly = () => {
-      engineGlobals.set('clock.finestUnit', 'hour');
-      engineGlobals.set('clock.finestUnit', 'hours');
-      engineGlobals.set('sql.dialect', 'mysql');
+      engineGlobals.set('jsonRules.clock.finestUnit', 'hour');
+      engineGlobals.set('jsonRules.clock.finestUnit', 'hours');
+      engineGlobals.set('jsonRules.sql.dialect', 'mysql');
       // @ts-expect-error not a clock unit
-      engineGlobals.set('clock.finestUnit', 'fortnight');
+      engineGlobals.set('jsonRules.clock.finestUnit', 'fortnight');
       // @ts-expect-error a boolean path
-      engineGlobals.set('string.caseInsensitive', 'yes');
+      engineGlobals.set('jsonRules.string.caseInsensitive', 'yes');
       // @ts-expect-error not a path
-      engineGlobals.set('clock.finest', 'hour');
-      const floor: ClockUnit | RelativeUnit = engineGlobals.get('clock.finestUnit');
+      engineGlobals.set('jsonRules.clock.finest', 'hour');
+      const floor: ClockUnit | RelativeUnit = engineGlobals.get('jsonRules.clock.finestUnit');
       // @ts-expect-error get returns the path's type
-      const dialect: number = engineGlobals.get('sql.dialect');
+      const dialect: number = engineGlobals.get('jsonRules.sql.dialect');
       return [floor, dialect];
     };
     expect(typeof typeOnly).toBe('function');

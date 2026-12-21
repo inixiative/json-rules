@@ -160,7 +160,7 @@ const layeredSql = (
 };
 
 /**
- * A lens's row filters as SQL predicates in the engine's `sql.dialect` (see `toWhereSql`),
+ * A lens's row filters as SQL predicates in the engine's `jsonRules.sql.dialect` (see `toWhereSql`),
  * mirroring the lens: the root's `where`s under `root`, each relation path's under `relations`,
  * and each model default's under `mapDefaults` — each as its layer wrote it, so a parent's clamp
  * on a joined hop is reported at that hop's path, never inside what a later layer wrote through

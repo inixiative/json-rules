@@ -38,7 +38,7 @@ const collectClockUnits = (expr: unknown, out: ClockUnit[]): void => {
  * over every date expression it computes and every condition it holds (an `if`, an aggregate's
  * `filter` / `condition`), so `{ ahead: { weeks: 1 } }` reads `week` and an aggregate over the
  * last 90 days reads `day`. Null when it reads no clock. Throws, as `clockUnit` does, on a unit
- * finer than `clock.finestUnit` (including date offsets on absolute dates).
+ * finer than `jsonRules.clock.finestUnit` (including date offsets on absolute dates).
  */
 export const valueClockUnit = (expression: ValueExpression): ClockUnit | null => {
   const units: ClockUnit[] = [];

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { engineGlobals } from '@inixiative/globals';
 import { SQL } from 'bun';
 import { createDB } from 'mysql-memory-server';
 import type { Condition, Lens, LensNarrowing } from '../index';
-import { check, engineGlobals, Operator, SqlDialect, toLensWhereSql, toWhereSql } from '../index';
+import { check, Operator, SqlDialect, toLensWhereSql, toWhereSql } from '../index';
 import {
   affiliations,
   asChecked,
@@ -46,7 +47,7 @@ const ids = async (query: string): Promise<number[]> =>
   ((await sql.unsafe(query)) as { id: number }[]).map((r) => Number(r.id));
 
 beforeAll(async () => {
-  engineGlobals.set('sql.dialect', SqlDialect.mysql);
+  engineGlobals.set('jsonRules.sql.dialect', SqlDialect.mysql);
   db = await createDB({ version: MYSQL_VERSION, downloadBinaryOnce: true, logLevel: 'ERROR' });
   sql = new SQL({
     adapter: 'mysql',

@@ -289,6 +289,8 @@ const CONDITION_SHAPE_KEYS: Record<ConditionShape, ConditionShapeKeys> = {
       'take',
       'skip',
       'coerceType',
+      'caseInsensitive',
+      'fuzzy',
       'error',
     ],
   ),

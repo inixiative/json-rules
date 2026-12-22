@@ -52,17 +52,17 @@ describe('validateRule — offset', () => {
   });
 
   test('an offset is one value source', () => {
-    const cases: [unknown, string][] = [
+    const cases: [unknown, ...string[]][] = [
       [5, 'invalid_offset'],
       [{ value: 1, path: 'x' }, 'ambiguous_value_source'],
       [{ bind: 'b', value: 1 }, 'ambiguous_value_source'],
       [{}, 'missing_value_source'],
-      [{ days: 1 }, 'missing_value_source'],
+      [{ days: 1 }, 'unknown_key', 'missing_value_source'],
       [{ path: 'x', bindOptional: true }, 'invalid_value_source'],
       [{ bind: 3 }, 'invalid_value_source'],
     ];
-    for (const [offset, code] of cases)
-      expect(codes({ field: 'score', operator: 'equals', path: 'a', offset })).toEqual([code]);
+    for (const [offset, ...expected] of cases)
+      expect(codes({ field: 'score', operator: 'equals', path: 'a', offset })).toEqual(expected);
     expect(codes({ field: 'score', operator: 'equals', path: 'a', offset: { bind: 'b' } })).toEqual(
       [],
     );

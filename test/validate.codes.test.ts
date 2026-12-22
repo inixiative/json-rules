@@ -40,7 +40,7 @@ const cases: [string, unknown, string[], RuleTarget?][] = [
   [
     'an aggregate with an offset',
     { field: 'a', aggregate: { mode: 'sum' }, operator: 'equals', value: 1, offset: { value: 1 } },
-    ['unexpected_offset'],
+    ['unknown_key'],
   ],
   [
     'all on toSql',

@@ -1,7 +1,10 @@
 import { isPlainObject } from 'lodash-es';
 import { AGGREGATE_MODE_CATALOG, isValueAggregateMode } from '../operatorCatalog';
 import type { WindowFields } from '../types';
+import { unknownKeyIssues } from '../unknownKeys';
 import type { ValidationIssue } from '../validate';
+
+const ORDER_BY_KEYS = ['field', 'dir'];
 
 /** True when a rule carries ordering or slicing (`orderBy`/`take`/`skip`). */
 export const hasOrderOrSlice = (rule: WindowFields): boolean =>
@@ -24,7 +27,8 @@ export const orderByShapeIssues = (orderBy: unknown, path: string): ValidationIs
       isPlainObject(item) &&
       typeof item.field === 'string' &&
       (item.dir === 'asc' || item.dir === 'desc');
-    if (valid) return [];
+    if (valid)
+      return unknownKeyIssues(item, ORDER_BY_KEYS, 'an orderBy entry', `${path}[${index}]`);
     return [
       {
         path: `${path}[${index}]`,

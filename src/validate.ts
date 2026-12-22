@@ -83,7 +83,15 @@ import {
 } from './toPrisma/rawWhere/capabilities';
 import { type RawWhereTerminal, rawWhereTerminal } from './toPrisma/rawWhere/terminal';
 import { holdsReservedKey } from './toPrisma/sentinels';
-import { conditionShape, conjuncts, leafSources, valueRefs, visitCondition } from './traverse';
+import {
+  type ConditionShape,
+  conditionShape,
+  conjuncts,
+  getConditionShapeKeys,
+  leafSources,
+  valueRefs,
+  visitCondition,
+} from './traverse';
 import type {
   AggregateMode,
   ArrayRule,
@@ -94,6 +102,7 @@ import type {
   ValueAggregateMode,
   WindowFields,
 } from './types';
+import { unknownKeyIssues } from './unknownKeys';
 import { numericAggregateKindIssue } from './value/aggregateType';
 import { rowRef, SOURCE_FORMS } from './valueSource';
 import { hasWindow, orderByShapeIssues, picksOne, windowRewrite } from './window';
@@ -405,6 +414,35 @@ export const assertValidRule = (
   throwIfInvalid(validateRule(condition, options), 'validateRule');
 };
 
+const CONDITION_LABELS: Record<ConditionShape, string> = {
+  all: 'an all group',
+  any: 'an any group',
+  if: 'an if rule',
+  field: 'a field rule',
+  aggregate: 'an aggregate rule',
+  array: 'an array rule',
+  date: 'a date rule',
+};
+const AGGREGATE_KEYS = ['mode', 'field'];
+const FUZZY_KEYS = ['maxDistance', 'maxRatio'];
+const SOURCE_KEYS = [...SOURCE_FORMS, 'bindOptional'];
+
+const conditionKeys = (shape: ConditionShape): string[] => {
+  const { required, optional } = getConditionShapeKeys(shape);
+  return [...required, ...optional];
+};
+
+const refuseUnknownKeys = (
+  node: unknown,
+  allowed: readonly string[],
+  label: string,
+  path: string,
+  context: ValidationContext,
+): void => {
+  if (isPlainObject(node))
+    context.errors.push(...unknownKeyIssues(node as Record<string, unknown>, allowed, label, path));
+};
+
 const validateCondition = (
   condition: unknown,
   path: string,
@@ -423,6 +461,7 @@ const validateCondition = (
     pushIssue(context, path, 'ambiguous_condition', ambiguousCondition().message);
     return;
   }
+  refuseUnknownKeys(condition, conditionKeys(shape), CONDITION_LABELS[shape], path, context);
 
   switch (shape) {
     case 'all':
@@ -439,9 +478,11 @@ const validateCondition = (
       }
       break;
     case 'field':
+      refuseUnknownKeys(condition.fuzzy, FUZZY_KEYS, 'fuzzy', `${path}.fuzzy`, context);
       validateFieldRule(condition, path, context, depth);
       break;
     case 'aggregate':
+      refuseUnknownKeys(condition.fuzzy, FUZZY_KEYS, 'fuzzy', `${path}.fuzzy`, context);
       validateAggregateRule(condition, path, context, depth);
       break;
     case 'array':
@@ -626,6 +667,7 @@ const validateOffsetSource = (
     pushIssue(context, at, 'invalid_offset', 'An offset is one of { value }, { path } or { bind }');
     return;
   }
+  refuseUnknownKeys(offset, SOURCE_KEYS, 'an offset', at, context);
   const allowPath =
     kind === 'field' &&
     typeof offset.path === 'string' &&
@@ -993,8 +1035,6 @@ const validateAggregateReads = (
   depth: number,
 ): Record<string, unknown> | null => {
   validateGroupStep(rule, path, context, depth, 'Aggregate rules');
-  if (rule.offset !== undefined)
-    pushIssue(context, `${path}.offset`, 'unexpected_offset', 'Aggregate rules take no offset');
   validateWindow(rule, path, context, depth);
 
   if (typeof rule.field !== 'string') {
@@ -1008,6 +1048,7 @@ const validateAggregateReads = (
   }
 
   const agg = rule.aggregate as Record<string, unknown>;
+  refuseUnknownKeys(agg, AGGREGATE_KEYS, 'aggregate', `${path}.aggregate`, context);
   if ('field' in agg && agg.field !== undefined && typeof agg.field !== 'string') {
     pushIssue(
       context,
@@ -1531,6 +1572,7 @@ const validateRelativeUnits = (
       continue;
     }
     // An amount is a literal number or a value source; a `{ value }` is checked like a literal.
+    refuseUnknownKeys(magnitude, SOURCE_KEYS, 'a unit amount', `${path}.${key}`, context);
     const allowPath =
       isPlainObject(magnitude) &&
       typeof (magnitude as Record<string, unknown>).path === 'string' &&

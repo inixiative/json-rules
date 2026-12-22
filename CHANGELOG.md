@@ -1,3 +1,11 @@
+## 4.15.0 — unknown rule keys are refused (breaking)
+
+- **`validateRule` reports a key the grammar does not name as `unknown_key`**, always, as `validateValue` and `validateCategorization` already did. It covers every rule node and the objects inside one: `aggregate`, `orderBy` entries, `offset`, `fuzzy` and relative-date amounts. A misspelled option used to pass and be ignored. A key set to `undefined` counts as absent, there too.
+- **`validateNarrowing` reports one in any `where`.** `composeLens` throws on it.
+- **Before upgrading, check stored rules.** `check()`, `toPrisma()` and `toSql()` do not validate a rule passed to them, so they run it as before. Anything that validates a stored rule again now refuses it, `composeLens` refuses a stored lens holding one, and `toLensSelect` throws on one in the `where` of a to-many relation or a source. An editor that keeps its own keys on a rule strips them before validating.
+- **An `offset` on an aggregate rule reports `unknown_key`**; `unexpected_offset` is gone.
+- **`caseInsensitive` and `fuzzy` are typed on an aggregate rule.** `check()` already read both under `pick`.
+
 ## 4.14.0 — settings move to `@inixiative/globals` (breaking)
 
 - **`engineGlobals` and `registerEngineGlobals` come from `@inixiative/globals`**, a new peer dependency. json-rules no longer exports them, nor `EngineGlobalsState`, `EngineGlobalValues`, `EngineGlobalPath` and `EngineGlobalDefaults`.

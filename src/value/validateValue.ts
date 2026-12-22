@@ -1,6 +1,7 @@
 import { isDateExpr } from '../dateExpr';
 import { invalidValueExpression, valueTakesNoComparison } from '../errors';
 import { listItems, type ValueExpressionShape, valueExpressionShape } from '../traverse';
+import { unknownKeyIssues } from '../unknownKeys';
 import {
   coerceTypeNameIssue,
   throwIfInvalid,
@@ -13,12 +14,13 @@ import {
   validateValueSource,
   validationResult,
 } from '../validate';
+import { SOURCE_KEYS } from '../valueSource';
 import { namesComparison } from './namesComparison';
 
 type Node = Record<string, unknown>;
 
 const SHAPE_KEYS: Record<Exclude<ValueExpressionShape, 'literal' | 'date'>, readonly string[]> = {
-  source: ['value', 'path', 'bind', 'bindOptional', 'coerceType', 'offset'],
+  source: [...SOURCE_KEYS, 'coerceType', 'offset'],
   if: ['if', 'then', 'else'],
   aggregate: [
     'field',
@@ -45,13 +47,12 @@ const unknownKeys = (
   shape: Exclude<ValueExpressionShape, 'literal' | 'date'>,
   path: string,
 ): ValidationIssue[] =>
-  Object.keys(node)
-    .filter((key) => !SHAPE_KEYS[shape].includes(key))
-    .map((key) => ({
-      path: `${path}.${key}`,
-      code: 'unknown_key',
-      message: `a ${shape === 'source' ? 'value source' : `${shape} value`} takes ${SHAPE_KEYS[shape].join(', ')}, not '${key}'`,
-    }));
+  unknownKeyIssues(
+    node,
+    SHAPE_KEYS[shape],
+    shape === 'source' ? 'a value source' : `a ${shape} value`,
+    path,
+  );
 
 const validateList = (expr: unknown, path: string, inList: boolean): ValidationIssue[] => {
   if (inList) return [{ path, code: 'nested_list', message: "a list's items are single values" }];

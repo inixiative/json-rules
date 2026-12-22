@@ -7,6 +7,7 @@ import {
   throwIfInvalid,
   type ValidationIssue,
   type ValidationResult,
+  validateRule,
   validationResult,
 } from '../validate';
 import { validateBindNames } from './bindings.ts';
@@ -65,6 +66,9 @@ const validateWhere = (
   errors: ValidationIssue[],
 ): void => {
   if (condition === undefined) return;
+  for (const { path, code, message } of validateRule(condition).errors)
+    if (code === 'unknown_key')
+      errors.push({ path: position, code, message: `'${path}' ${message}` });
   // A bare value path reads the root row: only the root clamp stands on it.
   const refs = clampRefs(condition);
   const bare = position === 'root.where' ? null : refs.bare;

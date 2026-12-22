@@ -279,6 +279,7 @@ export type StrictPickRule<TRuleValue = RuleValue, TDateValue = DateRuleValue> =
   AggregateRuleBase<TRuleValue, TDateValue, 'pick'> & {
     coerceType?: FieldKind;
     caseInsensitive?: boolean;
+    fuzzy?: boolean | FuzzyConfig;
   } & (
     | ({ operator: AggregateSingleOperator } & ValueSource<OrderedRuleValue | boolean | null>)
     | ({ operator: AggregateRangeOperator } & ValueSource<[OrderedRuleValue, OrderedRuleValue]>)
@@ -307,6 +308,9 @@ export type AggregateRule<TRuleValue = RuleValue, TDateValue = DateRuleValue> = 
   // A numeric kind each item is parsed as before it is added ('3' → 3); without it items are
   // numbers as stored. Under `pick`, any kind each picked value is read as.
   coerceType?: FieldKind;
+  // Under `pick`, as on a field rule: how the picked value's text compares.
+  caseInsensitive?: boolean;
+  fuzzy?: boolean | FuzzyConfig;
 } & ValueSourceFields<RuleValue>;
 
 export type Rule<TValue = RuleValue> = ValueSourceFields<TValue> & {

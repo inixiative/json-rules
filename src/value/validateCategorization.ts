@@ -1,4 +1,5 @@
 import { CATEGORIZATION_MATCHES } from '../operatorCatalog';
+import { unknownKeyIssues } from '../unknownKeys';
 import {
   throwIfInvalid,
   type ValidationIssue,
@@ -13,20 +14,11 @@ const CATEGORY_KEYS = ['if', 'then'];
 
 type Node = Record<string, unknown>;
 
-const unknownKeys = (node: Node, allowed: string[], label: string, path: string) =>
-  Object.keys(node)
-    .filter((key) => !allowed.includes(key))
-    .map((key) => ({
-      path: `${path}.${key}`,
-      code: 'unknown_key',
-      message: `${label} takes ${allowed.join(', ')}, not '${key}'`,
-    }));
-
 const validateCategory = (category: unknown, path: string): ValidationIssue[] => {
   if (category === null || typeof category !== 'object' || Array.isArray(category))
     return [{ path, code: 'invalid_case', message: 'a case is { if, then }' }];
   const node = category as Node;
-  const issues = unknownKeys(node, CATEGORY_KEYS, 'a case', path);
+  const issues = unknownKeyIssues(node, CATEGORY_KEYS, 'a case', path);
   if (node.if === undefined)
     issues.push({ path: `${path}.if`, code: 'condition_required', message: 'a case takes an if' });
   else issues.push(...prefixed(validateRule(node.if).errors, `${path}.if`));
@@ -53,7 +45,7 @@ export const validateCategorization = (categorization: unknown): ValidationResul
       },
     ]);
   const node = categorization as Node;
-  const issues = unknownKeys(node, CATEGORIZATION_KEYS, 'a categorization', '$');
+  const issues = unknownKeyIssues(node, CATEGORIZATION_KEYS, 'a categorization', '$');
   if (!Array.isArray(node.cases))
     issues.push({ path: '$.cases', code: 'invalid_cases', message: 'cases must be an array' });
   else

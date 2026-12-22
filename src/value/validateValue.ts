@@ -14,12 +14,13 @@ import {
   validateValueSource,
   validationResult,
 } from '../validate';
+import { SOURCE_KEYS } from '../valueSource';
 import { namesComparison } from './namesComparison';
 
 type Node = Record<string, unknown>;
 
 const SHAPE_KEYS: Record<Exclude<ValueExpressionShape, 'literal' | 'date'>, readonly string[]> = {
-  source: ['value', 'path', 'bind', 'bindOptional', 'coerceType', 'offset'],
+  source: [...SOURCE_KEYS, 'coerceType', 'offset'],
   if: ['if', 'then', 'else'],
   aggregate: [
     'field',

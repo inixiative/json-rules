@@ -99,7 +99,7 @@ test('reaches a rule nested in a value and in a categorization', () => {
   ]);
 });
 
-describe("validateNarrowing validates a where's shape", () => {
+describe('validateNarrowing refuses an unknown key in a where', () => {
   const parent = createLens({
     maps: {
       db: { models: { User: { fields: { name: { kind: 'scalar', type: 'String' } } } } },
@@ -108,15 +108,22 @@ describe("validateNarrowing validates a where's shape", () => {
     model: 'User',
   } as never);
 
-  test.each([
-    ['an unknown key', noted, 'unknown_key'],
-    ['no value source', { field: 'name', operator: 'equals' }, 'missing_value_source'],
-  ])('%s', (_, where, code) => {
-    const result = validateNarrowing({ parent, root: { where } } as never);
-    expect(result.errors.map((error) => [error.path, error.code])).toEqual([['root.where', code]]);
+  const validateWhere = (where: object) =>
+    validateNarrowing({ parent, root: { where } } as never).errors.map(({ path, code }) => [
+      path,
+      code,
+    ]);
+
+  test('beside what the lens gate reports', () => {
+    expect(validateWhere(noted)).toEqual([['root.where', 'unknown_key']]);
+    expect(validateWhere({ ...noted, field: 'hidden' })).toEqual([
+      ['root.where', 'unknown_key'],
+      ['root.where', 'not_in_lens'],
+    ]);
   });
 
-  test('a sound where passes', () => {
-    expect(validateNarrowing({ parent, root: { where: leaf } } as never).ok).toBe(true);
+  test('and nothing else about its shape', () => {
+    expect(validateWhere(leaf)).toEqual([]);
+    expect(validateWhere({ field: 'name', operator: 'notExists', value: null })).toEqual([]);
   });
 });

@@ -7,9 +7,9 @@ import {
   throwIfInvalid,
   type ValidationIssue,
   type ValidationResult,
+  validateRule,
   validationResult,
 } from '../validate';
-import { validateRule } from '../validate.ts';
 import { validateBindNames } from './bindings.ts';
 import { collectChain, getLensRoot } from './chain.ts';
 import { toLensSelectWith } from './lensRows.ts';
@@ -66,12 +66,9 @@ const validateWhere = (
   errors: ValidationIssue[],
 ): void => {
   if (condition === undefined) return;
-  const malformed = validateRule(condition).errors;
-  if (malformed.length > 0) {
-    for (const { path, code, message } of malformed)
+  for (const { path, code, message } of validateRule(condition).errors)
+    if (code === 'unknown_key')
       errors.push({ path: position, code, message: `'${path}' ${message}` });
-    return;
-  }
   // A bare value path reads the root row: only the root clamp stands on it.
   const refs = clampRefs(condition);
   const bare = position === 'root.where' ? null : refs.bare;

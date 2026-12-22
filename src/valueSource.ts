@@ -12,6 +12,9 @@ type Source = ValueSourceFields<unknown>;
 /** The three forms, in the order a source is read. */
 export const SOURCE_FORMS = ['value', 'bind', 'path'] as const;
 
+/** Every key a value source takes. */
+export const SOURCE_KEYS = [...SOURCE_FORMS, 'bindOptional'] as const;
+
 /** A non-empty `path` — the one test for "reads a path". */
 export const hasPath = (source: Source): source is Source & { path: string } =>
   typeof source.path === 'string' && source.path !== '';

@@ -104,7 +104,7 @@ import type {
 } from './types';
 import { unknownKeyIssues } from './unknownKeys';
 import { numericAggregateKindIssue } from './value/aggregateType';
-import { rowRef, SOURCE_FORMS } from './valueSource';
+import { rowRef, SOURCE_FORMS, SOURCE_KEYS } from './valueSource';
 import { hasWindow, orderByShapeIssues, picksOne, windowRewrite } from './window';
 
 export type ValidationIssue = {
@@ -425,7 +425,6 @@ const CONDITION_LABELS: Record<ConditionShape, string> = {
 };
 const AGGREGATE_KEYS = ['mode', 'field'];
 const FUZZY_KEYS = ['maxDistance', 'maxRatio'];
-const SOURCE_KEYS = [...SOURCE_FORMS, 'bindOptional'];
 
 const conditionKeys = (shape: ConditionShape): string[] => {
   const { required, optional } = getConditionShapeKeys(shape);

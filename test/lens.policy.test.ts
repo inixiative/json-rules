@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  bindLens,
+  type Condition,
   createLens,
   type LensFieldMap,
   type LensNarrowing,
   type ModelNarrowing,
+  narrowRule,
   toLensWhereSql,
 } from '../index';
 
@@ -68,6 +71,24 @@ describe('a narrowing object used in two places', () => {
       root: null,
       relations: { org: "o.name = 'Acme'" },
       mapDefaults: { app: { models: { Org: "Org.name = 'Acme'" } } },
+    });
+  });
+});
+
+describe("a BigInt in a model default's where", () => {
+  it('reads as it does in any other where', () => {
+    const narrowing: LensNarrowing = {
+      parent: users,
+      root: { relations: { org: {} } },
+      mapDefaults: {
+        app: { models: { Org: { where: { field: 'taxId', operator: 'equals', bind: 'taxId' } } } },
+      },
+    };
+    const hasOrg: Condition = { field: 'org', operator: 'exists' };
+    // What Prisma returns for a BigInt column.
+    const taxId = 1n as unknown as number;
+    expect(narrowRule(hasOrg, bindLens(narrowing, { taxId }))).toEqual({
+      all: [{ field: 'org.taxId', operator: 'equals', value: taxId }, hasOrg],
     });
   });
 });

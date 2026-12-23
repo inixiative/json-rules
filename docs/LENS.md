@@ -229,10 +229,8 @@ do not (User and Org are already in the tree). `org: { relations: { users: {} } 
 `org.users`, and below it the defaults grow again (`org.users.posts`). Every posture walks this
 same tree — the gate, `walkLensPath`, `readLensValue`, `lensVisit`, `narrowRule`, `{ lens }`
 compiles, `projectLens` (both modes), the sources, `validateNarrowing` and `toLensSelect` — so
-they agree exactly, and each stays within (spelled nodes × models) visits. The trees are kept on
-the first narrowing, keyed by the base lens it stands on and its model defaults, so a narrowing
-edited or re-parented in place grows fresh ones; a field map edited in place is not seen — build
-the lens anew (`createLens`) after changing a map.
+they agree exactly, and each stays within (spelled nodes × models) visits. Nothing is kept from one
+call to the next, so a lens or narrowing edited in place reads fresh.
 
 What turning on governs:
 

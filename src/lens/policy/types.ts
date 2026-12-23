@@ -68,8 +68,8 @@ export type Policy = {
   inspect?: boolean;
 };
 
-/** One call's work, kept for that call alone — never past it, so a narrowing edited in place reads
- *  fresh next time (the default trees excepted, kept on the first narrowing by fingerprint). */
+/** One call's work, kept for that call alone — never past it, so a lens edited in place reads fresh
+ *  next time. */
 export type CallMemo = {
   /** The model-default trees, by spelled node. */
   trees: Map<string, DefaultTree>;

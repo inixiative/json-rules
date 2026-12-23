@@ -344,6 +344,18 @@ describe('a Json column another column decides the type of', () => {
     expect(query.sql.sql).not.toContain('LIKE');
   });
 
+  test("a source's where reads a key its own layer holds", () => {
+    const layer = (where: Condition) => ({
+      parent: lens,
+      root: { where: kind('topics'), sources: { name: where } },
+    });
+    const notHeld = { ...(answer('notContains', 'HR') as object), coerceType: 'String[]' };
+    expect(validateNarrowing(layer(notHeld as Condition)).errors).toEqual([]);
+    expect(toSourceQueries(layer(notHeld as Condition))).toHaveLength(1);
+    const misfit = validateNarrowing(layer(answer('greaterThan', 5))).errors;
+    expect(misfit.map(({ path }) => path)).toEqual(['root.sources.name']);
+  });
+
   test('coerceRule leaves a Json column as it was', () => {
     const rule = { all: [kind('topics'), answer('contains', 'Pay')] };
     expect(coerceRule(rule, lens)).toEqual({

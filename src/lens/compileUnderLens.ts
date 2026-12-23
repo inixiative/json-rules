@@ -11,7 +11,7 @@ import { validateAndNarrowRule } from './validateRuleInLens.ts';
  * A compile under `lens`, or without one: `compile` run on the rule and options with `lens`
  * applied (see below). A compile failure that the bare rule doesn't meet — compiled against the
  * same base lens without the lens's clamps — is the lens's: a `LensRefusal`, never a plain Error.
- * Every compile comes through here, a clamp's own included, so each reads its tagged Json columns
+ * Every `toPrisma` and `toSql` comes through here, a clamp's own included, so each reads its tagged Json columns
  * by the types their map gives them (`stampJsonTypes`).
  */
 export const compileWithLens = <O extends CompileOptions, R>(

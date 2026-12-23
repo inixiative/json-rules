@@ -18,6 +18,7 @@ import { toLensSelectWith } from './lensRows.ts';
 import { narrowAt } from './narrowRule.ts';
 import {
   anchorVisit,
+  clampConditions,
   clampIssue,
   hiddenRelationPrefix,
   isSourceSpec,
@@ -66,6 +67,7 @@ const validateWhere = (
   visits: readonly MapVisit[],
   position: string,
   errors: ValidationIssue[],
+  beside: Condition = true,
 ): void => {
   if (condition === undefined) return;
   for (const { path, code, message } of validateRule(condition).errors)
@@ -80,9 +82,9 @@ const validateWhere = (
   const seen = new Set<string>();
   for (const at of visits) {
     const issues = checkConditionAtVisit(condition, above, at);
-    // Its rows meet the layers above too, and one of theirs may hold the key a Json column's type reads.
-    const clamps = resolveVisit(above, at).clamps.map(({ where }) => where);
-    issues.push(...stampJsonTypes(allOf([...clamps, condition]), above.lens.maps, at).issues);
+    // Its rows meet these too, and one may hold the key a Json column's type reads.
+    const met = [...clampConditions(resolveVisit(above, at)), beside, condition];
+    issues.push(...stampJsonTypes(allOf(met), above.lens.maps, at).issues);
     for (const v of issues) {
       // The gate's own code carries through: what is wrong, not only that something is.
       const message = v.message.startsWith(`'${v.path}'`) ? v.message : `'${v.path}' ${v.message}`;
@@ -396,7 +398,14 @@ const validateModelNode = (
         }
       }
     }
-    validateWhere(spec.where, above, whereVisits, `${position}.sources.${field}`, errors);
+    validateWhere(
+      spec.where,
+      above,
+      whereVisits,
+      `${position}.sources.${field}`,
+      errors,
+      narrowing.where,
+    );
   }
 };
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LensFieldMap } from '../src/fieldMap/types';
 import { assertValidNarrowing, validateNarrowing } from '../src/lens/narrowing';
-import type { Lens, LensNarrowing } from '../src/lens/types';
+import type { Lens, LensNarrowing, ModelNarrowing } from '../src/lens/types';
 import { Operator } from '../src/operator';
 
 // Strict narrowing validation rules (v2.1):
@@ -31,6 +31,22 @@ const map: LensFieldMap = {
   enums: { UserRole: ['admin', 'member', 'owner', 'guest'] },
 };
 const lens: Lens = { maps: { prisma: map }, mapName: 'prisma', model: 'User' };
+
+// The same map with the way back from a post to its author.
+const withAuthor: Lens = {
+  ...lens,
+  maps: {
+    prisma: {
+      ...map,
+      models: {
+        ...map.models,
+        Post: {
+          fields: { ...map.models.Post.fields, author: { kind: 'object', type: 'User' } },
+        },
+      },
+    },
+  },
+};
 
 const withParent = (
   parent: Lens | LensNarrowing,
@@ -281,6 +297,46 @@ describe('validateNarrowing — enum cross-layer strictness (2.2.0)', () => {
         },
       }),
     ).not.toThrow();
+  });
+});
+
+describe("validateNarrowing — a model default's relation object hides fields as a path's does", () => {
+  const userPosts = (posts: ModelNarrowing): LensNarrowing['mapDefaults'] => ({
+    prisma: { models: { User: { relations: { posts } } } },
+  });
+  const posts = (node: ModelNarrowing): ModelNarrowing => ({ relations: { posts: node } });
+  const issues = (narrowing: LensNarrowing) =>
+    validateNarrowing(narrowing).errors.map(({ path, code }) => `${code} ${path}`);
+
+  test("a path names a column an ancestor's default left out", () => {
+    const parent = withParent(lens, { mapDefaults: userPosts({ picks: ['id'] }) });
+    expect(issues(withParent(parent, { root: posts({ picks: ['id'] }) }))).toEqual([]);
+    expect(issues(withParent(parent, { root: posts({ picks: ['id', 'title'] }) }))).toEqual([
+      'not_visible root.relations.posts.picks',
+    ]);
+  });
+
+  test("a path names a column its own layer's default omits", () => {
+    const layer = {
+      mapDefaults: userPosts({ omits: ['title'] }),
+      root: posts({ picks: ['title'] }),
+    };
+    expect(issues(withParent(lens, layer))).toEqual(['not_visible root.relations.posts.picks']);
+  });
+
+  test("a default names an enum value an ancestor's left out", () => {
+    const authorOf = (author: ModelNarrowing) => ({
+      parent: withAuthor,
+      mapDefaults: { prisma: { models: { Post: { relations: { author } } } } },
+    });
+    const parent: LensNarrowing = {
+      ...authorOf({ enumOmits: { role: ['owner'] } }),
+      root: posts({ relations: { author: {} } }),
+    };
+    const child = { ...authorOf({ enumPicks: { role: ['admin', 'owner'] } }), parent };
+    expect(issues(child)).toEqual([
+      'not_visible mapDefaults.prisma.models.Post.relations.author.enumPicks.role',
+    ]);
   });
 });
 

@@ -19,7 +19,7 @@ import { validateWhere } from './validateWhere.ts';
 export const validateModelNode = (
   narrowing: ModelNarrowing | ModelDefaultNarrowing,
   ancestorChain: ModelNarrowing[],
-  sameLayerDefaults: ModelDefaultNarrowing | undefined,
+  sameLayerDefaults: ModelNarrowing[],
   maps: Record<string, LensFieldMap>,
   mapName: string,
   modelFields: Record<string, FieldMapEntry>,

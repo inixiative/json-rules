@@ -3,7 +3,7 @@ import { declaredEnumValues } from '../../fieldMap/entry';
 import type { FieldMapEntry } from '../../fieldMap/types';
 import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { ValidationIssue } from '../../validation';
-import { type Policy, visitSurface } from '../policy';
+import { columnNarrowing, keeps, type Policy, visitSurface } from '../policy';
 import type { ModelDefaultNarrowing, ModelNarrowing } from '../types.ts';
 
 // A layer's enumPicks / enumOmits name only values its inheritance still shows — the allowed
@@ -13,6 +13,7 @@ export const validateEnumInheritance = (
   narrowing: ModelDefaultNarrowing | ModelNarrowing,
   inherited: Policy,
   at: MapVisit,
+  ancestors: readonly ModelNarrowing[],
   modelFields: Record<string, FieldMapEntry>,
   enumRegistry: Record<string, readonly string[]> | undefined,
   position: string,
@@ -24,7 +25,9 @@ export const validateEnumInheritance = (
       const entry = own(modelFields, field);
       if (entry?.kind !== 'enum') continue;
       const declared = declaredEnumValues(entry, enumRegistry) ?? [];
-      const allowed = allowedValues.get(field) ?? declared;
+      const allowed = (allowedValues.get(field) ?? declared).filter((v) =>
+        ancestors.every((ancestor) => keeps(columnNarrowing(ancestor, field), v)),
+      );
       for (const v of named)
         if (declared.includes(v) && !allowed.includes(v))
           errors.push({

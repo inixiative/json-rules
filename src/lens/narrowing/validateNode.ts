@@ -31,6 +31,7 @@ export const validateNode = (
   position: string,
   errors: ValidationIssue[],
   visits: NodeVisits,
+  ownDefaults: ModelNarrowing[] = [],
 ): void => {
   const { current, above, composed } = layer;
   const fieldMap = own(maps, mapName);
@@ -38,9 +39,9 @@ export const validateNode = (
   if (!model) return;
   const isFirst = chain.length === 0;
 
-  const sameLayerDefaultsForModel = visits.isDefault
-    ? undefined
-    : modelDefault(current, { mapName, modelName });
+  const sameLayerDefaults = visits.isDefault
+    ? []
+    : [...ownDefaults, modelDefault(current, { mapName, modelName }) ?? []].flat();
   const ancestorDefaultsForModel = chain
     .map((a) => modelDefault(a, { mapName, modelName }))
     .filter((x): x is ModelDefaultNarrowing => x !== undefined);
@@ -50,7 +51,7 @@ export const validateNode = (
   validateModelNode(
     narrowing,
     synthAncestors,
-    sameLayerDefaultsForModel,
+    sameLayerDefaults,
     maps,
     mapName,
     model.fields,
@@ -71,6 +72,7 @@ export const validateNode = (
       ? above
       : policyBelow(above, { parent: current.parent, mapDefaults: current.mapDefaults }),
     visits.isDefault ? intrinsic : (visits.parent[0] ?? intrinsic),
+    synthAncestors,
     model.fields,
     fieldMap?.enums,
     position,
@@ -135,12 +137,12 @@ export const validateNode = (
       });
       continue;
     }
-    const childAncestorChain = ancestorChain
-      .map((anc) => own(anc.relations, relField))
-      .filter((x): x is ModelNarrowing => x !== undefined);
+    // Every node that narrows this place reaches the relation, a model default's too.
+    const under = (nodes: ModelNarrowing[]) =>
+      nodes.flatMap(({ relations }) => own(relations, relField) ?? []);
     validateNode(
       sub,
-      childAncestorChain,
+      under(synthAncestors),
       layer,
       chain,
       maps,
@@ -163,6 +165,7 @@ export const validateNode = (
         ),
         isDefault: visits.isDefault,
       },
+      under(sameLayerDefaults),
     );
   }
 };

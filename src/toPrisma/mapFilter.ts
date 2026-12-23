@@ -73,7 +73,7 @@ export const buildMapAwareFilter = (
     case 'json-path': {
       // Merge the json path array into the leaf filter, then nest normally
       const jsonFilter = { path: walkResult.jsonPath, ...(filter as object) };
-      const fieldUpToJson = pathSegments(field).slice(0, walkResult.stopIndex).join('.');
+      const fieldUpToJson = pathSegments(field).slice(0, walkResult.stopIndex);
       return buildNestedFilter(fieldUpToJson, jsonFilter);
     }
   }

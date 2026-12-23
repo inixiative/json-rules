@@ -13,8 +13,8 @@ import { buildNestedFilter } from './utils';
 // membership filter on the parent: to-one relations, then the to-many relation grouped over.
 
 type GroupPath = {
-  /** The dotted to-one hops before the to-many relation ('' when it is on the model itself). */
-  through: string;
+  /** The to-one hops before the to-many relation. */
+  through: readonly string[];
   /** The model grouped (the to-many relation's target). */
   target: string;
   /** The parent's key and the target's key that point at it. */
@@ -70,7 +70,7 @@ export const groupPath = (
       `${rule} do not support composite FK relations ('${walk.model}.${walk.column}'). Use prisma.$queryRaw.`,
     );
   return {
-    through: walk.hops.map((hop) => hop.field).join('.'),
+    through: walk.hops.map((hop) => hop.field),
     target: walk.entry.type,
     parentKey: keys[0].here,
     targetKey: keys[0].there,
@@ -115,5 +115,5 @@ export const groupMembership = (
   const ref = emit({ __step: stepIndex });
   const membership = { [path.parentKey]: { in: ref } };
   const selected = complement ? notLeaf(membership) : membership;
-  return path.through ? buildNestedFilter(path.through, selected) : selected;
+  return buildNestedFilter(path.through, selected);
 };

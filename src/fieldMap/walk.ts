@@ -98,6 +98,11 @@ export type MapWalkResult =
   | { kind: 'past-scalar'; hops: MapHop[]; column: string }
   | { kind: 'fallback'; hops: MapHop[] };
 
+/** The column a walk ends on, then the keys it reads inside it. */
+export const columnSegments = (
+  walk: Extract<MapWalkResult, { kind: 'direct' | 'json-path' }>,
+): string[] => (walk.kind === 'json-path' ? [walk.column, ...walk.jsonPath] : [walk.column]);
+
 export const walkFieldPath = (
   field: string,
   map: LensFieldMap,

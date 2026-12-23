@@ -4,12 +4,13 @@ import { pastScalarError, toManyHopError } from '../../errors';
 import { isRelationEntry } from '../../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../../fieldMap/types';
 import {
+  columnSegments,
   type MapHop,
   type MapWalkResult,
   toManyHop,
   walkFieldUnwrappingForwardFk,
 } from '../../fieldMap/walk';
-import { parseScopeRef, pathSegments } from '../../scope';
+import { formatPathSegments, parseScopeRef, pathSegments } from '../../scope';
 import type { ToPrismaOptions } from '../types';
 import { walkField } from '../walk';
 
@@ -49,9 +50,6 @@ const anchorForModel = (map: LensFieldMap, model: string): string | null => {
   return fallback;
 };
 
-const terminalFieldOf = (walk: Extract<MapWalkResult, { kind: 'direct' | 'json-path' }>): string =>
-  walk.kind === 'json-path' ? [walk.column, ...walk.jsonPath].join('.') : walk.column;
-
 const rawWhereTerminalFromWalk = (
   walk: MapWalkResult,
   map: LensFieldMap,
@@ -59,7 +57,7 @@ const rawWhereTerminalFromWalk = (
   if (walk.kind !== 'direct' && walk.kind !== 'json-path') return null;
   if (walk.kind === 'direct' && isRelationEntry(walk.entry)) return null;
   if (toManyHop(walk.hops)) return null;
-  const field = terminalFieldOf(walk);
+  const field = formatPathSegments(columnSegments(walk));
   if (hasMappedField(map, walk.model, field)) return null;
   const anchorField = anchorForModel(map, walk.model);
   return anchorField ? { hops: walk.hops, model: walk.model, field, anchorField } : null;
@@ -113,6 +111,6 @@ export const rewriteSameModelPath = (
   ) {
     return null;
   }
-  const field = terminalFieldOf(walk);
+  const field = formatPathSegments(columnSegments(walk));
   return hasMappedField(map, terminal.model, field) ? null : field;
 };

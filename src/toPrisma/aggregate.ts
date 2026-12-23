@@ -21,6 +21,7 @@ import {
   NO_VALUE_OPERATORS,
   NUMERIC_KINDS,
 } from '../operatorCatalog';
+import { pathSegments } from '../scope';
 import type { AggregateRule, Condition, Rule } from '../types';
 import { hasPath } from '../valueSource';
 import { hasWindow, isNullOverNoValues, windowRewrite } from '../window';
@@ -31,6 +32,7 @@ import { andWhere, matchAll, matchNothing, notLeaf, orWhere, overFetch } from '.
 import { buildMapAwareFilter, hopArms } from './mapFilter';
 import { buildCondition } from './recurse';
 import type { PrismaBuildState, PrismaWhere, ToPrismaOptions } from './types';
+import { nestUnderPath } from './utils';
 import { settleLeaf } from './valueSource';
 
 /** A relation aggregate with no `aggregate.field`: Prisma groups a column of the related rows. */
@@ -46,7 +48,8 @@ export const aggregateItemProblem = (
   target: string,
   itemField: string,
 ): string | null => {
-  const item = fieldOf(map, target, itemField);
+  const [column, ...below] = pathSegments(itemField);
+  const item = below.length ? undefined : fieldOf(map, target, column);
   if (!item) return `aggregate.field '${itemField}' does not exist on model '${target}'.`;
   if (
     item.kind === 'scalar' &&
@@ -151,8 +154,8 @@ const buildAggregateStep = (
   const filter = comparisonFilter(target, options);
   const aggregate = { [rule.aggregate.mode === 'sum' ? '_sum' : '_avg']: filter };
   const having = NEGATED_RANGE_OPERATORS.includes(target.operator)
-    ? notLeaf({ [itemField]: aggregate })
-    : { [itemField]: aggregate };
+    ? notLeaf(nestUnderPath(itemField, aggregate))
+    : nestUnderPath(itemField, aggregate);
 
   const membership = groupMembership(state, path, where(), having, holdsEmpty);
   return holdsEmpty ? orWhere([membership, ...hopArms(rule.field, options)]) : membership;
@@ -167,7 +170,7 @@ const presence = (
   options: ToPrismaOptions & { map: LensFieldMap; model: string },
 ): PrismaWhere => {
   if (rule.aggregate.mode === 'sum') return exists ? matchAll() : matchNothing();
-  const valued = andWhere([where(), { [rule.aggregate.field as string]: { not: null } }]);
+  const valued = andWhere([where(), nestUnderPath(rule.aggregate.field as string, { not: null })]);
   const membership = buildMapAwareFilter(
     rule.field,
     { [exists ? 'some' : 'none']: valued },

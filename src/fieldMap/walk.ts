@@ -2,7 +2,7 @@ import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
 import { relationNotValue } from '../errors';
 import { isExistenceTest, isNullMatchingExistenceTest } from '../field';
 import { Operator } from '../operator';
-import { pathSegments } from '../scope';
+import { formatPathSegments, pathSegments } from '../scope';
 import { someCondition } from '../traverse';
 import type { Condition, Rule } from '../types';
 import { parseEndpointKey } from './endpointKey.ts';
@@ -114,7 +114,8 @@ export const walkFieldPath = (
     if (entry.kind === 'object') {
       if (!modelOf(map, entry.type)) return { kind: 'fallback', hops };
       if (last) return { kind: 'direct', hops, entry, model, column };
-      hops.push({ field: column, prefix: parts.slice(0, i + 1).join('.'), entry, from: model });
+      const prefix = formatPathSegments(parts.slice(0, i + 1));
+      hops.push({ field: column, prefix, entry, from: model });
       continue;
     }
     if (last) return { kind: 'direct', hops, entry, model, column };

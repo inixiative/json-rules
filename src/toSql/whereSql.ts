@@ -14,7 +14,7 @@ import { holdsWhenAbsent } from '../lens/narrowRule';
 import { splitNull } from '../number';
 import { type ArrayOperator, Operator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
-import { pathSegments } from '../scope';
+import { formatPathSegments } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { conditionShape, isPlainGroup } from '../traverse';
 import type { ArrayRule, Condition, Rule } from '../types';
@@ -27,6 +27,7 @@ import {
   fieldRead,
   readColumn,
   refuse,
+  tableKey,
   toOneInnerArm,
   vetToOnePrefix,
 } from './whereSqlRelation';
@@ -237,11 +238,11 @@ const columnOf = (rule: Rule, walk: MapWalkResult, ctx: WhereSqlContext): string
     if (!existence) throw relationNotValue(rule.field);
     const keys = relationKeys(ctx.map, walk.model, walk.entry);
     if (!keys) throw refuse(`'${rule.field}', whose relation keys the map does not declare`);
-    return ctx.column(`${pathSegments(rule.field).join('.')}.${keys[0].there}`);
+    return ctx.column(`${rule.field}.${formatPathSegments([keys[0].there])}`);
   }
   if (shape === 'relations')
     throw new Error(
-      `toWhereSql: '${rule.field}' is a to-many relation — its rows take an arrayOperator rule: { field: '${rule.field}', arrayOperator: 'notEmpty' } for a row, 'empty' for none (with '${ctx.tablePrefix}${rule.field}' in \`tables\`)`,
+      `toWhereSql: '${rule.field}' is a to-many relation — its rows take an arrayOperator rule: { field: '${rule.field}', arrayOperator: 'notEmpty' } for a row, 'empty' for none (with '${tableKey(ctx, rule.field)}' in \`tables\`)`,
     );
   // A Json column's existence is not `IS NULL` either: a stored JSON null is a value to SQL and
   // null to check() (toSql writes NULLIF(col, 'null'::jsonb); toPrisma, AnyNull).

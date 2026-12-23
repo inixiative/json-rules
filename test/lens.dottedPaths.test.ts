@@ -219,4 +219,109 @@ describe('sources read through names with a dot in them', () => {
     });
     expect(query.sql.sql).toContain(`"t0"."${column}"`);
   });
+
+  describe('toLensWhereSql on a to-one relation', () => {
+    const named = (relation: string): LensNarrowing => ({
+      parent: { parent: users, root: { relations: { [relation]: { where: isOpen } } } },
+      root: { where: { field: `["${relation}"].name`, operator: 'equals', value: 'Acme' } },
+    });
+    const orgs = {
+      from: 'orgs',
+      columns: { id: 'orgs.id', name: 'orgs.name', closed: 'orgs.closed' },
+    };
+
+    it('carries the clamp of the layer above into the subquery', () => {
+      const { root } = toLensWhereSql(named('home.org'), {
+        columns: { orgId: 'u.org_id', '["home.org"].closed': 'h.closed' },
+        tables: { '["home.org"]': orgs },
+      });
+      expect(root).toContain('orgs.closed = FALSE');
+      expect(root).toBe(
+        toLensWhereSql(named('org'), {
+          columns: { orgId: 'u.org_id', 'org.closed': 'o.closed' },
+          tables: { org: orgs },
+        }).root,
+      );
+    });
+
+    it('refuses a joined read of one the lens hides', () => {
+      const hides: LensNarrowing = {
+        parent: users,
+        root: { where: { field: '["home.org"].name', operator: 'equals', value: 'Acme' } },
+      };
+      expect(() => toLensWhereSql(hides, { columns: { '["home.org"].name': 'h.name' } })).toThrow(
+        /a relation the lens hides/,
+      );
+    });
+
+    it('reads the key of a present row under the same path', () => {
+      const linked: LensNarrowing = {
+        parent: users,
+        root: {
+          relations: { 'home.org': {} },
+          where: { field: '["home.org"]', operator: 'exists' },
+        },
+      };
+      const { root } = toLensWhereSql(linked, { columns: { '["home.org"].id': 'h.id' } });
+      expect(root).toBe('h.id IS NOT NULL');
+    });
+  });
+});
+
+describe('a column below a relation with a dot in its name', () => {
+  const homes = createLens({
+    maps: {
+      app: {
+        models: {
+          Team: {
+            fields: {
+              id: int,
+              lead: {
+                kind: 'object',
+                type: 'User',
+                isList: false,
+                fromFields: ['id'],
+                toFields: ['id'],
+              },
+            },
+          },
+          User: {
+            fields: {
+              id: int,
+              'home.org': {
+                kind: 'object',
+                type: 'Org',
+                isList: false,
+                fromFields: ['id'],
+                toFields: ['id'],
+              },
+            },
+          },
+          Org: { fields: { id: int, name: string } },
+        },
+      },
+    },
+    mapName: 'app',
+    model: 'Team',
+  });
+
+  it('is asked for by one path, whichever where reads it', () => {
+    const isAcme = { operator: 'equals', value: 'Acme' } as const;
+    const narrowing: LensNarrowing = {
+      parent: homes,
+      root: {
+        where: { field: 'lead["home.org"].name', ...isAcme },
+        relations: {
+          lead: {
+            where: { field: '["home.org"].name', ...isAcme },
+            relations: { 'home.org': { where: { field: 'name', ...isAcme } } },
+          },
+        },
+      },
+    };
+    const { root, relations } = toLensWhereSql(narrowing, {
+      columns: { 'lead["home.org"].name': 'h.name' },
+    });
+    expect([root, ...Object.values(relations)]).toEqual(Array(3).fill("h.name = 'Acme'"));
+  });
 });

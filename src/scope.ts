@@ -60,6 +60,9 @@ export const formatPathSegments = (segments: readonly string[]): string =>
     })
     .join('');
 
+/** A path in its one spelling, however it was written: `["org"].name` is `org.name`. */
+export const canonicalPath = (path: string): string => formatPathSegments(pathSegments(path));
+
 // One step of a path read: an own property only (an array's index or `length`, a string's
 // `length`) — never an inherited one (a class getter, a method, `constructor`, `toString`).
 const step = (at: unknown, key: string): unknown => {

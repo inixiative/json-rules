@@ -16,6 +16,7 @@
 - **`toSql` and `toPrisma` no longer loop forever on a foreign key named as the path it stands for** (`plan.id`, the key of `plan`). They still write such a column as a Json path, so the query fails.
 - **`validateNarrowing` accepts a later default on a model whose parent default reads a relation only a path turns on.** The parent validated and ran, and the layer over it was refused, though it ran too.
 - **A path source that offers its model's own (`from: 'mapDefaults'`) is refused where no layer declares that one,** also when the lens's model has a relation named `__offpath__`.
+- **A null in a stored layer where an enum's narrowing, or its list of omitted values, belongs** narrows nothing when the lens runs. It threw a TypeError.
 - **A refused layer can list more issues at once.** In a later layer, a malformed source in a model default hid what was wrong with that default's `where` and its other sources.
 - `src/lens/policy.ts` is now the folder `src/lens/policy/`, one file per job. No API change.
 

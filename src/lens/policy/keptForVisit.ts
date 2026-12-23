@@ -10,7 +10,9 @@ export const keptForVisit = <T>(
   at: MapVisit,
   make: () => T,
 ): T => {
-  const key = separatedKey(at.mapName, at.modelName, ...(layer ? at.relPath : []));
+  // why: the length tells the off-path visit's one name from two that join to it
+  const path = layer ? [String(at.relPath.length), ...at.relPath] : [];
+  const key = separatedKey(at.mapName, at.modelName, ...path);
   const found = kept.get(key);
   if (found) return found;
   const made = make();

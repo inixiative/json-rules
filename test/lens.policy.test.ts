@@ -333,6 +333,37 @@ describe("a relation with the name a model's own source was once read under", ()
     expect(validateNarrowing(people(relation)).ok).toBe(false);
     expect(() => toSourceQueries(people(relation))).toThrow(/which no layer declares/);
   });
+
+  // Joined on the separator, ['', 'offpath'] reads as the marker's own one segment.
+  it.each(['mid', ''])("'%s' then offpath lends none either", (first) => {
+    const toTag = { kind: 'object', type: 'Tag', relationName: 'tag' } as const;
+    const id = { kind: 'scalar', type: 'Int' } as const;
+    const posts: LensNarrowing = {
+      parent: createLens({
+        maps: {
+          app: {
+            models: {
+              Post: {
+                fields: { id, tag: toTag, [first]: { ...toTag, type: 'Mid', relationName: 'mid' } },
+              },
+              Mid: { fields: { id, offpath: toTag } },
+              Tag: { fields: { id, name: { kind: 'scalar', type: 'String' } } },
+            },
+          },
+        },
+        mapName: 'app',
+        model: 'Post',
+      }),
+      root: {
+        relations: {
+          [first]: { relations: { offpath: { sources: { name: true } } } },
+          tag: { sources: { name: { from: 'mapDefaults' } } },
+        },
+      },
+    };
+    expect(validateNarrowing(posts).ok).toBe(false);
+    expect(() => toSourceQueries(posts)).toThrow(/which no layer declares/);
+  });
 });
 
 describe('a stored layer that holds null for its enum narrowing', () => {

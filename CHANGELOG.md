@@ -2,9 +2,9 @@
 
 - **A lens narrows a relation or bridge with a dot in its name** (`crm:Event.payload`). The `where`, `picks` and `omits` written under it were dropped, and `validateNarrowing` accepted the lens, so its reader saw every row and column there. `fieldMapFromJsonSchema` names nested objects this way, so a bridge to one is named so.
 - **A clamp on a bracketed Json key, `settings["billing.closed"]`, is fetched.** `toLensSelect` left its column out, so `projectRows` checked the clamp on a row without it and could keep a row the clamp hides.
-- **Two relation paths that print alike keep their own clamps.** `crm:Event` then `payload`, and `crm:Event.payload`, shared one key, so one visit's `where`, sources and SQL predicate replaced the other's. **For callers:** a relation with a dot in its name is now in brackets in a projection, source or model-visit `path` (`Org.["crm:Event.payload"]`) and in the `columns`, `tables` and `relations` keys of `toLensWhereSql` (`["crm:Event.payload"].kind`). Every other path is spelled as before.
+- **Two relation paths that print alike keep their own clamps.** `crm:Event` then `payload`, and `crm:Event.payload`, shared one key, so one visit's `where`, sources and SQL predicate replaced the other's. **For callers:** a relation with a dot in its name is now in brackets in a projection, source or model-visit `path` (`Org.["crm:Event.payload"]`) and in the `columns`, `tables` and `relations` keys of `toWhereSql` and `toLensWhereSql` (`["crm:Event.payload"].kind`). In those keys a name bracketed without need is plain: a `where` on `org["name"]` reads `columns['org.name']`. Every other path is spelled as before.
 - **`toLensWhereSql` keeps a parent's clamp on a to-one relation with a dot in its name.** A later layer's `where` read the related row without it, and one that crossed a relation the lens hides was compiled instead of refused.
-- **`conditionForRootRowsWithRelatedRows` reads a relation or key with a dot in its name.** It refused the path as hidden.
+- **`conditionForRootRowsWithRelatedRows` reads a relation or key with a dot in its name.** It refused a path through such a relation, and its condition on such a key matched no row.
 - **`materializeSources` offers a relation or column with a dot in its name.** It returned no options.
 - **A label written in brackets, `org["name"]`, reads as `org.name` does.** Validation refused it, and a lens run without validating read the related row without its clamps.
 - **`describeRule` sees a path that crosses a bridge and comes back** (`crm:Account.app:User.name`). It reported no bridge, one source, and `toPrisma` and `toSql` as targets.
@@ -13,7 +13,8 @@
 - **A lens anchored at a model with a dot in its name offers its sources.** Every one was refused.
 - **`toLensWhereSql` reports each clamp where it was written** when one narrowing object is used as a relation of one model default and as another model's default. It reported both under the model.
 - **A BigInt in a model default's `where` no longer throws.**
-- **`validateNarrowing` accepts a layer whose parent has a model default reading a relation only a path turns on.** The parent validated and ran, and then every later layer was refused.
+- **`toSql` and `toPrisma` return on a foreign key named as the path it stands for** (`plan.id`, the key of `plan`). They never did.
+- **`validateNarrowing` accepts a later default on a model whose parent default reads a relation only a path turns on.** The parent validated and ran, and the layer over it was refused, though it ran too.
 - **A path source that offers its model's own (`from: 'mapDefaults'`) is refused where no layer declares that one,** also when the lens's model has a relation named `__offpath__`.
 - **A refused layer can list more issues at once.** In a later layer, a malformed source in a model default hid what was wrong with that default's `where` and its other sources.
 - `src/lens/policy.ts` is now the folder `src/lens/policy/`, one file per job. No API change.

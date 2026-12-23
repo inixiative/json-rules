@@ -230,7 +230,7 @@ const nextForwardFkPath = (
   }
   const fkName = relation.fromFields?.[0];
   if (!fkName) return null;
-  return prefix ? `${prefix}.${fkName}` : fkName;
+  return formatPathSegments([...(prefix ? pathSegments(prefix) : []), fkName]);
 };
 
 /**

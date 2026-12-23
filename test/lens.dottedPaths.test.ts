@@ -16,6 +16,7 @@ import {
   toSourceQueries,
   validateNarrowing,
 } from '../index';
+import { forwardFkWalk, walkFieldPath } from '../src/fieldMap/walk.ts';
 
 const int = { kind: 'scalar', type: 'Int' } as const;
 const string = { kind: 'scalar', type: 'String' } as const;
@@ -267,6 +268,39 @@ describe('sources read through names with a dot in them', () => {
       const { root } = toLensWhereSql(linked, { columns: { '["home.org"].id': 'h.id' } });
       expect(root).toBe('h.id IS NOT NULL');
     });
+  });
+});
+
+// A foreign key spelled as the path it stands for: read as that path, it would lead back to itself.
+describe('a foreign key named <relation>.<key>', () => {
+  const plan = {
+    kind: 'object',
+    type: 'Plan',
+    relationName: 'plan',
+    fromFields: ['plan.id'],
+    toFields: ['id'],
+  } as const;
+  const org = {
+    kind: 'object',
+    type: 'Org',
+    relationName: 'org',
+    fromFields: ['orgId'],
+    toFields: ['id'],
+  } as const;
+  const map: LensFieldMap = {
+    models: {
+      User: { fields: { orgId: int, org, 'home.org': org } },
+      Org: { fields: { id: int, 'plan.id': int, plan } },
+      Plan: { fields: { id: int } },
+    },
+  };
+
+  it.each([
+    ['Org', 'plan.id', '["plan.id"]'],
+    ['User', 'org.plan.id', 'org["plan.id"]'],
+    ['User', '["home.org"].plan.id', '["home.org"]["plan.id"]'],
+  ])('%s: %s ends on the key', (model, path, foreignKey) => {
+    expect(forwardFkWalk(walkFieldPath(path, map, model), map)?.path).toBe(foreignKey);
   });
 });
 

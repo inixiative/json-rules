@@ -3,13 +3,6 @@ import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { Lens, LensNarrowing, ModelNarrowing } from '../types.ts';
 import { visitsOnPath } from './relationHops.ts';
 
-/** The path of a model read on its own, off every path from the anchor: only its own defaults
- *  narrow it there. */
-export const OFF_PATH: readonly string[] = ['__offpath__'];
-
-/** Whether a visit is off every path: a model read on its own, or one reached from it. */
-export const isOffPath = ({ relPath }: MapVisit): boolean => relPath[0] === OFF_PATH[0];
-
 /** A node a layer narrows a visit with, and where it was written: the model's own default, a
  *  relation object under a default of a model above it on the path, or the path under `root`. */
 export type LayerNode = { node: ModelNarrowing; place: 'default' | 'defaultRelation' | 'path' };
@@ -19,27 +12,28 @@ export const modelDefault = (
   { mapName, modelName }: Omit<MapVisit, 'relPath'>,
 ): ModelNarrowing | undefined => own(own(narrowing.mapDefaults, mapName)?.models, modelName);
 
-/** The node a relation path leads to from another, down their `relations`. */
-export const nodeBelow = (
+/** The node at the end of a relation path from another, down their `relations`. */
+export const nodeOnPath = (
   node: ModelNarrowing | undefined,
   relPath: readonly string[],
 ): ModelNarrowing | undefined =>
-  relPath.reduce<ModelNarrowing | undefined>((at, relation) => own(at?.relations, relation), node);
+  relPath.reduce<ModelNarrowing | undefined>(
+    (reached, relation) => own(reached?.relations, relation),
+    node,
+  );
 
-/** The nodes one layer applies at a visit, the most general first. */
+/** The nodes one layer narrows a visit with: relation objects under the defaults of the models on
+ *  the way, outermost first, then the model's own default, then the path's node. Off every path
+ *  only the model's own default is left. */
 export const layerNodes = (lens: Lens, narrowing: LensNarrowing, at: MapVisit): LayerNode[] => {
   const nodes: LayerNode[] = [];
   const add = (place: LayerNode['place'], node: ModelNarrowing | undefined): void => {
     if (node) nodes.push({ place, node });
   };
-  if (isOffPath(at)) {
-    add('default', modelDefault(narrowing, at));
-    return nodes;
-  }
-  const above = visitsOnPath(lens, at.relPath).slice(0, -1);
-  for (const [depth, visit] of above.entries())
-    add('defaultRelation', nodeBelow(modelDefault(narrowing, visit), at.relPath.slice(depth)));
+  const onTheWay = visitsOnPath(lens, at.relPath).slice(0, -1);
+  for (const [depth, visit] of onTheWay.entries())
+    add('defaultRelation', nodeOnPath(modelDefault(narrowing, visit), at.relPath.slice(depth)));
   add('default', modelDefault(narrowing, at));
-  add('path', nodeBelow(narrowing.root, at.relPath));
+  add('path', nodeOnPath(narrowing.root, at.relPath));
   return nodes;
 };

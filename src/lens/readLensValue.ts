@@ -4,7 +4,7 @@ import { isRelationEntry } from '../fieldMap/entry';
 import { toManyHop } from '../fieldMap/walk';
 import { formatPathSegments, readOwnPath } from '../scope';
 import type { Row } from '../types';
-import { clampsOf, lensRootScope, resolvePolicy, resolvePolicyPath } from './policy';
+import { anchorScope, clampConditions, resolvePolicy, resolvePolicyPath } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /** A value read through a lens, or why the lens refuses the path. */
@@ -26,7 +26,7 @@ export const readLensValue = (
   options: CheckOptions = {},
 ): LensValue => {
   const policy = resolvePolicy(lensOrNarrowing);
-  const { resolution, effects } = resolvePolicyPath(policy, lensRootScope(policy), path);
+  const { resolution, effects } = resolvePolicyPath(policy, anchorScope(policy), path);
   if (resolution.outcome !== 'resolved') return { ok: false, reason: resolution.outcome };
   const { hops, terminal, jsonSubPath } = resolution;
   if (isRelationEntry(terminal.entry)) return { ok: false, reason: 'relation' };
@@ -35,7 +35,7 @@ export const readLensValue = (
   const admits = (index: number, at: unknown) =>
     at !== null &&
     typeof at === 'object' &&
-    clampsOf(effects[index]).every((where) => check(where, at as Row, options) === true);
+    clampConditions(effects[index]).every((where) => check(where, at as Row, options) === true);
 
   let at: unknown = admits(0, row) ? row : null;
   for (const [index, hop] of hops.entries()) {

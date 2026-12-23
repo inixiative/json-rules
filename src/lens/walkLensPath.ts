@@ -1,4 +1,4 @@
-import { type LensPathResolution, lensRootScope, resolvePolicy, resolvePolicyPath } from './policy';
+import { anchorScope, type LensPathResolution, resolvePolicy, resolvePolicyPath } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 export type { LensPathHop, LensPathResolution } from './policy';
@@ -15,5 +15,5 @@ export const walkLensPath = (
   path: string,
 ): LensPathResolution => {
   const policy = resolvePolicy(lensOrNarrowing);
-  return resolvePolicyPath(policy, lensRootScope(policy), path).resolution;
+  return resolvePolicyPath(policy, anchorScope(policy), path).resolution;
 };

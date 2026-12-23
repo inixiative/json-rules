@@ -12,14 +12,14 @@ import type { FieldMapEntry, LensFieldMap } from './types';
 /** A model a walk stands on, and the relation path that reached it. */
 export type MapVisit = { mapName: string; modelName: string; relPath: readonly string[] };
 
-/** One segment of a walk: the entry it names at `at` (undefined when undeclared), and the model a
+/** One segment of a walk: the entry it names at `at` (undefined when undeclared), and the visit a
  *  relation entry leads to. */
 export type MapStep = {
   index: number;
   field: string;
   at: MapVisit;
   entry: FieldMapEntry | undefined;
-  next: { mapName: string; modelName: string } | null;
+  next: MapVisit | null;
 };
 
 /** The model a relation entry leads to, in this map or across a bridge; null for a column. */
@@ -30,6 +30,16 @@ export const relationTargetOf = (
   if (entry.kind === 'object') return { mapName: currentMap, modelName: entry.type };
   if (entry.kind === 'bridge') return parseEndpointKey(entry.type, currentMap);
   return null;
+};
+
+/** The visit a field of another leads to; null for a column. */
+export const visitBelow = (
+  { mapName, relPath }: Pick<MapVisit, 'mapName' | 'relPath'>,
+  field: string,
+  entry: FieldMapEntry,
+): MapVisit | null => {
+  const target = relationTargetOf(entry, mapName);
+  return target && { ...target, relPath: [...relPath, field] };
 };
 
 /**
@@ -48,10 +58,10 @@ export function* walkMaps(
   for (let index = 0; index < parts.length; index++) {
     const field = parts[index];
     const entry = fieldOf(own(maps, at.mapName), at.modelName, field);
-    const next = entry ? relationTargetOf(entry, at.mapName) : null;
+    const next = entry ? visitBelow(at, field, entry) : null;
     yield { index, field, at, entry, next };
     if (!next) return;
-    at = { ...next, relPath: [...at.relPath, field] };
+    at = next;
   }
 }
 

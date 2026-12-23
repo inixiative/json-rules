@@ -1,22 +1,26 @@
 export { clampRefs, clampRefusal } from './clampRefs.ts';
-export { modelDefault, OFF_PATH } from './layerNodes.ts';
+export { modelDefault } from './layerNodes.ts';
 export {
-  hiddenHop,
+  hiddenRelationPrefix,
+  type LensPathEnd,
   type LensPathHop,
   type LensPathResolution,
-  type LensWalk,
   lensPathEnd,
+  readLensPath,
   resolvePolicyPath,
-  unresolvedIssue,
 } from './lensPath.ts';
+export { LensRefusal } from './lensRefusal.ts';
+export { modelSourceRefusal } from './modelSource.ts';
+export { offPathVisit } from './offPath.ts';
 export { orderByIssues } from './orderBy.ts';
-export { LensRefusal, undeclaredModelSource } from './refusals.ts';
 export { anchorVisit, type RelationHop, relationHops, visitsOnPath } from './relationHops.ts';
-export { layerOver, policyAbove, resolvePolicy } from './resolvePolicy.ts';
+export { policyAbove, policyBelow, resolvePolicy } from './resolvePolicy.ts';
 export { resolveVisit } from './resolveVisit.ts';
-export { type ShownVisit, shownVisits } from './shownVisits.ts';
-export { declaresModelSource, shownSourceRead } from './sourceReads.ts';
+export { shownLabelOrGroupBy } from './shownLabelOrGroupBy.ts';
+export { shownVisits, surfaceVisits } from './shownVisits.ts';
 export { isSourceSpec, normalizeGroupBy, normalizeSource } from './sourceSpec.ts';
-export type { LayeredWhere, Policy, VisitClamp, VisitEffect } from './types.ts';
-export { clampsOf, isFieldVisible } from './visitEffect.ts';
-export { lensRootScope, stepIntoField, type VisitScope } from './visitScope.ts';
+export type { Policy, VisitClamp, VisitEffect } from './types.ts';
+export { clampConditions, isFieldShown } from './visitEffect.ts';
+export { visitPath } from './visitPath.ts';
+export { anchorScope, stepIntoField, type VisitScope } from './visitScope.ts';
+export { visitSurface } from './visitSurface.ts';

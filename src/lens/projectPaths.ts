@@ -1,19 +1,21 @@
 import { modelOf, own } from '@inixiative/field-map';
 import type { FieldMapEntry, LensModelEntry, SourceOption } from '../fieldMap/types';
-import { type MapVisit, walkMaps } from '../fieldMap/walk.ts';
+import type { MapVisit } from '../fieldMap/walk.ts';
 import type { Condition } from '../types.ts';
 import {
   anchorVisit,
-  clampsOf,
-  declaresModelSource,
-  isFieldVisible,
+  clampConditions,
+  hiddenRelationPrefix,
+  isFieldShown,
+  modelSourceRefusal,
   type Policy,
+  relationHops,
   resolvePolicy,
   resolveVisit,
-  shownSourceRead,
+  shownLabelOrGroupBy,
   shownVisits,
-  undeclaredModelSource,
   type VisitEffect,
+  visitPath,
 } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
@@ -67,14 +69,14 @@ export const projectFields = (
 ): Record<string, FieldMapEntry> => {
   const fields: Record<string, FieldMapEntry> = {};
   for (const [fieldName, entry] of Object.entries(model.fields)) {
-    if (!isFieldVisible(effect, fieldName)) continue;
-    const values = effect.values.get(fieldName);
+    if (!isFieldShown(effect, fieldName)) continue;
+    const values = effect.allowedValues.get(fieldName);
     // Options never offer a value the lens disallows, whatever was fetched.
     const options = fetched(fieldName)?.filter(
       (o) => values === undefined || values.includes(o.value),
     );
     // Axes a layer hides drop, as they do from the visit's sourceGroupBys.
-    const groupBy = shownSourceRead(policy, at, effect.sources.get(fieldName)?.groupBy);
+    const groupBy = shownLabelOrGroupBy(policy, at, effect.sources.get(fieldName)?.groupBy);
     fields[fieldName] = {
       ...entry,
       ...(values !== undefined && { values }),
@@ -85,23 +87,23 @@ export const projectFields = (
   return fields;
 };
 
-// One shown visit as the projection gives it, at `dottedPath` (the anchor model, then relations).
+// One shown visit as the projection gives it.
 const projectVisit = (
   policy: Policy,
   at: MapVisit,
   effect: VisitEffect,
-  dottedPath: string,
   fetchedByPathField: ReadonlyMap<string, readonly SourceOption[]>,
 ): ProjectedVisit => {
   const { mapName, modelName } = at;
   const model = modelOf(own(policy.lens.maps, mapName), modelName) as LensModelEntry;
+  const path = visitPath(policy.lens, at.relPath);
 
   // A sourced field's fetched pairs win; then the options the map declares (labels and groups
   // kept); otherwise a value-gated field surfaces its resolved allowed-set as options, so every
   // selectable field exposes `options`.
   const fields = projectFields(policy, effect, at, model, (field) => {
-    const fetched = fetchedByPathField.get(`${dottedPath}|${field}`);
-    const values = effect.values.get(field);
+    const fetched = fetchedByPathField.get(`${path}|${field}`);
+    const values = effect.allowedValues.get(field);
     return (
       fetched ??
       own(model.fields, field)?.options ??
@@ -114,23 +116,23 @@ const projectVisit = (
   const sourceGroupBys: ProjectedVisit['sourceGroupBys'] = {};
   const sourceFrom: ProjectedVisit['sourceFrom'] = {};
   for (const [field, source] of effect.sources) {
-    const points = source.pointsFrom !== undefined;
-    if (points && !declaresModelSource(policy, at, field))
-      throw undeclaredModelSource(dottedPath, at, field);
-    if (!isFieldVisible(effect, field)) continue;
+    const isPointer = source.pointerLayerIndex !== undefined;
+    const refusal = isPointer ? modelSourceRefusal(policy, at, field) : null;
+    if (refusal) throw refusal;
+    if (!isFieldShown(effect, field)) continue;
     sources[field] = source.wheres.map(({ narrowed }) => narrowed);
-    const label = shownSourceRead(policy, at, source.label);
+    const label = shownLabelOrGroupBy(policy, at, source.label);
     if (label !== undefined) sourceLabels[field] = label;
-    const groupBy = shownSourceRead(policy, at, source.groupBy);
+    const groupBy = shownLabelOrGroupBy(policy, at, source.groupBy);
     if (groupBy !== undefined) sourceGroupBys[field] = groupBy;
-    if (points) sourceFrom[field] = 'mapDefaults';
+    if (isPointer) sourceFrom[field] = 'mapDefaults';
   }
 
   return {
     mapName,
     model: modelName,
     fields,
-    whereClauses: clampsOf(effect),
+    whereClauses: clampConditions(effect),
     sources,
     sourceLabels,
     sourceGroupBys,
@@ -153,7 +155,7 @@ export const projectPathsWith = (policy: Policy, opts: ProjectLensOptions = {}):
   const fetched = fetchedBy(opts);
   const out: PathProjection = {};
   for (const { path, at, effect } of shownVisits(policy))
-    out[path] = projectVisit(policy, at, effect, path, fetched);
+    out[path] = projectVisit(policy, at, effect, fetched);
   return out;
 };
 
@@ -174,14 +176,10 @@ export const lensVisitWith = (
   relationPath: string,
   opts: ProjectLensOptions = {},
 ): ProjectedVisit | null => {
-  let at = anchorVisit(policy.lens);
-  if (relationPath !== '')
-    for (const step of walkMaps(policy.lens.maps, at, relationPath)) {
-      if (!step.next || !resolveVisit(policy, step.at).relations.has(step.field)) return null;
-      at = { ...step.next, relPath: [...step.at.relPath, step.field] };
-    }
-  if (!modelOf(own(policy.lens.maps, at.mapName), at.modelName)) return null;
-  const effect = resolveVisit(policy, at);
-  const dottedPath = [policy.lens.model, ...at.relPath].join('.');
-  return projectVisit(policy, at, effect, dottedPath, fetchedBy(opts));
+  const anchor = anchorVisit(policy.lens);
+  if (hiddenRelationPrefix(policy, anchor, relationPath) !== null) return null;
+  const at =
+    relationPath === '' ? anchor : relationHops(policy.lens.maps, anchor, relationPath).end;
+  if (!at || !modelOf(own(policy.lens.maps, at.mapName), at.modelName)) return null;
+  return projectVisit(policy, at, resolveVisit(policy, at), fetchedBy(opts));
 };

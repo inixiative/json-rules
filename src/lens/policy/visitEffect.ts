@@ -1,24 +1,28 @@
 import type { Condition } from '../../types.ts';
-import type { VisitEffect } from './types.ts';
+import type { VisitRules, VisitSurface } from './types.ts';
 
 /** Whether some layer omits a field at a visit. */
-export const isOmitted = (effect: VisitEffect, field: string): boolean =>
-  effect.hiding.some(({ omits }) => omits?.includes(field));
+export const isOmitted = ({ hiding }: VisitSurface, field: string): boolean =>
+  hiding.some(({ omits }) => omits?.includes(field));
 
 /** Whether a visit shows a field: a relation when it is turned on there, a column when every layer's
- *  picks keep it and none omits it. `exceptLayer`: a column as the other layers show it. */
-export const isFieldVisible = (
-  effect: VisitEffect,
+ *  picks keep it and none omits it. `exceptLayerIndex`: a column as the other layers show it. */
+export const isFieldShown = (
+  { declaredRelations, shownRelations, hiding }: VisitSurface,
   field: string,
-  exceptLayer?: number,
+  exceptLayerIndex?: number,
 ): boolean => {
-  if (effect.relationFields.has(field)) return effect.relations.has(field);
-  return effect.hiding.every(
-    ({ picks, omits, layer }) =>
-      layer === exceptLayer || ((!picks || picks.includes(field)) && !omits?.includes(field)),
+  if (declaredRelations.has(field)) return shownRelations.has(field);
+  return hiding.every(
+    ({ picks, omits, layerIndex }) =>
+      layerIndex === exceptLayerIndex ||
+      ((!picks || picks.includes(field)) && !omits?.includes(field)),
   );
 };
 
-/** The conditions a visit's rows must meet, as they read; `exceptLayer` leaves one layer's out. */
-export const clampsOf = (effect: VisitEffect, exceptLayer?: number): Condition[] =>
-  effect.clamps.filter(({ layer }) => layer !== exceptLayer).map(({ narrowed }) => narrowed);
+/** The conditions a visit's rows must meet, as they read; `exceptLayerIndex` leaves one layer's
+ *  out. */
+export const clampConditions = ({ clamps }: VisitRules, exceptLayerIndex?: number): Condition[] =>
+  clamps
+    .filter(({ layerIndex }) => layerIndex !== exceptLayerIndex)
+    .map(({ narrowed }) => narrowed);

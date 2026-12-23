@@ -4,7 +4,7 @@ import type { Condition } from '../types';
 import { type ValidationIssue, validateRule } from '../validation';
 import { collectModelVisits, type ModelVisit } from './modelVisits';
 import type { Policy } from './policy';
-import { lensRootScope, resolvePolicy, stepIntoField, type VisitScope } from './policy';
+import { anchorScope, resolvePolicy, stepIntoField, type VisitScope } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 import { validateRuleInLens } from './validateRuleInLens.ts';
 
@@ -42,7 +42,7 @@ const visit = (rule: Condition, acc: Acc): void =>
       // `filter` and `condition` are both evaluated against the descended target.
       return [...scopes, step.next];
     },
-    [lensRootScope(acc.policy)],
+    [anchorScope(acc.policy)],
   );
 
 /** A rule under a lens, for routing and UX: the maps it reads, whether it crosses a bridge, the

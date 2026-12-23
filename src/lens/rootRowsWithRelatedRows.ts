@@ -7,7 +7,7 @@ import { allOf, anyOf } from '../traverse.ts';
 import type { Condition, Row } from '../types.ts';
 import { distinctTuples, distinctValues } from '../value/distinctValues.ts';
 import { prefixConditionFields } from './narrowRule.ts';
-import { LensRefusal, lensRootScope, resolvePolicy, resolvePolicyPath } from './policy';
+import { anchorScope, LensRefusal, resolvePolicy, resolvePolicyPath } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /**
@@ -38,7 +38,7 @@ export const conditionForRootRowsWithRelatedRows = (
       'root_path',
     );
   const policy = resolvePolicy(lensOrNarrowing);
-  const { resolution } = resolvePolicyPath(policy, lensRootScope(policy), path);
+  const { resolution } = resolvePolicyPath(policy, anchorScope(policy), path);
   if (resolution.outcome !== 'resolved')
     throw new LensRefusal(
       `${caller}: '${path}' does not resolve through the lens (${resolution.outcome})`,

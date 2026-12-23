@@ -1,22 +1,31 @@
 import type { SourceEntry, SourceSpec } from '../types.ts';
-import { emptySource } from './refusals.ts';
+import { LensRefusal } from './lensRefusal.ts';
 
-/** Normalize a `groupBy` declaration to its axes array (a bare string is one axis). */
-export const normalizeGroupBy = (g: string | string[] | undefined): string[] | undefined =>
-  g === undefined ? undefined : Array.isArray(g) ? g : [g];
+/** A `groupBy` as its list of axes (a bare string is one axis). */
+export const normalizeGroupBy = (groupBy: string | string[] | undefined): string[] | undefined =>
+  groupBy === undefined ? undefined : [groupBy].flat();
 
-/** A `sources` entry is a `SourceSpec` when it carries `where`/`label`/`groupBy`; else it's a bare `Condition`. */
-export const isSourceSpec = (v: SourceEntry): v is SourceSpec =>
-  typeof v === 'object' &&
-  v !== null &&
-  !Array.isArray(v) &&
-  ('where' in v || 'label' in v || 'groupBy' in v || 'from' in v);
+/** A `sources` entry is a `SourceSpec` when it carries `where`, `label`, `groupBy` or `from`; else
+ *  it's a bare `Condition`. */
+export const isSourceSpec = (entry: SourceEntry): entry is SourceSpec =>
+  typeof entry === 'object' &&
+  entry !== null &&
+  !Array.isArray(entry) &&
+  ('where' in entry || 'label' in entry || 'groupBy' in entry || 'from' in entry);
 
-/** Normalize a `sources` entry to a `SourceSpec` — a bare `Condition` becomes its `where`; `{}` is
- *  neither, and refused. */
-export const normalizeSource = (v: SourceEntry): SourceSpec => {
-  if (isSourceSpec(v)) return v;
-  if (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length === 0)
-    throw emptySource();
-  return { where: v };
+/** A `sources` entry as a `SourceSpec`: a bare `Condition` becomes its `where`; `{}` is neither, and
+ *  refused. */
+export const normalizeSource = (entry: SourceEntry): SourceSpec => {
+  if (isSourceSpec(entry)) return entry;
+  const isEmpty =
+    typeof entry === 'object' &&
+    entry !== null &&
+    !Array.isArray(entry) &&
+    Object.keys(entry).length === 0;
+  if (isEmpty)
+    throw new LensRefusal(
+      'sources: {} is not a Condition — use `true` for an unconstrained source',
+      'invalid_source',
+    );
+  return { where: entry };
 };

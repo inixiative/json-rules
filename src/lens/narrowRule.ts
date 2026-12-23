@@ -18,8 +18,8 @@ import { hasWindow } from '../window';
 import type { Policy } from './policy';
 import {
   anchorVisit,
+  clampConditions,
   clampRefs,
-  clampsOf,
   LensRefusal,
   type RelationHop,
   relationHops,
@@ -142,9 +142,9 @@ type HopClamp = { prefix: string; clamps: Condition[] };
 
 const hopClamps = (policy: Policy, hops: RelationHop[]): HopClamp[] =>
   hops.flatMap((hop) => {
-    const wheres = clampsOf(resolveVisit(policy, hop));
+    const wheres = clampConditions(resolveVisit(policy, hop));
     if (wheres.length === 0) return [];
-    if (hop.isList) {
+    if (hop.entry.isList) {
       throw new LensRefusal(
         `narrowRule: cannot enforce a to-many relation clamp on '${hop.prefix}' without an ` +
           `arrayOperator condition to anchor it (row-scoped). Traverse '${hop.prefix}' via an ` +
@@ -230,7 +230,7 @@ export const narrowAt = (rule: Condition, policy: Policy, root: MapVisit): Condi
             valueWheres,
           );
         const clamps = [
-          ...clampsOf(resolveVisit(policy, below)),
+          ...clampConditions(resolveVisit(policy, below)),
           ...collectHopWheres(
             policy,
             elementRefs(node).flatMap((ref) => relationHops(policy.lens.maps, below, ref).hops),
@@ -260,7 +260,7 @@ export const narrowAt = (rule: Condition, policy: Policy, root: MapVisit): Condi
  *  each clamp at its anchor inside the rule, the root's own around it. */
 export const narrowRuleWithPolicy = (rule: Condition, policy: Policy): Condition => {
   const root = anchorVisit(policy.lens);
-  const rootClamps = clampsOf(resolveVisit(policy, root));
+  const rootClamps = clampConditions(resolveVisit(policy, root));
   return wrapWithWheres(narrowAt(rule, policy, root), rootClamps);
 };
 

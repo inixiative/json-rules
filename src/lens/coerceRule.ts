@@ -2,7 +2,7 @@ import { isRelationEntry } from '../fieldMap/entry.ts';
 import { COERCIBLE_KINDS, type FieldKind } from '../operatorCatalog.ts';
 import { conditionShape, isRelationNode, mapCondition } from '../traverse';
 import type { Condition } from '../types.ts';
-import { lensRootScope, resolvePolicy, stepIntoField, type VisitScope } from './policy';
+import { anchorScope, resolvePolicy, stepIntoField, type VisitScope } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /** Stamp `coerceType` onto every field rule from the lens's field map: the rule carries its
@@ -38,6 +38,6 @@ export const coerceRule = (
           : false;
       },
     },
-    [lensRootScope(policy)],
+    [anchorScope(policy)],
   );
 };

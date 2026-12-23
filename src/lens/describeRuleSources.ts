@@ -9,11 +9,12 @@ import {
 import type { Condition, RuleValue } from '../types.ts';
 import { ruleLiterals } from './fieldFit.ts';
 import {
-  type LensWalk,
-  lensRootScope,
+  anchorScope,
+  type LensPathEnd,
   resolvePolicy,
   stepIntoField,
   type VisitScope,
+  visitPath,
 } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
@@ -97,24 +98,23 @@ export const describeRuleSources = (
   lensOrNarrowing: Lens | LensNarrowing,
 ): RuleSourceDescription[] => {
   const policy = resolvePolicy(lensOrNarrowing);
-  const root = policy.lens.model;
   const out = new Map<string, RuleSourceDescription>();
   // Each entry's literal keys, so a large `in` list dedupes in linear time.
   const seenKeys = new Map<string, Set<string>>();
 
-  const record = (walked: LensWalk, node: ConditionNode): void => {
+  const record = (walked: LensPathEnd, node: ConditionNode): void => {
     if (walked.jsonSubPath.length > 0) return;
-    const { mapName, modelName, relPath, effect, field } = walked;
+    const { mapName, model, relPath, effect, field } = walked;
     if (!effect.sources.has(field)) return;
 
-    const path = [root, ...relPath].join('.');
+    const path = visitPath(policy.lens, relPath);
     const key = `${path}|${field}`;
     let entry = out.get(key);
     if (!entry) {
       entry = {
         path,
         mapName,
-        model: modelName,
+        model,
         field,
         values: [],
         dynamic: false,
@@ -143,7 +143,7 @@ export const describeRuleSources = (
       if (!isRelationNode(node) && step.walked) record(step.walked, node);
       return [...scopes, step.next];
     },
-    [lensRootScope(policy)],
+    [anchorScope(policy)],
   );
   return [...out.values()];
 };

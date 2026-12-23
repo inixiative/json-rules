@@ -16,9 +16,9 @@ import {
 import type { Condition, Rule } from '../types.ts';
 import { arrayFitViolation } from './fieldFit.ts';
 import {
+  anchorScope,
   type LensPathHop,
   lensPathEnd,
-  lensRootScope,
   type Policy,
   stepIntoField,
   type VisitScope,
@@ -67,7 +67,7 @@ export const collectModelVisits = (policy: Policy, condition: Condition): ModelV
     }
   };
 
-  const root = lensRootScope(policy);
+  const root = anchorScope(policy);
   visitCondition<readonly VisitScope[]>(
     condition,
     (node, scopes) => {

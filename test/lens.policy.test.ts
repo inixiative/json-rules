@@ -284,3 +284,25 @@ describe('a layer over one whose model default reads a relation only a path turn
     ]);
   });
 });
+
+describe('a stored layer that holds null for its enum narrowing', () => {
+  const withRole = createLens({
+    maps: {
+      app: {
+        models: { User: { fields: { role: { kind: 'enum', type: 'Role' } } } },
+        enums: { Role: ['ADMIN', 'MEMBER'] },
+      },
+    },
+    mapName: 'app',
+    model: 'User',
+  });
+
+  it.each([
+    ['enumOmits', { root: { enumOmits: null } }],
+    ['enums', { mapDefaults: { app: { enums: null } } }],
+  ])('narrows no value (%s)', (_, layer) => {
+    const narrowing = { parent: withRole, ...layer } as unknown as LensNarrowing;
+    expect(validateNarrowing(narrowing)).toEqual({ ok: true, errors: [] });
+    expect(projectLens(narrowing).User.fields.role.values).toEqual(['ADMIN', 'MEMBER']);
+  });
+});

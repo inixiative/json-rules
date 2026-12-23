@@ -8,7 +8,7 @@ import {
   whereSql,
 } from '../toSql/whereSql.ts';
 import {
-  hiddenHop,
+  hiddenRelationPrefix,
   type Policy,
   relationHops,
   resolvePolicy,
@@ -51,30 +51,32 @@ const relationClampsAt = (
 ): { end: MapVisit; clamps: VisitClamp[] } | null => {
   const { end } = relationHops(policy.lens.maps, from, relationPath);
   if (!end) return null;
-  const { path, model } = clampsByPlace(resolveVisit(policy, end));
-  return { end, clamps: [...path, ...model] };
+  const { path, modelDefault } = clampsByPlace(resolveVisit(policy, end));
+  return { end, clamps: [...path, ...modelDefault] };
 };
 
-/** A visit's clamps by where the mirror reports them: its path's own, and its model's default. */
-const clampsByPlace = ({ clamps }: VisitEffect): { path: VisitClamp[]; model: VisitClamp[] } => ({
-  path: clamps.filter(({ isDefault }) => !isDefault),
-  model: clamps.filter(({ isDefault }) => isDefault),
+/** A visit's clamps by where `toLensWhereSql` reports them: its path's own, and its model's default. */
+const clampsByPlace = ({
+  clamps,
+}: VisitEffect): { path: VisitClamp[]; modelDefault: VisitClamp[] } => ({
+  path: clamps.filter(({ isModelDefault }) => !isModelDefault),
+  modelDefault: clamps.filter(({ isModelDefault }) => isModelDefault),
 });
 
-/** The clamps a relation's rows carry in a subquery for a `where` written in `layer`, read from a
+/** The clamps a relation's rows carry in a subquery for a `where` written in layer `layerIndex`, read from a
  *  visit: the relation path's own `where`s and its model's default written in the layers above —
  *  what `check()` reads that `where` through. A layer's clamps narrow the layers after it, never
  *  its own conditions. Each clamp reads its own relations through the layers above its own layer. */
 const clampsFrom =
-  (policy: Policy, from: MapVisit, layer: number): RelationClamps =>
+  (policy: Policy, from: MapVisit, layerIndex: number): RelationClamps =>
   (relationPath) => {
     const relation = relationClampsAt(policy, from, relationPath);
     if (!relation) return [];
     return relation.clamps
-      .filter((clamp) => clamp.layer < layer)
+      .filter((clamp) => clamp.layerIndex < layerIndex)
       .map((clamp) => ({
         where: clamp.where,
-        clamps: clampsFrom(policy, relation.end, clamp.layer),
+        clamps: clampsFrom(policy, relation.end, clamp.layerIndex),
       }));
   };
 
@@ -82,11 +84,11 @@ type WhereKind = 'root' | 'relation' | 'default';
 
 /**
  * A visit's `where`s as one predicate, each reading relations at its own layer:
- * - Subqueries (`tables` entry present): receive `clampsFrom` for layers above `layer`, so hidden
+ * - Subqueries (`tables` entry present): receive `clampsFrom` for the layers above its own, so hidden
  *   relations are allowed (their clamps travel inside the subquery).
  * - Joined reads (absent from `tables`): `vetJoined` refuses any hidden hop (a joined read has no
  *   path to report a hidden hop's clamps at), and for a joined to-many relation enforces the root
- *   join invariants (root only, every ON clamp above `layer`, one alias per model default, at most
+ *   join invariants (root only, every ON clamp in a layer above its own, one alias per model default, at most
  *   one `any` per joined relation).
  */
 const layeredSql = (
@@ -100,11 +102,11 @@ const layeredSql = (
   const readWithAny = new Set<string>();
   /** Each model with a default the ON carries, by map and model → the joined path that reads it. */
   const defaultJoinedAt = new Map<string, string>();
-  const parts = wheres.map(({ where, layer }) =>
+  const parts = wheres.map(({ where, layerIndex }) =>
     whereSql(where, options, prefix, {
-      clamps: clampsFrom(policy, at, layer),
+      clamps: clampsFrom(policy, at, layerIndex),
       vetJoined: (relationPath, read) => {
-        const hidden = hiddenHop(policy, at, relationPath);
+        const hidden = hiddenRelationPrefix(policy, at, relationPath);
         if (hidden !== null) {
           const place = at.relPath.length ? `'${at.relPath.join('.')}'` : 'the root';
           throw new Error(
@@ -125,12 +127,12 @@ const layeredSql = (
         const relation = relationClampsAt(policy, at, relationPath);
         if (!relation) throw new Error(`toLensWhereSql: '${relationPath}' reaches no relation`);
         const { end, clamps } = relation;
-        const late = clamps.find((clamp) => clamp.layer >= layer);
+        const late = clamps.find((clamp) => clamp.layerIndex >= layerIndex);
         if (late)
           throw new Error(
-            `toLensWhereSql: the root where of layer ${layer + 1} reads '${relationPath}' on the caller's join, whose ON carries a clamp of layer ${late.layer + 1} (${late.isDefault ? `${end.modelName}'s default where` : 'its where'}) — check() reads a where through the clamps of the layers above its own only. Move that clamp into a narrowing above layer ${layer + 1}, or name '${relationPath}' in \`tables\` for a subquery`,
+            `toLensWhereSql: the root where of layer ${layerIndex + 1} reads '${relationPath}' on the caller's join, whose ON carries a clamp of layer ${late.layerIndex + 1} (${late.isModelDefault ? `${end.modelName}'s default where` : 'its where'}) — check() reads a where through the clamps of the layers above its own only. Move that clamp into a narrowing above layer ${layerIndex + 1}, or name '${relationPath}' in \`tables\` for a subquery`,
           );
-        if (clamps.some((clamp) => clamp.isDefault)) {
+        if (clamps.some((clamp) => clamp.isModelDefault)) {
           const model = `${end.mapName}.${end.modelName}`;
           const seen = defaultJoinedAt.get(model);
           const other =
@@ -194,13 +196,20 @@ export const toLensWhereSql = (
       if (prefix) out.relations[prefix] = sql;
       else out.root = sql;
     }
-    if (clamps.model.length) {
+    if (clamps.modelDefault.length) {
       const byMap = ownEntry(
         out.mapDefaults,
         at.mapName,
         (): LensWhereSql['mapDefaults'][string] => ({ models: {} }),
       );
-      const sql = layeredSql(clamps.model, options, `${at.modelName}.`, policy, at, 'default');
+      const sql = layeredSql(
+        clamps.modelDefault,
+        options,
+        `${at.modelName}.`,
+        policy,
+        at,
+        'default',
+      );
       const known = own(byMap.models, at.modelName);
       // A subquery carries the clamps of the path it is reached on: one predicate serves them all
       // only when they agree.

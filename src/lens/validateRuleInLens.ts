@@ -21,13 +21,13 @@ import { arrayFitViolation, leafFitViolations, ruleLiterals } from './fieldFit.t
 import { narrowRuleWithPolicy } from './narrowRule.ts';
 import type { Policy } from './policy';
 import {
+  anchorScope,
+  type LensPathEnd,
   LensRefusal,
-  type LensWalk,
   lensPathEnd,
-  lensRootScope,
+  readLensPath,
   resolvePolicy,
   stepIntoField,
-  unresolvedIssue,
   type VisitScope,
 } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
@@ -67,7 +67,7 @@ const visit = (
 
       let next: VisitScope = scopes[scopes.length - 1];
       let fieldOk = true;
-      let walked: LensWalk | null = null;
+      let walked: LensPathEnd | null = null;
       if ('field' in cond && typeof cond.field === 'string' && cond.field !== '') {
         const step = stepIntoField(policy, scopes, cond.field);
         if ('issue' in step) {
@@ -98,7 +98,7 @@ const visit = (
       // nothing about it — only gate a path that ends ON the declared entry.
       const terminalAllowedValues =
         compared && compared.jsonSubPath.length === 0
-          ? compared.effect.values.get(compared.field)
+          ? compared.effect.allowedValues.get(compared.field)
           : undefined;
 
       // Gate every value-side ref — the RHS `path`, an offset `{ path }`, each magnitude `{ path }` —
@@ -110,26 +110,24 @@ const visit = (
       for (const { ref, role } of valueRefRoles(cond as Record<string, unknown>)) {
         const target = parseScopeRef(ref)
           ? scopeFor(ref)
-          : { scope: lensRootScope(policy), field: ref };
+          : { scope: anchorScope(policy), field: ref };
         if (!target || target.scope.open) continue;
-        const walked = lensPathEnd(policy, target.scope, target.field);
-        if (!walked) {
-          issues.push({
-            path: ref,
-            ...unresolvedIssue(
-              policy,
-              target.scope,
-              target.field,
-              role === 'value'
-                ? 'path (comparison ref) does not resolve through the narrowed lens'
-                : 'offset or magnitude ref does not resolve through the narrowed lens',
-            ),
-          });
+        const read = readLensPath(
+          policy,
+          target.scope,
+          target.field,
+          role === 'value'
+            ? 'path (comparison ref) does not resolve through the narrowed lens'
+            : 'offset or magnitude ref does not resolve through the narrowed lens',
+        );
+        if ('issue' in read) {
+          issues.push({ path: ref, ...read.issue });
           continue;
         }
+        const { entry } = read.end;
         // A ref reads a column; a relation is rows, which the clamp and the field's picks don't
         // scope.
-        if (isRelationEntry(walked.entry)) {
+        if (isRelationEntry(entry)) {
           issues.push({
             path: ref,
             code: 'not_in_lens',
@@ -137,7 +135,7 @@ const visit = (
           });
           continue;
         }
-        const kind = entryKind(walked.entry);
+        const kind = entryKind(entry);
         if (role === 'value' || role === 'shift' || kind === undefined) continue;
         const fits = role === 'whole' ? INTEGER_KINDS.includes(kind) : NUMERIC_KINDS.includes(kind);
         if (!fits)
@@ -243,16 +241,14 @@ const visit = (
       // The fields a relation node orders or aggregates by read its elements.
       if (!next.open)
         for (const ref of elementRefs(cond as Record<string, unknown>)) {
-          if (ref !== '' && !lensPathEnd(policy, next, ref))
-            issues.push({
-              path: ref,
-              ...unresolvedIssue(
-                policy,
-                next,
-                ref,
-                'an orderBy or aggregate field does not resolve through the narrowed lens',
-              ),
-            });
+          if (ref === '') continue;
+          const read = readLensPath(
+            policy,
+            next,
+            ref,
+            'an orderBy or aggregate field does not resolve through the narrowed lens',
+          );
+          if ('issue' in read) issues.push({ path: ref, ...read.issue });
         }
 
       // Value-set validation for leaf rules. Fires whenever the field carries an
@@ -306,7 +302,7 @@ export const validateAndNarrowRule = (
 ): { gate: ValidationResult; narrowed?: Condition } => {
   const policy = resolvePolicy(lensOrNarrowing);
   try {
-    const issues = checkConditionAtVisit(rule, policy, lensRootScope(policy));
+    const issues = checkConditionAtVisit(rule, policy, anchorScope(policy));
     // What the gate admits, narrowRule must be able to narrow: a clamp it can't re-root under a
     // hop the rule crosses is refused here, with its message.
     const narrowed = issues.length === 0 ? narrowRuleWithPolicy(rule, policy) : undefined;

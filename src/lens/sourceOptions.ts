@@ -3,14 +3,20 @@ import { endpointKey, findBridgeBetween } from '../fieldMap/endpointKey';
 import { isRelationEntry } from '../fieldMap/entry';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { LensFieldMap, SourceOption } from '../fieldMap/types';
-import { conditionTouchesBridge, hitsBridge, type MapVisit, walkFieldPath } from '../fieldMap/walk';
+import {
+  conditionTouchesBridge,
+  hitsBridge,
+  type MapVisit,
+  toManyHop,
+  walkFieldPath,
+} from '../fieldMap/walk';
 import { formatPathSegments, pathSegments, readOwnPath } from '../scope';
 import { inverseRelation } from '../toPrisma/relationUtils';
 import { allOf, conjuncts } from '../traverse';
 import type { Condition, Row } from '../types';
 import { narrowAt, prefixConditionFields } from './narrowRule.ts';
 import {
-  clampsOf,
+  clampConditions,
   LensRefusal,
   type Policy,
   relationHops,
@@ -36,7 +42,7 @@ export const toOnePathError = (
 ): string | null => {
   const segments = pathSegments(path);
   const { hops } = relationHops(maps, { mapName, modelName, relPath: [] }, path);
-  const toMany = hops.find((hop, i) => hop.isList && i < segments.length - 1);
+  const toMany = toManyHop(hops.slice(0, segments.length - 1));
   if (toMany) return `${kind} cannot traverse to-many relation '${segments[hops.indexOf(toMany)]}'`;
   if (hops.length === segments.length)
     return `${kind} must end on a scalar column, '${segments.at(-1)}' is a relation`;
@@ -75,7 +81,7 @@ const foldPathGuards = (
     const hopKey = hop.relPath.join('.');
     if (seen.has(hopKey)) continue;
     seen.add(hopKey);
-    for (const where of clampsOf(resolveVisit(policy, hop)))
+    for (const where of clampConditions(resolveVisit(policy, hop)))
       out.push(prefixConditionFields(where, hop.prefix));
   }
 };
@@ -254,17 +260,17 @@ export type SourcePlan = {
  * model's bridge field back. A clamp no inverse can carry is refused.
  * A path source's rows must also be reached down the path, so the inverse is carried where no clamp
  * sits too. A pointer's needn't be, and it drops the clamps of the layer that points
- * (`pointsFrom`). A relation whose map declares no inverse links nothing where no clamp sits: the
+ * (`pointerLayerIndex`). A relation whose map declares no inverse links nothing where no clamp sits: the
  * query offers the rows the clamps admit, reached or not.
  */
 const ancestorClamps = (
   policy: Policy,
   relPath: readonly string[],
   carriedTo: Map<string, Condition | null>,
-  pointsFrom: number | undefined,
+  pointerLayerIndex: number | undefined,
 ): Condition[] => {
   if (relPath.length === 0) return [];
-  const linked = pointsFrom === undefined;
+  const linked = pointerLayerIndex === undefined;
   const visits = visitsOnPath(policy.lens, relPath);
   if (visits.length <= relPath.length)
     throw new LensRefusal(
@@ -282,7 +288,7 @@ const ancestorClamps = (
       carriedTo.set(relPath.slice(0, level + 1).join('.'), value);
     };
     const at = visits[level];
-    const declared = clampsOf(resolveVisit(policy, at), pointsFrom);
+    const declared = clampConditions(resolveVisit(policy, at), pointerLayerIndex);
     const clamps = carried === null ? declared : [...declared, carried];
     if (clamps.length === 0 && !linked) {
       done(null);
@@ -356,9 +362,9 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
   const projection = projectPathsWith(policy);
   // What the clamps above carry down each path, per layer a pointer drops (or none).
   const carried = new Map<number | undefined, Map<string, Condition | null>>();
-  const carriedFor = (pointsFrom: number | undefined): Map<string, Condition | null> => {
-    const kept = carried.get(pointsFrom) ?? new Map<string, Condition | null>();
-    carried.set(pointsFrom, kept);
+  const carriedFor = (pointerLayerIndex: number | undefined): Map<string, Condition | null> => {
+    const kept = carried.get(pointerLayerIndex) ?? new Map<string, Condition | null>();
+    carried.set(pointerLayerIndex, kept);
     return kept;
   };
   return shownVisits(policy).flatMap(({ path, at, effect }) => {
@@ -366,7 +372,7 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
     return Object.keys(visit.sources).map((field) => {
       const label = own(visit.sourceLabels, field);
       const groupBy = own(visit.sourceGroupBys, field);
-      const fromModel = Object.hasOwn(visit.sourceFrom, field);
+      const isPointer = Object.hasOwn(visit.sourceFrom, field);
       const source = effect.sources.get(field);
       const wheres = (source?.wheres ?? []).map(({ where }) => narrowAt(where, policy, at));
       // Relations below the path keep every layer's narrowing, a pointer's included.
@@ -375,8 +381,13 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
       // A pointer drops what the path above carries in the layer that points, and only there:
       // every layer before or after it still carries, and later layers' clamps still read through
       // the pointing layer, so no layer's narrowing is lost.
-      const pointsFrom = source?.pointsFrom;
-      const above = ancestorClamps(policy, at.relPath, carriedFor(pointsFrom), pointsFrom);
+      const pointerLayerIndex = source?.pointerLayerIndex;
+      const above = ancestorClamps(
+        policy,
+        at.relPath,
+        carriedFor(pointerLayerIndex),
+        pointerLayerIndex,
+      );
       const eligibility = [
         ...above,
         ...wheres,
@@ -419,7 +430,7 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
         at,
         visit,
         field,
-        ...(fromModel && { from: 'mapDefaults' as const }),
+        ...(isPointer && { from: 'mapDefaults' as const }),
         ...(label !== undefined && { label }),
         ...(groupBy !== undefined && { groupBy }),
         where,

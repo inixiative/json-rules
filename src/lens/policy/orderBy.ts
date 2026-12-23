@@ -6,7 +6,7 @@ import type { OrderBy } from '../../types.ts';
 import type { ValidationIssue } from '../../validation';
 import { orderByShapeIssues } from '../../window';
 import { resolvePolicyPath } from './lensPath.ts';
-import { refusedOrderBy } from './refusals.ts';
+import { LensRefusal } from './lensRefusal.ts';
 import type { Policy, PolicyLayer } from './types.ts';
 
 // What is wrong with one order key at a visit, on the surface the layer reads.
@@ -49,16 +49,16 @@ const orderKeyIssue = (
     };
   // A row without the related one has no value to order by; the database puts it last only where
   // the column takes `nulls: 'last'`, which a required column doesn't.
-  const optional = crossed.findIndex((hop) => hop.entry.isRequired === false);
-  if (optional !== -1 && terminal.entry.isRequired === true) {
+  const optionalIndex = crossed.findIndex((hop) => hop.entry.isRequired === false);
+  if (optionalIndex !== -1 && terminal.entry.isRequired === true) {
     const relation = crossed
-      .slice(0, optional + 1)
+      .slice(0, optionalIndex + 1)
       .map((hop) => hop.field)
       .join('.');
-    const key = optional === 0 ? crossed[0]?.entry.fromFields?.[0] : undefined;
+    const foreignKey = optionalIndex === 0 ? crossed[0]?.entry.fromFields?.[0] : undefined;
     return {
       code: 'wrong_kind',
-      message: `'${field}' is a required column behind the optional relation '${relation}': a row with none has no place every rail agrees on; order by a nullable column${key ? ` (as '${key}')` : ''}`,
+      message: `'${field}' is a required column behind the optional relation '${relation}': a row with none has no place every rail agrees on; order by a nullable column${foreignKey ? ` (as '${foreignKey}')` : ''}`,
     };
   }
   // A later layer reads a related row through its parent's clamps, and no rail can order by a
@@ -100,6 +100,6 @@ export const readOrderBy = (
 ): OrderBy | null => {
   if (orderBy === undefined) return null;
   const [issue] = orderByIssues(orderBy, above, at, 'orderBy');
-  if (issue) throw refusedOrderBy(issue);
+  if (issue) throw new LensRefusal(`the lens refuses an orderBy: ${issue.message}`, issue.code);
   return orderBy.length ? orderBy : null;
 };

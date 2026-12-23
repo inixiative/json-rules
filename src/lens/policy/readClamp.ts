@@ -3,13 +3,13 @@ import type { Condition } from '../../types.ts';
 import { narrowAt } from '../narrowRule.ts';
 import { checkConditionAtVisit } from '../validateRuleInLens.ts';
 import { clampRefusal } from './clampRefs.ts';
-import { unshownClamp } from './refusals.ts';
+import { LensRefusal } from './lensRefusal.ts';
 import type { LayeredWhere, PolicyLayer } from './types.ts';
 
 /**
  * A layer's own condition as it reads at a visit: through the layers above, so every relation it
  * crosses carries their clamps, as a rule's do. One that reads what they don't show, or a row other
- * than its own, is refused. The first narrowing's reads the menu, which clamps nothing.
+ * than its own, is refused. The first narrowing's may read all the maps declare, clamped by nothing.
  */
 export const readClamp = (
   where: Condition,
@@ -19,8 +19,12 @@ export const readClamp = (
 ): LayeredWhere => {
   const refusal = clampRefusal(where, onRootRow);
   if (refusal) throw refusal;
-  if (index === 0) return { where, narrowed: where, layer: index };
+  if (index === 0) return { where, narrowed: where, layerIndex: index };
   const [unshown] = checkConditionAtVisit(where, above, at);
-  if (unshown) throw unshownClamp(unshown);
-  return { where, narrowed: narrowAt(where, above, at), layer: index };
+  if (unshown)
+    throw new LensRefusal(
+      `a later layer's clamp reads what its parent does not show: '${unshown.path}' ${unshown.message}`,
+      unshown.code,
+    );
+  return { where, narrowed: narrowAt(where, above, at), layerIndex: index };
 };

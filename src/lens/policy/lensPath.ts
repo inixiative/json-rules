@@ -2,20 +2,21 @@ import { toManyHopError } from '../../errors';
 import { isJsonEntry } from '../../fieldMap/entry';
 import type { FieldMapEntry } from '../../fieldMap/types';
 import { type MapVisit, toManyHop, walkMaps } from '../../fieldMap/walk.ts';
-import { pathSegments } from '../../scope';
-import { relationHops } from './relationHops.ts';
+import { formatPathSegments, pathSegments } from '../../scope';
 import { resolveVisit } from './resolveVisit.ts';
 import type { Policy, VisitEffect } from './types.ts';
-import { isFieldVisible, isOmitted } from './visitEffect.ts';
+import { isFieldShown, isOmitted } from './visitEffect.ts';
 
 /** The first relation a path crosses from a visit that is not shown there (off, or omitted), as
  *  its dotted prefix; null when every relation it crosses is shown. Columns are not its concern. */
-export const hiddenHop = (policy: Policy, from: MapVisit, path: string): string | null => {
-  let at = from;
-  for (const hop of relationHops(policy.lens.maps, from, path).hops) {
-    if (!resolveVisit(policy, at).relations.has(hop.relPath[at.relPath.length])) return hop.prefix;
-    at = hop;
-  }
+export const hiddenRelationPrefix = (
+  policy: Policy,
+  from: MapVisit,
+  path: string,
+): string | null => {
+  for (const { index, field, at, next } of walkMaps(policy.lens.maps, from, path))
+    if (next && !resolveVisit(policy, at).shownRelations.has(field))
+      return formatPathSegments(pathSegments(path).slice(0, index + 1));
   return null;
 };
 
@@ -39,7 +40,7 @@ export type LensPathResolution =
   | { outcome: 'resolved'; hops: LensPathHop[]; terminal: LensPathHop; jsonSubPath: string[] }
   | { outcome: 'hidden' | 'missing' | 'pastScalar'; index: number; hops: LensPathHop[] };
 
-/** A path's resolution, with the effect of each visit it read: the last is where it stopped. */
+/** A path's resolution, with the effect of the visit each declared segment is read at. */
 export const resolvePolicyPath = (
   policy: Policy,
   from: MapVisit,
@@ -56,7 +57,7 @@ export const resolvePolicyPath = (
     if (!entry) return stop('missing', index);
     const effect = resolveVisit(policy, at);
     effects.push(effect);
-    if (!isFieldVisible(effect, field)) return stop('hidden', index);
+    if (!isFieldShown(effect, field)) return stop('hidden', index);
     const relPath = [...at.relPath];
     const hop: LensPathHop = { field, entry, mapName: at.mapName, model: at.modelName, relPath };
     hops.push(hop);
@@ -71,60 +72,47 @@ export const resolvePolicyPath = (
   return stop('missing', segments.length);
 };
 
-/** Where a path ends through the lens: the visit it is read at, the field there and its entry. */
-export type LensWalk = MapVisit & {
-  field: string;
-  entry: FieldMapEntry;
+/** Where a path ends through the lens: its last hop, and the effect of the visit it is read at. */
+export type LensPathEnd = LensPathHop & {
   effect: VisitEffect;
   hops: LensPathHop[];
   /** Segments consumed below a Json boundary — empty when the path ends on the declared entry. */
   jsonSubPath: string[];
 };
 
-/** Where a path ends through the lens; null when it doesn't resolve or continues past a to-many
- *  relation (`unresolvedIssue` says which). */
-export const lensPathEnd = (policy: Policy, from: MapVisit, path: string): LensWalk | null => {
-  const { resolution, effects } = resolvePolicyPath(policy, from, path);
-  if (resolution.outcome !== 'resolved' || toManyHop(resolution.hops.slice(0, -1))) return null;
-  const { hops, terminal, jsonSubPath } = resolution;
-  const { mapName, model: modelName, relPath, field, entry } = terminal;
-  return {
-    mapName,
-    modelName,
-    relPath,
-    field,
-    entry,
-    effect: effects[hops.length - 1],
-    hops,
-    jsonSubPath,
-  };
-};
-
-/** The issue for a path `lensPathEnd` refuses: `message`, or — when it stops at a relation the lens
- *  doesn't turn on — how to turn it on, or — when it reads through a to-many relation — the
- *  arrayOperator form the compilers point at. */
-export const unresolvedIssue = (
+/** Where a path ends through the lens, or why it can't be read there: `message`, or — when it reads
+ *  through a to-many relation — the arrayOperator form the compilers point at, or — when it stops
+ *  at a relation the lens doesn't turn on — how to turn it on. */
+export const readLensPath = (
   policy: Policy,
   from: MapVisit,
   path: string,
   message: string,
-): { code: 'not_in_lens'; message: string } => {
-  const code = 'not_in_lens';
+): { end: LensPathEnd } | { issue: { code: 'not_in_lens'; message: string } } => {
   const { resolution, effects } = resolvePolicyPath(policy, from, path);
   const segments = pathSegments(path);
+  const upTo = (index: number): string => formatPathSegments(segments.slice(0, index + 1));
+  const refuse = (why: string) => ({ issue: { code: 'not_in_lens' as const, message: why } });
   if (resolution.outcome === 'resolved') {
-    const toMany = toManyHop(resolution.hops.slice(0, -1));
-    if (!toMany) return { code, message };
-    const prefix = segments.slice(0, resolution.hops.indexOf(toMany) + 1).join('.');
-    return { code, message: toManyHopError(path, { prefix }).message };
+    const { hops, terminal, jsonSubPath } = resolution;
+    const toMany = toManyHop(hops.slice(0, -1));
+    if (toMany) return refuse(toManyHopError(path, { prefix: upTo(hops.indexOf(toMany)) }).message);
+    return { end: { ...terminal, effect: effects[hops.length - 1], hops, jsonSubPath } };
   }
-  if (resolution.outcome !== 'hidden') return { code, message };
-  const stopped = effects[resolution.index];
-  const field = segments[resolution.index];
-  if (!stopped.relationFields.has(field) || isOmitted(stopped, field)) return { code, message };
-  const relation = segments.slice(0, resolution.index + 1).join('.');
-  return {
-    code,
-    message: `'${relation}' is a relation the lens does not turn on (turn it on with \`relations\`)`,
-  };
+  if (resolution.outcome !== 'hidden') return refuse(message);
+  const { index } = resolution;
+  const isOff =
+    effects[index].declaredRelations.has(segments[index]) &&
+    !isOmitted(effects[index], segments[index]);
+  return refuse(
+    isOff
+      ? `'${upTo(index)}' is a relation the lens does not turn on (turn it on with \`relations\`)`
+      : message,
+  );
+};
+
+/** Where a path ends through the lens; null when `readLensPath` refuses it. */
+export const lensPathEnd = (policy: Policy, from: MapVisit, path: string): LensPathEnd | null => {
+  const read = readLensPath(policy, from, path, '');
+  return 'end' in read ? read.end : null;
 };

@@ -1,33 +1,29 @@
-import type { LensFieldMap } from '../../fieldMap/types';
+import type { FieldMapEntry, LensFieldMap } from '../../fieldMap/types';
 import { type MapVisit, walkMaps } from '../../fieldMap/walk.ts';
 import { formatPathSegments, pathSegments } from '../../scope';
 import type { Lens } from '../types.ts';
 
-/** A relation a path crosses: the visit it reaches, its dotted prefix, and whether it's to-many. */
-export type RelationHop = MapVisit & { prefix: string; isList: boolean };
+/** A relation a path crosses: the visit it reaches, its entry, and the path up to it. */
+export type RelationHop = MapVisit & { entry: FieldMapEntry; prefix: string };
 
 /**
  * The relations a path crosses from a visit, read from the field maps — clamps apply to a relation
  * whether or not it is visible, so this walk does not gate. It stops at the first segment that
  * isn't a relation; `end` is the visit the last segment reaches when every segment is one.
- * `prefix` is prepended to each hop's dotted prefix (a `$`-scope ref).
+ * `scopePrefix` starts each hop's `prefix` (a `$`-scope ref).
  */
 export const relationHops = (
   maps: Record<string, LensFieldMap>,
   from: MapVisit,
   path: string | readonly string[],
-  prefix = '',
+  scopePrefix = '',
 ): { hops: RelationHop[]; end: MapVisit | null } => {
   const segments = typeof path === 'string' ? pathSegments(path) : path;
   const hops: RelationHop[] = [];
-  for (const { index, field, at, entry, next } of walkMaps(maps, from, segments)) {
+  for (const { index, entry, next } of walkMaps(maps, from, segments)) {
     if (!entry || !next) break;
-    hops.push({
-      ...next,
-      relPath: [...at.relPath, field],
-      prefix: `${prefix}${formatPathSegments(segments.slice(0, index + 1))}`,
-      isList: entry.isList === true,
-    });
+    const prefix = `${scopePrefix}${formatPathSegments(segments.slice(0, index + 1))}`;
+    hops.push({ ...next, entry, prefix });
   }
   return { hops, end: hops.length === segments.length ? (hops.at(-1) ?? null) : null };
 };
@@ -40,7 +36,8 @@ export const anchorVisit = (lens: Lens): MapVisit => ({
 });
 
 /** The visits down a relation path from the lens's anchor, the anchor first. */
-export const visitsOnPath = (lens: Lens, relationPath: string | readonly string[]): MapVisit[] => [
-  anchorVisit(lens),
-  ...relationHops(lens.maps, anchorVisit(lens), relationPath).hops,
-];
+export const visitsOnPath = (lens: Lens, relationPath: string | readonly string[]): MapVisit[] => {
+  const visits = [anchorVisit(lens)];
+  for (const { next } of walkMaps(lens.maps, visits[0], relationPath)) if (next) visits.push(next);
+  return visits;
+};

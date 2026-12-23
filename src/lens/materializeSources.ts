@@ -5,7 +5,14 @@ import { type MapVisit, walkMaps } from '../fieldMap/walk';
 import { pathSegments, readOwnPath } from '../scope';
 import { allOf } from '../traverse';
 import type { Row } from '../types';
-import { clampsOf, type Policy, resolvePolicy, resolveVisit, visitsOnPath } from './policy';
+import {
+  clampConditions,
+  type Policy,
+  resolvePolicy,
+  resolveVisit,
+  visitPath,
+  visitsOnPath,
+} from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import {
@@ -92,10 +99,10 @@ const rowsAtPath = (
   const levels = visitsOnPath(policy.lens, relPath);
   const admitted = (level: number, candidates: readonly Row[]): Row[] => {
     const visit = levels[level];
-    const clamps = clampsOf(resolveVisit(policy, visit));
+    const clamps = clampConditions(resolveVisit(policy, visit));
     const where = allOf(clamps);
     const reads = clamps.flatMap(readPaths);
-    const at = [policy.lens.model, ...relPath.slice(0, level)].join('.');
+    const at = visitPath(policy.lens, visit.relPath);
     return candidates.filter((row) => {
       requireReads(policy, visit, row, at, reads);
       return check(where, row, options) === true;
@@ -104,7 +111,7 @@ const rowsAtPath = (
   let current = admitted(0, rows);
   for (const [level, segment] of relPath.entries()) {
     const next: Row[] = [];
-    const at = [policy.lens.model, ...relPath.slice(0, level)].join('.');
+    const at = visitPath(policy.lens, levels[level].relPath);
     for (const row of current) {
       // The path's own relation is a read too: present, and one row or a list as declared.
       requireReads(policy, levels[level], row, at, [segment]);

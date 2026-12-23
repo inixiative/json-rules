@@ -17,7 +17,7 @@ import {
   NO_VALUE_OPERATORS,
   RANGE_OPERATORS,
 } from '../operatorCatalog';
-import { parseScopeRef } from '../scope';
+import { fieldScopeRef } from '../scope';
 import type { AggregateMode, WindowFields } from '../types';
 import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
@@ -45,19 +45,16 @@ export const validateAggregateReads = (
   validateGroupStep(rule, path, context, depth, 'Aggregate rules');
   validateWindow(rule, path, context, depth);
 
-  if (typeof rule.field !== 'string') {
-    pushIssue(context, `${path}.field`, 'field_required', 'Aggregate rule requires a string field');
-  }
-  validateField(rule, path, context, depth);
+  validateField(rule, 'Aggregate rule requires a string field', path, context, depth);
 
   if (!isPlainObject(rule.aggregate)) {
     pushIssue(context, `${path}.aggregate`, 'invalid_aggregate', 'aggregate must be an object');
     return null;
   }
 
-  const agg = rule.aggregate as Record<string, unknown>;
+  const agg = rule.aggregate;
   refuseUnknownKeys(agg, AGGREGATE_KEYS, 'aggregate', `${path}.aggregate`, context);
-  if ('field' in agg && agg.field !== undefined && typeof agg.field !== 'string') {
+  if (agg.field !== undefined && typeof agg.field !== 'string') {
     pushIssue(
       context,
       `${path}.aggregate.field`,
@@ -66,15 +63,14 @@ export const validateAggregateReads = (
     );
   }
 
-  if ('condition' in rule && rule.condition !== undefined) {
-    if (context.target === 'toSql') {
+  if (rule.condition !== undefined) {
+    if (context.target === 'toSql')
       pushIssue(
         context,
         `${path}.condition`,
         'unsupported_sql_aggregate_condition',
-        `Aggregate condition filtering is not supported by toSql(); use check() or toPrisma()`,
+        'Aggregate condition filtering is not supported by toSql(); use check() or toPrisma()',
       );
-    }
     enterScope(context, depth, rule.field, true);
     validateCondition(rule.condition, `${path}.condition`, context, depth + 1);
   }
@@ -89,33 +85,23 @@ export const validateAggregateKind = (
   path: string,
   context: ValidationContext,
   depth: number,
-  mode: unknown,
+  mode: 'sum' | 'avg',
 ): void => {
-  if (!isNumericAggregateMode(mode)) return;
-
   const { coerceType } = rule;
-  const map = context.map;
-  const rawField = typeof rule.field === 'string' ? rule.field : undefined;
-  const scoped = rawField ? parseScopeRef(rawField) : null;
-  const scopeModel =
-    scoped !== null ? context.scopeModels[depth - scoped.depth] : context.scopeModels[depth - 1];
-  const field = scoped !== null ? scoped.path : rawField;
-  const target = map && scopeModel && field ? relationTarget(field, map, scopeModel) : undefined;
+  const { map } = context;
+  const ref = typeof rule.field === 'string' ? rule.field : '';
+  const { depth: scope, path: field } = fieldScopeRef(ref);
+  const model = context.scopeModels[depth - scope];
+  const target = map && model ? relationTarget(field, map, model) : null;
 
   // validateGroupStep already reported any non-numeric relation column on toPrisma.
   if (coerceType === undefined && context.target === 'toPrisma' && target) return;
 
   const itemField = (rule.aggregate as { field?: unknown } | undefined)?.field;
-  let item: ReturnType<typeof fieldEntry>;
-  if (map && scopeModel && field) {
-    if (target) {
-      item = typeof itemField === 'string' ? fieldEntry(itemField, map, target) : undefined;
-    } else {
-      item = fieldEntry(field, map, scopeModel);
-    }
-  }
+  const itemRef = target ? itemField : field;
+  const item = typeof itemRef === 'string' ? fieldEntry(itemRef, map, target ?? model) : undefined;
 
-  if (target && item && !isRelationEntry(item) && item.isList) {
+  if (target && item?.isList && !isRelationEntry(item)) {
     pushIssue(
       context,
       `${path}.aggregate.field`,
@@ -125,10 +111,9 @@ export const validateAggregateKind = (
     return;
   }
 
-  const storedKind = item && !isRelationEntry(item) ? (valueKind(item) ?? null) : null;
   const issue = numericAggregateKindIssue(
     mode,
-    storedKind,
+    (item && valueKind(item)) ?? null,
     coerceType,
     target ? `${path}.aggregate.field` : `${path}.field`,
     `${path}.coerceType`,
@@ -140,36 +125,46 @@ export const validateAggregateKind = (
 // shape, a null against equals / notEquals the is-null sentinel. A list pick's contains /
 // notContains ask for a member, any one value.
 const validatePickValue = (
-  rule: Record<string, unknown>,
+  value: unknown,
+  operator: string,
+  list: boolean,
   path: string,
   context: ValidationContext,
-  depth: number,
-  list: boolean,
 ): void => {
-  const operator = rule.operator as Operator;
-  if (NO_VALUE_OPERATORS.includes(operator)) {
-    forbidValueAndPath(rule, path, context);
+  if (!list) {
+    validateValueShape(getValueShape(operator, 'field'), value, operator, path, context);
     return;
   }
-  if (validateSource(rule, path, context, depth, true) === null) return;
-  if (typeof rule.path === 'string' || typeof rule.bind === 'string') return;
-  if (list) {
-    if (Array.isArray(rule.value))
+  if (Array.isArray(value))
+    pushIssue(
+      context,
+      path,
+      'invalid_aggregate_value',
+      `'${operator}' asks whether the picked values hold one value, not a list`,
+    );
+};
+
+// A sum or an average compares with a number, a range with two. Against null, equals / notEquals
+// ask whether there is one, as on a field.
+const validateNumberValue = (
+  value: unknown,
+  operator: string,
+  path: string,
+  context: ValidationContext,
+): void => {
+  if (RANGE_OPERATORS.includes(operator)) {
+    if (!isNumericRange(value))
       pushIssue(
         context,
-        `${path}.value`,
-        'invalid_aggregate_value',
-        `'${operator}' asks whether the picked values hold one value, not a list`,
+        path,
+        'invalid_range_value',
+        `Operator '${operator}' requires a two-item numeric range`,
       );
     return;
   }
-  validateValueShape(
-    getValueShape(operator, 'field'),
-    rule.value,
-    operator,
-    `${path}.value`,
-    context,
-  );
+  if (typeof value === 'number' || (value === null && EQUALITY_OPERATORS.includes(operator)))
+    return;
+  pushIssue(context, path, 'invalid_aggregate_value', 'Aggregate rule value must be a number');
 };
 
 export const validateAggregateRule = (
@@ -198,11 +193,13 @@ export const validateAggregateRule = (
   const pick = agg.mode === 'pick';
   // A pick reads each picked value as its coerceType: any kind.
   if (pick) validateCoerceTypeName(rule, path, context);
-  else validateAggregateKind(rule, path, context, depth, agg.mode);
+  else if (isNumericAggregateMode(agg.mode))
+    validateAggregateKind(rule, path, context, depth, agg.mode);
 
+  const operator = rule.operator as Operator;
   const list = pick && !picksOne(rule as WindowFields);
-  const operators = getAggregateOperators(pick ? 'pick' : undefined, { list });
-  if (!operators.includes(rule.operator as Operator)) {
+  const operators = getAggregateOperators(agg.mode as AggregateMode, { list });
+  if (!operators.includes(operator)) {
     pushIssue(
       context,
       `${path}.operator`,
@@ -213,53 +210,26 @@ export const validateAggregateRule = (
     );
     return;
   }
-  if (pick) {
-    validatePickValue(rule, path, context, depth, list);
-    return;
-  }
-  if (NO_VALUE_OPERATORS.includes(rule.operator as string)) {
+  if (NO_VALUE_OPERATORS.includes(operator)) {
     forbidValueAndPath(rule, path, context);
     return;
   }
-
-  if (context.target === 'toPrisma' && typeof rule.path === 'string') {
+  // toPrisma refuses a pick by its mode.
+  if (!pick && context.target === 'toPrisma' && typeof rule.path === 'string')
     pushIssue(
       context,
       `${path}.path`,
       'unsupported_prisma_aggregate_path',
       aggregatePathUnsupported(rule.path).message,
     );
-  }
 
   // The comparison column is judged above, as a field rule's is by validateFieldRule.
-  if (validateSource(rule, path, context, depth, true) === null) return;
-  if (typeof rule.path === 'string' || typeof rule.bind === 'string') return;
-
-  const value = rule.value;
-  if (RANGE_OPERATORS.includes(rule.operator as string)) {
-    if (!isNumericRange(value)) {
-      pushIssue(
-        context,
-        `${path}.value`,
-        'invalid_range_value',
-        `Operator '${rule.operator}' requires a two-item numeric range`,
-      );
-    }
-  } else {
-    // Against null, equals / notEquals ask whether the aggregate has a number, as on a field.
-    const isNullSentinel = value === null && EQUALITY_OPERATORS.includes(rule.operator as Operator);
-    if (typeof value !== 'number' && !isNullSentinel) {
-      pushIssue(
-        context,
-        `${path}.value`,
-        'invalid_aggregate_value',
-        `Aggregate rule value must be a number`,
-      );
-    }
-  }
+  if (validateSource(rule, path, context, depth, true) !== 'value') return;
+  if (pick) validatePickValue(rule.value, operator, list, `${path}.value`, context);
+  else validateNumberValue(rule.value, operator, `${path}.value`, context);
 };
 
-const isNumericRange = (value: unknown): value is [number, number] =>
+const isNumericRange = (value: unknown): boolean =>
   Array.isArray(value) &&
   value.length === 2 &&
   typeof value[0] === 'number' &&

@@ -5,14 +5,17 @@ import { rowRef, SOURCE_FORMS } from '../valueSource';
 import { pushIssue } from './context';
 import type { ValidationContext } from './types';
 
+// `missing` is the message for a rule with no field, or null where one may be left out.
 export const validateField = (
   rule: Record<string, unknown>,
+  missing: string | null,
   path: string,
   context: ValidationContext,
   depth: number,
 ): void => {
   if (typeof rule.field === 'string')
     validateRef(rule.field, 'field', `${path}.field`, context, depth);
+  else if (missing) pushIssue(context, `${path}.field`, 'field_required', missing);
 };
 
 const validateRef = (
@@ -91,7 +94,7 @@ export const validateSource = (
       'invalid_value_source',
       'bindOptional is a boolean beside bind',
     );
-  if (form === 'value' && holdsReservedKey(source.value)) {
+  if (holdsReservedKey(source.value)) {
     pushIssue(
       context,
       `${at}.value`,
@@ -111,8 +114,7 @@ export const rejectSqlRowRange = (
   path: string,
   context: ValidationContext,
 ): void => {
-  if (context.target !== 'toSql' || !RANGE_OPERATORS.includes(operator)) return;
-  if (!rowRef(rule)) return;
+  if (context.target !== 'toSql' || !RANGE_OPERATORS.includes(operator) || !rowRef(rule)) return;
   pushIssue(
     context,
     `${path}.path`,
@@ -126,13 +128,7 @@ export const forbidValueAndPath = (
   path: string,
   context: ValidationContext,
 ): void => {
-  if ('value' in rule && rule.value !== undefined) {
-    pushIssue(context, `${path}.value`, 'unexpected_value', 'Rule does not accept value');
-  }
-  if ('path' in rule && rule.path !== undefined) {
-    pushIssue(context, `${path}.path`, 'unexpected_path', 'Rule does not accept path');
-  }
-  if ('bind' in rule && rule.bind !== undefined) {
-    pushIssue(context, `${path}.bind`, 'unexpected_bind', 'Rule does not accept bind');
-  }
+  for (const form of ['value', 'path', 'bind'])
+    if (rule[form] !== undefined)
+      pushIssue(context, `${path}.${form}`, `unexpected_${form}`, `Rule does not accept ${form}`);
 };

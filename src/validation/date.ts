@@ -4,7 +4,6 @@ import { parseDateValue } from '../date';
 import { DEFAULT_ZONE, isDateExpr } from '../dateExpr';
 import { rangeExprRequired, unknownOperator } from '../errors';
 import { isOrderedValue } from '../number';
-import type { DateOperator } from '../operator';
 import {
   catalogEntry,
   comparatorOf,
@@ -12,13 +11,13 @@ import {
   getValueShape,
   isDayName,
   isOperatorSupportedForTarget,
-  WINDOW_OPERATORS,
 } from '../operatorCatalog';
 import { columnCompareError, dateColumnCompare } from '../toPrisma/columnRef';
 import {
   canRawWhereDateColumnCompare,
   canRawWhereDateField,
 } from '../toPrisma/rawWhere/capabilities';
+import type { RawWhereTerminal } from '../toPrisma/rawWhere/terminal';
 import type { DateRule } from '../types';
 import { pushIssue, targetSlug } from './context';
 import { validateDateExpr } from './dateExpr';
@@ -33,10 +32,7 @@ export const validateDateRule = (
   context: ValidationContext,
   depth: number,
 ): void => {
-  if (typeof rule.field !== 'string') {
-    pushIssue(context, `${path}.field`, 'field_required', 'Date rule requires a string field');
-  }
-  validateField(rule, path, context, depth);
+  validateField(rule, 'Date rule requires a string field', path, context, depth);
 
   if (typeof rule.dateOperator !== 'string' || !catalogEntry(rule.dateOperator, 'date')) {
     pushIssue(
@@ -48,30 +44,50 @@ export const validateDateRule = (
     return;
   }
 
-  const operator = rule.dateOperator as DateOperator;
-  const terminal = rawWhereTerminalFor(rule, context, depth);
-  const dateRawWhereTerminal = canRawWhereDateField(terminal, context.map) ? terminal : null;
-  validateOffset(rule, 'date', operator, path, context, depth, dateRawWhereTerminal);
+  const operator = rule.dateOperator;
+  const fieldTerminal = rawWhereTerminalFor(rule, context, depth);
+  const terminal = canRawWhereDateField(fieldTerminal, context.map) ? fieldTerminal : null;
+  validateOffset(rule, 'date', operator, path, context, depth, terminal);
   const clockProblem = clockFloorProblem(rule.value, writtenOffset(rule.offset));
   if (clockProblem) pushIssue(context, path, 'clock_unit_below_floor', clockProblem);
 
-  const rawWhereDateOpSupported =
-    dateRawWhereTerminal !== null && isOperatorSupportedForTarget(operator, 'date', 'toSql');
-  if (!isOperatorSupportedForTarget(operator, 'date', context.target) && !rawWhereDateOpSupported) {
+  // A rawWhere leaf compiles as SQL.
+  if (!isOperatorSupportedForTarget(operator, 'date', terminal ? 'toSql' : context.target))
     pushIssue(
       context,
       `${path}.dateOperator`,
       `unsupported_${targetSlug(context.target)}_date_operator`,
       `Date operator '${operator}' is not supported by ${context.target}()`,
     );
+
+  const comparesColumn = comparatorOf(operator, 'date') !== undefined;
+  const form = validateSource(rule, path, context, depth, comparesColumn);
+  if (form === null) return;
+  rejectSqlRowRange(rule, operator, path, context);
+  if (context.target === 'toPrisma' && typeof rule.path === 'string' && comparesColumn) {
+    const model = context.scopeModels[depth - 1];
+    const nested = depth > 1;
+    const compare = dateColumnCompare(rule as unknown as DateRule, context.map, model, {
+      nested,
+      inStep: context.stepScopes[depth - 1],
+    });
+    if (
+      'problem' in compare &&
+      !canRawWhereDateColumnCompare(rule, terminal, context.map, model, nested)
+    )
+      pushIssue(
+        context,
+        `${path}.path`,
+        'unsupported_prisma_path',
+        columnCompareError(rule.path, compare.problem).message,
+      );
   }
+  if (form !== 'value') return;
 
+  const { value } = rule;
   const shape = getValueShape(operator, 'date');
-
   if (shape === 'dayList') {
-    if (validateSource(rule, path, context, depth) !== 'value') return;
-    const days = rule.value;
-    if (!Array.isArray(days) || !days.every((day) => typeof day === 'string' && isDayName(day)))
+    if (!Array.isArray(value) || !value.every((day) => typeof day === 'string' && isDayName(day)))
       pushIssue(
         context,
         `${path}.value`,
@@ -80,104 +96,57 @@ export const validateDateRule = (
       );
     return;
   }
-
-  const allowDateColumnCompare = comparatorOf(operator, 'date') !== undefined;
-  if (validateSource(rule, path, context, depth, allowDateColumnCompare) === null) return;
-  rejectSqlRowRange(rule, operator, path, context);
-  if (context.target === 'toPrisma' && typeof rule.path === 'string' && allowDateColumnCompare) {
-    const compare = dateColumnCompare(
-      rule as unknown as DateRule,
-      context.map,
-      context.scopeModels[depth - 1],
-      { nested: depth > 1, inStep: context.stepScopes[depth - 1] === true },
-    );
-    if ('problem' in compare) {
-      const rawWhereSupported = canRawWhereDateColumnCompare(
-        rule,
-        dateRawWhereTerminal,
-        context.map,
-        context.scopeModels[depth - 1],
-        depth > 1,
-      );
-      if (!rawWhereSupported) {
-        pushIssue(
-          context,
-          `${path}.path`,
-          'unsupported_prisma_path',
-          columnCompareError(rule.path, compare.problem).message,
-        );
-      }
-    }
-  }
-  if (typeof rule.path === 'string' || typeof rule.bind === 'string') return;
-
-  // Structured date expressions: ago/ahead, this/last/next, start/end.
-  if (isDateExpr(rule.value)) {
-    validateDateExpr(rule.value, operator, `${path}.value`, context, depth, dateRawWhereTerminal);
-    return;
-  }
-
-  if (WINDOW_OPERATORS.includes(operator)) {
-    // The range operators only accept an expression range (period or rolling), not a literal pair.
+  // A window takes an expression range (period or rolling) only, not a literal pair.
+  if (shape === 'dateWindow' && !isDateExpr(value)) {
     pushIssue(context, `${path}.value`, 'invalid_date_range', rangeExprRequired(operator).message);
     return;
   }
-
-  if (shape === 'dateRange') {
-    if (!isDateRangeOrExprPair(rule.value)) {
-      pushIssue(
-        context,
-        `${path}.value`,
-        'invalid_date_range',
-        `Date operator '${operator}' requires a two-item date range`,
-      );
-      return;
-    }
-    (rule.value as unknown[]).forEach((item, i) => {
-      if (isDateExpr(item)) {
-        validateDateExpr(
-          item,
-          operator,
-          `${path}.value[${i}]`,
-          context,
-          depth,
-          dateRawWhereTerminal,
-        );
-      } else if (isOrderedValue(item) && !isValid(parseDateValue(item, DEFAULT_ZONE))) {
-        pushIssue(
-          context,
-          `${path}.value[${i}]`,
-          'invalid_date_value',
-          `Date operator '${operator}' value '${String(item)}' does not parse as a date`,
-        );
-      }
-    });
+  if (shape !== 'dateRange' || isDateExpr(value)) {
+    validateDateValue(value, operator, `${path}.value`, context, depth, terminal);
     return;
   }
-
-  if (!isOrderedValue(rule.value)) {
+  if (!isDatePair(value)) {
     pushIssue(
       context,
       `${path}.value`,
+      'invalid_date_range',
+      `Date operator '${operator}' requires a two-item date range`,
+    );
+    return;
+  }
+  value.forEach((end, i) => {
+    validateDateValue(end, operator, `${path}.value[${i}]`, context, depth, terminal);
+  });
+};
+
+// One date: an expression (ago/ahead, this/last/next, start/end), or a literal that must parse,
+// since one that doesn't would persist clean and then fail at evaluation.
+const validateDateValue = (
+  value: unknown,
+  operator: string,
+  path: string,
+  context: ValidationContext,
+  depth: number,
+  terminal: RawWhereTerminal | null,
+): void => {
+  if (isDateExpr(value)) validateDateExpr(value, operator, path, context, depth, terminal);
+  else if (!isOrderedValue(value))
+    pushIssue(
+      context,
+      path,
       'invalid_date_value',
       `Date operator '${operator}' requires a date-like value`,
     );
-    return;
-  }
-
-  // A date-like value must actually parse — a string that survives validation but
-  // fails the compilers/check() would persist clean and then fail at evaluation.
-  if (!isValid(parseDateValue(rule.value, DEFAULT_ZONE))) {
+  else if (!isValid(parseDateValue(value, DEFAULT_ZONE)))
     pushIssue(
       context,
-      `${path}.value`,
+      path,
       'invalid_date_value',
-      `Date operator '${operator}' value '${String(rule.value)}' does not parse as a date`,
+      `Date operator '${operator}' value '${String(value)}' does not parse as a date`,
     );
-  }
 };
 
-const isDateRangeOrExprPair = (value: unknown): boolean =>
+const isDatePair = (value: unknown): value is [unknown, unknown] =>
   Array.isArray(value) &&
   value.length === 2 &&
   (isOrderedValue(value[0]) || isDateExpr(value[0])) &&

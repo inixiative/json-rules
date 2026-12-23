@@ -1,10 +1,9 @@
 import { unitAmountProblem } from '../amount';
-import { edgePeriod, isEdgeExpr, isPeriodExpr, namedPeriod, rollingShift } from '../dateExpr';
-import { rangeExprRequired } from '../errors';
-import type { DateOperator } from '../operator';
-import { isRelativeUnit, PERIOD_UNITS, WINDOW_OPERATORS } from '../operatorCatalog';
+import { edgePeriod, isPeriodExpr, namedPeriod, rollingShift } from '../dateExpr';
+import { rangeExprRequired, unknownPeriodUnit } from '../errors';
+import { isPeriodUnit, isRelativeUnit, WINDOW_OPERATORS } from '../operatorCatalog';
 import type { RawWhereTerminal } from '../toPrisma/rawWhere/terminal';
-import type { DateExpr } from '../types';
+import type { DateExpr, EdgeExpr } from '../types';
 import { SOURCE_KEYS } from '../valueSource';
 import { pushIssue, refuseUnknownKeys } from './context';
 import { isPlainObject } from './plainObject';
@@ -12,13 +11,12 @@ import { canRawWherePath } from './rawWhere';
 import type { ValidationContext } from './types';
 import { validateSource } from './valueSource';
 
-// --- Date-expression validation ---
 export const validateRelativeUnits = (
   units: unknown,
   path: string,
   context: ValidationContext,
   depth: number,
-  terminal: RawWhereTerminal | null = null,
+  terminal: RawWhereTerminal | null,
 ): void => {
   if (!isPlainObject(units) || Object.keys(units).length === 0) {
     pushIssue(
@@ -30,50 +28,36 @@ export const validateRelativeUnits = (
     return;
   }
   for (const [key, magnitude] of Object.entries(units)) {
+    const at = `${path}.${key}`;
     if (!isRelativeUnit(key)) {
-      pushIssue(
-        context,
-        `${path}.${key}`,
-        'invalid_relative_unit',
-        `Unknown relative unit '${key}'`,
-      );
+      pushIssue(context, at, 'invalid_relative_unit', `Unknown relative unit '${key}'`);
       continue;
     }
     // An amount is a literal number or a value source; a `{ value }` is checked like a literal.
-    refuseUnknownKeys(magnitude, SOURCE_KEYS, 'a unit amount', `${path}.${key}`, context);
-    const allowPath =
-      isPlainObject(magnitude) &&
-      typeof (magnitude as Record<string, unknown>).path === 'string' &&
-      canRawWherePath(
-        (magnitude as Record<string, unknown>).path as string,
-        terminal,
-        context,
-        depth,
-        false,
-      );
-    const form = isPlainObject(magnitude)
-      ? validateSource(magnitude, `${path}.${key}`, context, depth, allowPath)
-      : 'literal';
-    if (form === null || form === 'path' || form === 'bind') continue;
-    const amount = form === 'value' ? (magnitude as Record<string, unknown>).value : magnitude;
+    let amount = magnitude;
+    if (isPlainObject(magnitude)) {
+      refuseUnknownKeys(magnitude, SOURCE_KEYS, 'a unit amount', at, context);
+      const allowPath = canRawWherePath(magnitude, terminal, context, depth);
+      if (validateSource(magnitude, at, context, depth, allowPath) !== 'value') continue;
+      amount = magnitude.value;
+    }
     const problem = unitAmountProblem(amount, key);
-    if (problem) pushIssue(context, `${path}.${key}`, 'invalid_relative_magnitude', problem);
+    if (problem) pushIssue(context, at, 'invalid_relative_magnitude', problem);
   }
 };
 
 const validatePeriodUnit = (unit: unknown, path: string, context: ValidationContext): void => {
-  if (typeof unit !== 'string' || !PERIOD_UNITS.includes(unit)) {
-    pushIssue(context, path, 'invalid_period_unit', `Unknown period unit '${String(unit)}'`);
-  }
+  if (!isPeriodUnit(unit))
+    pushIssue(context, path, 'invalid_period_unit', unknownPeriodUnit(unit).message);
 };
 
 export const validateDateExpr = (
   expr: DateExpr,
-  operator: DateOperator | undefined,
+  operator: string | undefined,
   path: string,
   context: ValidationContext,
   depth: number,
-  terminal: RawWhereTerminal | null = null,
+  terminal: RawWhereTerminal | null,
 ): void => {
   if (Object.keys(expr).length !== 1) {
     pushIssue(
@@ -84,8 +68,6 @@ export const validateDateExpr = (
     );
     return;
   }
-  const isRange = operator !== undefined && WINDOW_OPERATORS.includes(operator);
-
   const rolling = rollingShift(expr);
   if (rolling) {
     validateRelativeUnits(rolling[0], path, context, depth, terminal);
@@ -97,19 +79,15 @@ export const validateDateExpr = (
     return;
   }
 
-  if (isEdgeExpr(expr)) {
-    if (isRange) {
-      pushIssue(context, path, 'invalid_date_range', rangeExprRequired(operator).message);
-      return;
-    }
-    const period = edgePeriod(expr);
-    if (!isPlainObject(period) || !isPeriodExpr(period) || Object.keys(period).length !== 1) {
-      pushIssue(context, path, 'invalid_period_unit', `start/end requires a this/last/next period`);
-      return;
-    }
-    validatePeriodUnit(namedPeriod(period), path, context);
+  // An edge is a single point.
+  if (operator !== undefined && WINDOW_OPERATORS.includes(operator)) {
+    pushIssue(context, path, 'invalid_date_range', rangeExprRequired(operator).message);
     return;
   }
-
-  pushIssue(context, path, 'invalid_date_expression', 'Unrecognized date expression');
+  const period = edgePeriod(expr as EdgeExpr);
+  if (!isPlainObject(period) || !isPeriodExpr(period) || Object.keys(period).length !== 1) {
+    pushIssue(context, path, 'invalid_period_unit', 'start/end requires a this/last/next period');
+    return;
+  }
+  validatePeriodUnit(namedPeriod(period), path, context);
 };

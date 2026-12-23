@@ -10,40 +10,41 @@ import type { ValidationContext } from './types';
 import { validateSource } from './valueSource';
 
 // An offset moves the comparison value by what its own value source reads: a number on a field
+// rule, a rolling `{ ago }` / `{ ahead }` on a date rule, either on a value expression's source. A
+// date offset read per row is check-only.
 export const validateOffsetSource = (
   offset: unknown,
   kind: 'field' | 'date' | 'value',
   at: string,
   context: ValidationContext,
   depth: number,
-  terminal: RawWhereTerminal | null = null,
+  terminal: RawWhereTerminal | null,
 ): void => {
   if (!isPlainObject(offset)) {
     pushIssue(context, at, 'invalid_offset', 'An offset is one of { value }, { path } or { bind }');
     return;
   }
   refuseUnknownKeys(offset, SOURCE_KEYS, 'an offset', at, context);
-  const allowPath =
-    kind === 'field' &&
-    typeof offset.path === 'string' &&
-    canRawWherePath(offset.path, terminal, context, depth, true);
+  const allowPath = kind === 'field' && canRawWherePath(offset, terminal, context, depth, true);
   const form = validateSource(offset, at, context, depth, allowPath);
-  if (form === 'path') {
-    const ref = offset.path as string;
-    const scoped = rowRef(offset);
-    if (kind === 'date' && scoped && scoped.depth <= 1 && context.target === 'toSql')
-      pushIssue(
-        context,
-        `${at}.path`,
-        'unsupported_sql_path',
-        `A row path on a date offset ('${ref}') is not supported by toSql()`,
-      );
-    return;
-  }
+  // validateSource refuses a path further out than one scope itself.
+  if (
+    form === 'path' &&
+    kind === 'date' &&
+    context.target === 'toSql' &&
+    (rowRef(offset)?.depth ?? 0) <= 1
+  )
+    pushIssue(
+      context,
+      `${at}.path`,
+      'unsupported_sql_path',
+      `A row path on a date offset ('${offset.path}') is not supported by toSql()`,
+    );
   if (form !== 'value') return;
-  const value = offset.value;
+
+  const { value } = offset;
   if (kind === 'field' || (kind === 'value' && typeof value === 'number')) {
-    if (typeof value !== 'number' || !Number.isFinite(value))
+    if (!Number.isFinite(value))
       pushIssue(
         context,
         `${at}.value`,
@@ -54,10 +55,7 @@ export const validateOffsetSource = (
       );
     return;
   }
-  const rolling =
-    isPlainObject(value) && Object.keys(value).length === 1 && isDateExpr(value)
-      ? rollingShift(value)
-      : null;
+  const rolling = isDateExpr(value) && Object.keys(value).length === 1 ? rollingShift(value) : null;
   if (!rolling) {
     pushIssue(
       context,
@@ -69,16 +67,11 @@ export const validateOffsetSource = (
     );
     return;
   }
-  validateRelativeUnits(
-    rolling[0],
-    `${at}.value.${Object.keys(value as object)[0]}`,
-    context,
-    depth,
-    terminal,
-  );
+  const [units, direction] = rolling;
+  const unitsAt = `${at}.value.${direction === -1 ? 'ago' : 'ahead'}`;
+  validateRelativeUnits(units, unitsAt, context, depth, terminal);
 };
 
-// rule, a rolling `{ ago }` / `{ ahead }` on a date rule. A date offset read per row is check-only.
 export const validateOffset = (
   rule: Record<string, unknown>,
   kind: 'field' | 'date',
@@ -86,19 +79,19 @@ export const validateOffset = (
   path: string,
   context: ValidationContext,
   depth: number,
-  terminal: RawWhereTerminal | null = null,
+  terminal: RawWhereTerminal | null,
 ): void => {
   const { offset } = rule;
   if (offset === undefined) return;
   const at = `${path}.offset`;
-  if (!OFFSET_OPERATORS.includes(operator)) {
-    pushIssue(
-      context,
-      at,
-      'unsupported_offset_operator',
-      `Operator '${operator}' has no comparison point to offset`,
-    );
+  if (OFFSET_OPERATORS.includes(operator)) {
+    validateOffsetSource(offset, kind, at, context, depth, terminal);
     return;
   }
-  validateOffsetSource(offset, kind, at, context, depth, terminal);
+  pushIssue(
+    context,
+    at,
+    'unsupported_offset_operator',
+    `Operator '${operator}' has no comparison point to offset`,
+  );
 };

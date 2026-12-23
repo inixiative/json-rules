@@ -11,7 +11,7 @@ import {
   NEGATED_OPERATORS,
   OPPOSITE_OPERATORS,
 } from './operatorCatalog';
-import { parseScopeRef, readPath, type Scopes } from './scope';
+import { fieldScopeRef, parseScopeRef, readPath, type Scopes } from './scope';
 import { allOf, anyOf, conditionShape, leafSources } from './traverse';
 import type {
   Condition,
@@ -54,7 +54,7 @@ const presence = (leaf: Node, operator: 'exists' | 'notExists'): Condition =>
 
 const sameRowColumn = (leaf: Node): string | null => {
   if (typeof leaf.path !== 'string' || leaf.path === '') return null;
-  const ref = parseScopeRef(leaf.path) ?? { depth: 1, path: leaf.path };
+  const ref = fieldScopeRef(leaf.path);
   return ref.depth === 1 ? ref.path : null;
 };
 

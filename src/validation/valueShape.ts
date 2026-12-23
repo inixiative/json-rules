@@ -1,63 +1,37 @@
 import { isOrderedValue, readOrderedPair } from '../number';
-import type { ValueShape } from '../operatorCatalog';
+import type { RuleTarget, ValueShape } from '../operatorCatalog';
 import { patternProblem } from '../pattern';
 import { pushIssue } from './context';
 import type { ValidationContext } from './types';
 
+// `target` is the engine that runs the operator: toSql for a toPrisma rule in a rawWhere leaf.
 export const validateValueShape = (
   shape: ValueShape,
   value: unknown,
   operator: string,
   path: string,
   context: ValidationContext,
-  rawWhereEligible = false,
+  target: RuleTarget = context.target,
 ): void => {
+  const refuse = (code: string, needs: string): void =>
+    pushIssue(context, path, code, `Operator '${operator}' requires ${needs}`);
   switch (shape) {
-    case 'scalar':
     case 'string':
-      if (shape === 'string' && typeof value !== 'string') {
-        pushIssue(
-          context,
-          path,
-          'invalid_string_value',
-          `Operator '${operator}' requires a string value`,
-        );
-      }
+      if (typeof value !== 'string') refuse('invalid_string_value', 'a string value');
       return;
     case 'ordered':
-      if (!isOrderedValue(value)) {
-        pushIssue(
-          context,
-          path,
-          'invalid_ordered_value',
-          `Operator '${operator}' requires a string, number, or Date value`,
-        );
-      }
+      if (!isOrderedValue(value))
+        refuse('invalid_ordered_value', 'a string, number, or Date value');
       return;
     case 'array':
-      if (!Array.isArray(value)) {
-        pushIssue(
-          context,
-          path,
-          'invalid_membership_value',
-          `Operator '${operator}' requires an array value`,
-        );
-      }
+      if (!Array.isArray(value)) refuse('invalid_membership_value', 'an array value');
       return;
     case 'pattern': {
-      if (!(typeof value === 'string' || value instanceof RegExp)) {
-        pushIssue(
-          context,
-          path,
-          'invalid_pattern_value',
-          `Operator '${operator}' requires a string or RegExp value`,
-        );
+      if (typeof value !== 'string' && !(value instanceof RegExp)) {
+        refuse('invalid_pattern_value', 'a string or RegExp value');
         return;
       }
-      const problem = patternProblem(
-        value,
-        context.target === 'toPrisma' && rawWhereEligible ? 'toSql' : context.target,
-      );
+      const problem = patternProblem(value, target);
       if (problem) pushIssue(context, path, 'unsupported_pattern', problem);
       return;
     }
@@ -67,6 +41,5 @@ export const validateValueShape = (
       } catch (error) {
         pushIssue(context, path, 'invalid_range_value', (error as Error).message);
       }
-      return;
   }
 };

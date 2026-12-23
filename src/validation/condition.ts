@@ -20,11 +20,6 @@ const CONDITION_LABELS: Record<ConditionShape, string> = {
 
 const FUZZY_KEYS = ['maxDistance', 'maxRatio'];
 
-const conditionKeys = (shape: ConditionShape): string[] => {
-  const { required, optional } = getConditionShapeKeys(shape);
-  return [...required, ...optional];
-};
-
 export const validateCondition = (
   condition: unknown,
   path: string,
@@ -43,21 +38,19 @@ export const validateCondition = (
     pushIssue(context, path, 'ambiguous_condition', ambiguousCondition().message);
     return;
   }
-  refuseUnknownKeys(condition, conditionKeys(shape), CONDITION_LABELS[shape], path, context);
+  const { required, optional } = getConditionShapeKeys(shape);
+  refuseUnknownKeys(condition, [...required, ...optional], CONDITION_LABELS[shape], path, context);
 
   switch (shape) {
     case 'all':
-      validateLogicalArray(condition.all, `${path}.all`, context, depth);
-      break;
     case 'any':
-      validateLogicalArray(condition.any, `${path}.any`, context, depth);
+      validateLogicalArray(condition[shape], `${path}.${shape}`, context, depth);
       break;
     case 'if':
       validateCondition(condition.if, `${path}.if`, context, depth);
       validateCondition(condition.then, `${path}.then`, context, depth);
-      if ('else' in condition && condition.else !== undefined) {
+      if (condition.else !== undefined)
         validateCondition(condition.else, `${path}.else`, context, depth);
-      }
       break;
     case 'field':
       refuseUnknownKeys(condition.fuzzy, FUZZY_KEYS, 'fuzzy', `${path}.fuzzy`, context);

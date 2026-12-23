@@ -11,15 +11,17 @@ export const rawWhereTerminalFor = (
     ? rawWhereTerminal(rule.field, context.map, context.scopeModels[depth - 1])
     : null;
 
+/** Whether an offset's or a unit amount's `path` compiles inside the rawWhere leaf it sits in. */
 export const canRawWherePath = (
-  ref: string,
+  source: Record<string, unknown>,
   terminal: RawWhereTerminal | null,
   context: ValidationContext,
   depth: number,
   rejectTextLhs = false,
 ): boolean =>
+  typeof source.path === 'string' &&
   canRawWhereOffsetPath(
-    ref,
+    source.path,
     terminal,
     context.map,
     context.scopeModels[depth - 1],

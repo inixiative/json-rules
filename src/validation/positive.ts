@@ -1,9 +1,9 @@
 import { separatedKey } from '@inixiative/field-map';
-import type { Operator } from '../operator';
 import { HOLDS_ON_ABSENT_OPERATORS, NO_VALUE_OPERATORS } from '../operatorCatalog';
-import { parseScopeRef, pathSegments, type ScopeRef } from '../scope';
-import { conditionShape, conjuncts, leafSources, valueRefs, visitCondition } from '../traverse';
+import { fieldScopeRef, pathSegments } from '../scope';
+import { conditionShape, conjuncts, leafSources, visitCondition } from '../traverse';
 import type { Condition } from '../types';
+import { hasPath } from '../valueSource';
 import { pushIssue } from './context';
 import { isPlainObject } from './plainObject';
 import type { ValidationContext } from './types';
@@ -14,18 +14,10 @@ const NOT_POSITIVE_SHAPES = ['if', 'array', 'aggregate'];
 // every row without one, so it is not positive (Aron 2026-11-19: "If you have a null check,
 // everything that matches that null check matches").
 const namesMissingValue = (node: Record<string, unknown>): boolean => {
-  const value =
-    isPlainObject(node.value) && 'value' in (node.value as object)
-      ? (node.value as { value: unknown }).value
-      : node.value;
-  if (!('value' in node)) return false;
+  const value = isPlainObject(node.value) && 'value' in node.value ? node.value.value : node.value;
   if (node.operator === 'equals') return value === null;
-  if (node.operator === 'in') return Array.isArray(value) && value.includes(null);
-  return false;
+  return node.operator === 'in' && Array.isArray(value) && value.includes(null);
 };
-
-const fieldScopeRef = (field: string): ScopeRef =>
-  parseScopeRef(field) ?? { depth: 1, path: field };
 
 // The value a ref reads, keyed by `(depth, path)` as `check()` reads it: `$.a`, `a` and `["a"]`
 // name one depth-1 value, while `$$.a` is a distinct depth-2 read.
@@ -38,11 +30,10 @@ const readKey = (ref: string): string => {
 // it needs exists. A comparison with a literal already fails on a missing value.
 const matchedField = (node: Record<string, unknown>): string | null => {
   if (typeof node.field !== 'string') return null;
-  if (typeof node.operator === 'string' && NO_VALUE_OPERATORS.includes(node.operator as Operator))
-    return null;
-  const matchesARead =
-    valueRefs(node).length > 0 ||
-    leafSources(node).some(({ source }) => typeof source.bind === 'string');
+  if (NO_VALUE_OPERATORS.includes(node.operator as string)) return null;
+  const matchesARead = leafSources(node).some(
+    ({ source }) => hasPath(source) || typeof source.bind === 'string',
+  );
   return matchesARead ? node.field : null;
 };
 
@@ -69,22 +60,20 @@ const rowKeyFieldBeside = (field: string, rowKey: string): string => {
 
 // The fields an `all` makes exist for everything under it: its `exists` conjuncts.
 const existsInAll = (children: Condition[]): string[] =>
-  conjuncts({ all: children }).flatMap((child) => {
-    const node = isPlainObject(child) ? (child as Record<string, unknown>) : {};
-    return node.operator === 'exists' && typeof node.field === 'string'
-      ? [readKey(node.field)]
-      : [];
-  });
+  conjuncts({ all: children }).flatMap((child: unknown) =>
+    isPlainObject(child) && child.operator === 'exists' && typeof child.field === 'string'
+      ? [readKey(child.field)]
+      : [],
+  );
 
 // why: an `all`'s `exists` holds for its siblings but an `any`'s does not, a scope visitCondition does not carry; complete because the positive gate refuses every other shape
 const validateExistsWithMatches = (
-  condition: unknown,
+  node: unknown,
   at: string,
   exists: ReadonlySet<string>,
   context: ValidationContext,
 ): void => {
-  if (!isPlainObject(condition)) return;
-  const node = condition as Record<string, unknown>;
+  if (!isPlainObject(node)) return;
   if (Array.isArray(node.all)) {
     const inner = new Set([...exists, ...existsInAll(node.all as Condition[])]);
     node.all.forEach((child, i) => {
@@ -125,10 +114,6 @@ const validateExistsWithMatches = (
 
 export const validatePositive = (condition: unknown, context: ValidationContext): void => {
   validateExistsWithMatches(condition, '$', new Set(), context);
-  visitPositiveShapes(condition, context);
-};
-
-const visitPositiveShapes = (condition: unknown, context: ValidationContext): void =>
   visitCondition(condition as Condition, (node) => {
     const shape = conditionShape(node);
     const operator = node.operator ?? node.dateOperator;
@@ -142,11 +127,7 @@ const visitPositiveShapes = (condition: unknown, context: ValidationContext): vo
         'notPositive',
         `${shape === 'field' || shape === 'date' ? operator : shape} can hold on a missing value`,
       );
-    else if (
-      !context.rowKey &&
-      shape === 'field' &&
-      namesMissingValue(node as Record<string, unknown>)
-    )
+    else if (!context.rowKey && shape === 'field' && namesMissingValue(node))
       pushIssue(
         context,
         '$',
@@ -155,3 +136,4 @@ const visitPositiveShapes = (condition: unknown, context: ValidationContext): vo
       );
     return false;
   });
+};

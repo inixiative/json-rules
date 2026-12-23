@@ -32,8 +32,7 @@ export const refuseUnknownKeys = (
   path: string,
   context: ValidationContext,
 ): void => {
-  if (isPlainObject(node))
-    context.errors.push(...unknownKeyIssues(node as Record<string, unknown>, allowed, label, path));
+  if (isPlainObject(node)) context.errors.push(...unknownKeyIssues(node, allowed, label, path));
 };
 
 // A relation node's condition / filter reads the relation's model one scope in.
@@ -43,7 +42,7 @@ export const enterScope = (
   field: unknown,
   step = false,
 ): void => {
-  context.stepScopes[depth] = step || context.stepScopes[depth - 1] === true;
+  context.stepScopes[depth] = step || context.stepScopes[depth - 1];
   const outer = context.scopeModels[depth - 1];
   context.scopeModels[depth] =
     context.map && outer && typeof field === 'string'
@@ -51,8 +50,6 @@ export const enterScope = (
       : undefined;
 };
 
-export const targetSlug = (target: RuleTarget): string => {
-  if (target === 'toPrisma') return 'prisma';
-  if (target === 'toSql') return 'sql';
-  return 'check';
-};
+// check() supports every operator and window, so a code only ever names a compiler.
+export const targetSlug = (target: RuleTarget): string =>
+  target === 'toPrisma' ? 'prisma' : 'sql';

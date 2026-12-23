@@ -4,7 +4,6 @@ import { noCompiledForm, unknownOperator } from '../errors';
 import { isJsonEntry } from '../fieldMap/entry';
 import { comparesText } from '../fieldMap/shape';
 import { fieldEntry } from '../fieldMap/walk';
-import type { Operator } from '../operator';
 import {
   CONTAINS_OPERATORS,
   catalogEntry,
@@ -12,7 +11,7 @@ import {
   isOperatorSupportedForTarget,
   SET_OPERATORS,
 } from '../operatorCatalog';
-import { parseScopeRef } from '../scope';
+import { fieldScopeRef } from '../scope';
 import { columnCompare, columnCompareError } from '../toPrisma/columnRef';
 import {
   canRawWhereFieldColumnCompare,
@@ -39,10 +38,7 @@ export const validateFieldRule = (
   context: ValidationContext,
   depth: number,
 ): void => {
-  if (typeof rule.field !== 'string') {
-    pushIssue(context, `${path}.field`, 'field_required', 'Field rule requires a string field');
-  }
-  validateField(rule, path, context, depth);
+  validateField(rule, 'Field rule requires a string field', path, context, depth);
 
   if (typeof rule.operator !== 'string' || !catalogEntry(rule.operator, 'field')) {
     pushIssue(
@@ -54,23 +50,19 @@ export const validateFieldRule = (
     return;
   }
 
-  const operator = rule.operator as Operator;
+  const operator = rule.operator;
   const terminal = rawWhereTerminalFor(rule, context, depth);
   validateOffset(rule, 'field', operator, path, context, depth, terminal);
 
-  const rawWhereFieldOpSupported =
-    terminal !== null && isOperatorSupportedForTarget(operator, 'field', 'toSql');
-  if (
-    !isOperatorSupportedForTarget(operator, 'field', context.target) &&
-    !rawWhereFieldOpSupported
-  ) {
+  // A rawWhere leaf compiles as SQL.
+  const target = terminal ? 'toSql' : context.target;
+  if (!isOperatorSupportedForTarget(operator, 'field', target))
     pushIssue(
       context,
       `${path}.operator`,
       `unsupported_${targetSlug(context.target)}_operator`,
       `Operator '${operator}' is not supported by ${context.target}()`,
     );
-  }
 
   validateCoerceTypeName(rule, path, context);
 
@@ -81,58 +73,39 @@ export const validateFieldRule = (
     return;
   }
 
-  if (validateSource(rule, path, context, depth, true) === null) return;
+  const form = validateSource(rule, path, context, depth, true);
+  if (form === null) return;
   rejectSqlRowRange(rule, operator, path, context);
+  const model = context.scopeModels[depth - 1];
   if (context.target === 'toPrisma' && typeof rule.path === 'string') {
-    const compare = columnCompare(
-      rule as unknown as Rule,
-      context.map,
-      context.scopeModels[depth - 1],
-      {
-        nested: depth > 1,
-        inStep: context.stepScopes[depth - 1] === true,
-      },
-    );
-    if ('problem' in compare) {
-      const rawWhereSupported = canRawWhereFieldColumnCompare(
-        rule,
-        terminal,
-        context.map,
-        context.scopeModels[depth - 1],
-        depth > 1,
+    const nested = depth > 1;
+    const compare = columnCompare(rule as unknown as Rule, context.map, model, {
+      nested,
+      inStep: context.stepScopes[depth - 1],
+    });
+    if (
+      'problem' in compare &&
+      !canRawWhereFieldColumnCompare(rule, terminal, context.map, model, nested)
+    )
+      pushIssue(
+        context,
+        `${path}.path`,
+        'unsupported_prisma_path',
+        columnCompareError(rule.path, compare.problem).message,
       );
-      if (!rawWhereSupported) {
-        pushIssue(
-          context,
-          `${path}.path`,
-          'unsupported_prisma_path',
-          columnCompareError(rule.path, compare.problem).message,
-        );
-      }
-    }
   }
-  if (context.target === 'toSql' && typeof rule.path === 'string' && context.map) {
-    const model = context.scopeModels[depth - 1];
-    const column = (parseScopeRef(rule.path) ?? { path: rule.path }).path;
-    const problem = columnCompareProblem(
-      fieldEntry(rule.field as string, context.map, model),
-      fieldEntry(column, context.map, model),
-      operator,
-    );
+  if (context.target === 'toSql' && typeof rule.path === 'string') {
+    const field = fieldEntry(rule.field as string, context.map, model);
+    const column = fieldScopeRef(rule.path).path;
+    const problem = columnCompareProblem(field, fieldEntry(column, context.map, model), operator);
     if (problem)
       pushIssue(context, `${path}.path`, 'unsupported_sql_path', `'${rule.path}': ${problem}`);
-  }
-  // A substring, pattern or set is bound when toSql compiles; against a column there is no SQL
-  // form — save a list holding a column's value (membership).
-  if (
-    context.target === 'toSql' &&
-    typeof rule.path === 'string' &&
-    ['array', 'pattern', 'string'].includes(shape)
-  ) {
-    const field = context.map
-      ? fieldEntry(rule.field as string, context.map, context.scopeModels[depth - 1])
-      : undefined;
-    if (!(field?.isList && CONTAINS_OPERATORS.includes(operator)))
+    // A substring, pattern or set is bound when toSql compiles; against a column there is no SQL
+    // form — save a list holding a column's value (membership).
+    if (
+      ['array', 'pattern', 'string'].includes(shape) &&
+      !(field?.isList && CONTAINS_OPERATORS.includes(operator))
+    )
       pushIssue(
         context,
         `${path}.path`,
@@ -140,10 +113,10 @@ export const validateFieldRule = (
         `'${operator}' against the column '${rule.path}' has no SQL form`,
       );
   }
-  if (typeof rule.path === 'string' || typeof rule.bind === 'string') return;
+  if (form !== 'value') return;
   validatePrismaLiteral(rule, operator, path, context, depth, terminal);
 
-  validateValueShape(shape, rule.value, operator, `${path}.value`, context, terminal !== null);
+  validateValueShape(shape, rule.value, operator, `${path}.value`, context, target);
 };
 
 // What toPrisma reads off a literal against the column it names, as its compile does: a list
@@ -151,42 +124,33 @@ export const validateFieldRule = (
 // which compiles to membership), and a case-insensitive comparison against Json has no exact form.
 const validatePrismaLiteral = (
   rule: Record<string, unknown>,
-  operator: Operator,
+  operator: string,
   path: string,
   context: ValidationContext,
   depth: number,
   terminal: RawWhereTerminal | null,
 ): void => {
-  if (context.target !== 'toPrisma' || !context.map || typeof rule.field !== 'string') return;
-  if (terminal !== null) {
-    if (!canRawWhereLiteral(rule, terminal, context.map)) {
-      pushIssue(
-        context,
-        `${path}.value`,
-        'unsupported_prisma_operator',
-        noCompiledForm(
-          'toPrisma',
-          `A case-insensitive comparison of '${rule.field}' with a list holding objects`,
-        ).message,
-      );
-    }
-    return;
-  }
-  const entry = fieldEntry(rule.field, context.map, context.scopeModels[depth - 1]);
-  if (!entry) return;
-  const value = rule.value;
-  const insensitive = resolveCaseInsensitive(rule.caseInsensitive as boolean | undefined);
-  const members = SET_OPERATORS.includes(operator) && Array.isArray(value);
-  const refuse = (what: string) =>
+  if (context.target !== 'toPrisma' || typeof rule.field !== 'string') return;
+  const refuse = (what: string): void =>
     pushIssue(
       context,
       `${path}.value`,
       'unsupported_prisma_operator',
       noCompiledForm('toPrisma', what).message,
     );
-  if (entry.isList && !members && Array.isArray(value) && value.includes(null))
+  if (terminal) {
+    if (!canRawWhereLiteral(rule, terminal, context.map))
+      refuse(`A case-insensitive comparison of '${rule.field}' with a list holding objects`);
+    return;
+  }
+  const entry = fieldEntry(rule.field, context.map, context.scopeModels[depth - 1]);
+  if (!entry) return;
+  const { value } = rule;
+  const insensitive = resolveCaseInsensitive(rule.caseInsensitive as boolean | undefined);
+  const comparesList = entry.isList && !(SET_OPERATORS.includes(operator) && Array.isArray(value));
+  if (comparesList && Array.isArray(value) && value.includes(null))
     refuse(`A list holding null in '${rule.field}'`);
-  else if (entry.isList && !members && insensitive && comparesText('text', value))
+  else if (comparesList && insensitive && comparesText('text', value))
     refuse(`A case-insensitive comparison on the list '${rule.field}'`);
   else if (isJsonEntry(entry) && insensitive)
     refuse(`A case-insensitive comparison on the Json column '${rule.field}'`);

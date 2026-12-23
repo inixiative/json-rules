@@ -125,7 +125,7 @@ const sourceReads = (policy: Policy, plans: readonly SourcePlan[]): SourceReads 
   for (const plan of plans) {
     // A model source's rows aren't the fetched ones.
     if (plan.from) continue;
-    const key = plan.path.split('.').slice(1).join('.');
+    const key = plan.at.relPath.join('.');
     const reads = [
       plan.field,
       ...(plan.label === undefined ? [] : [plan.label]),

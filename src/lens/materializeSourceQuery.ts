@@ -66,7 +66,9 @@ export const materializeSourceQuery = (
         `materializeSourceQuery: '${query.path}.${query.field}' reads across a bridge — its rows are candidates; pass { lens } with rows holding the far side`,
       );
     const policy = resolvePolicy(lens);
-    const visit = visitsOnPath(policy, query.path).at(-1);
+    // The query's path is the anchor model, then the relations.
+    const relationPath = query.path.slice(policy.lens.model.length + 1);
+    const visit = visitsOnPath(policy, relationPath).at(-1);
     if (!visit || visit.mapName !== query.mapName || visit.modelName !== query.model)
       throw new UsageError(
         `materializeSourceQuery: the lens doesn't reach ${query.mapName}:${query.model} at '${query.path}' — pass the lens the query was compiled from`,

@@ -81,14 +81,16 @@ export const requireReads = (
   }
 };
 
-/** The visits down a source's path from the lens's anchor, the anchor first. */
-export const visitsOnPath = (policy: Policy, path: string): MapVisit[] => {
+/** The visits down a relation path (`''` for none) from the lens's anchor, the anchor first. */
+export const visitsOnPath = (policy: Policy, relationPath: string): MapVisit[] => {
   const anchor = { mapName: policy.lens.mapName, modelName: policy.lens.model, relPath: [] };
   return [
     anchor,
-    ...relationHops(policy.lens.maps, anchor, path.split('.').slice(1).join('.')).hops.map(
-      (hop) => ({ mapName: hop.map, modelName: hop.model, relPath: hop.relPath }),
-    ),
+    ...relationHops(policy.lens.maps, anchor, relationPath).hops.map((hop) => ({
+      mapName: hop.map,
+      modelName: hop.model,
+      relPath: hop.relPath,
+    })),
   ];
 };
 
@@ -98,11 +100,10 @@ export const visitsOnPath = (policy: Policy, path: string): MapVisit[] => {
 const rowsAtPath = (
   policy: Policy,
   rows: readonly Row[],
-  path: string,
+  { relPath }: MapVisit,
   options: CheckOptions | undefined,
-): { rows: Row[]; visit: MapVisit } => {
-  const relPath = path.split('.').slice(1);
-  const levels = visitsOnPath(policy, path);
+): Row[] => {
+  const levels = visitsOnPath(policy, relPath.join('.'));
   const admitted = (level: number, candidates: readonly Row[]): Row[] => {
     const visit = levels[level];
     const clamps = resolveVisit(policy, visit.mapName, visit.modelName, visit.relPath).whereClauses;
@@ -127,7 +128,7 @@ const rowsAtPath = (
     }
     current = admitted(level + 1, next);
   }
-  return { rows: current, visit: levels[levels.length - 1] };
+  return current;
 };
 
 /**
@@ -153,7 +154,7 @@ export const materializeSources = (
   options?: CheckOptions,
 ): SourceValues[] => {
   const policy = resolvePolicy(lensOrNarrowing);
-  return sourcePlansWith(policy).map(({ path, visit, field, from, label, groupBy, rowWhere }) => {
+  return sourcePlansWith(policy).map(({ path, at, field, from, label, groupBy, rowWhere }) => {
     // A model source offers rows the fetched collection needn't hold (a tag nobody has yet).
     if (from)
       throw new UsageError(
@@ -166,9 +167,8 @@ export const materializeSources = (
       ...(groupBy ?? []),
     ];
     const byKey = new Map<string, SourceOption>();
-    const reached = rowsAtPath(policy, rows, path, options);
-    for (const row of reached.rows) {
-      requireReads(policy, reached.visit, row, path, reads);
+    for (const row of rowsAtPath(policy, rows, at, options)) {
+      requireReads(policy, at, row, path, reads);
       if (check(rowWhere, row, options) !== true) continue;
       // A dotted label reads through the same nested rows a groupBy axis does; an
       // unreachable axis (null hop) leaves the option ungrouped, never partial.
@@ -182,8 +182,8 @@ export const materializeSources = (
     }
     return {
       path,
-      mapName: visit.mapName,
-      model: visit.model,
+      mapName: at.mapName,
+      model: at.modelName,
       field,
       options: sortOptions(byKey),
     };

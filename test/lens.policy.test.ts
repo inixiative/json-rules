@@ -6,8 +6,11 @@ import {
   type LensFieldMap,
   type LensNarrowing,
   type ModelNarrowing,
+  materializeSources,
   narrowRule,
   toLensWhereSql,
+  toSourceQueries,
+  validateNarrowing,
 } from '../index';
 
 const app: LensFieldMap = {
@@ -90,5 +93,35 @@ describe("a BigInt in a model default's where", () => {
     expect(narrowRule(hasOrg, bindLens(narrowing, { taxId }))).toEqual({
       all: [{ field: 'org.taxId', operator: 'equals', value: taxId }, hasOrg],
     });
+  });
+});
+
+describe('a lens anchored at a model whose name has a dot', () => {
+  it('offers its sources, as fieldMapFromJsonSchema names a nested object', () => {
+    const maps = {
+      app: {
+        models: {
+          'Event.payload': {
+            fields: {
+              id: { kind: 'scalar', type: 'Int' },
+              kind: { kind: 'scalar', type: 'String' },
+            },
+          },
+        },
+      },
+    } satisfies Record<string, LensFieldMap>;
+    const narrowing: LensNarrowing = {
+      parent: createLens({ maps, mapName: 'app', model: 'Event.payload' }),
+      root: { where: { field: 'id', operator: 'greaterThan', value: 1 }, sources: { kind: true } },
+    };
+    const rows = [
+      { id: 1, kind: 'opened' },
+      { id: 2, kind: 'closed' },
+    ];
+    expect(validateNarrowing(narrowing)).toEqual({ ok: true, errors: [] });
+    expect(toSourceQueries(narrowing).map(({ path }) => path)).toEqual(['Event.payload']);
+    expect(materializeSources(narrowing, rows).map(({ options }) => options)).toEqual([
+      [{ value: 'closed' }],
+    ]);
   });
 });

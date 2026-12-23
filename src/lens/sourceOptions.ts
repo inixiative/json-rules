@@ -3,13 +3,20 @@ import { endpointKey, findBridgeBetween } from '../fieldMap/endpointKey';
 import { isRelationEntry } from '../fieldMap/entry';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { LensFieldMap, SourceOption } from '../fieldMap/types';
-import { conditionTouchesBridge, hitsBridge, walkFieldPath } from '../fieldMap/walk';
+import { conditionTouchesBridge, hitsBridge, type MapVisit, walkFieldPath } from '../fieldMap/walk';
 import { readOwnPath } from '../scope';
 import { inverseRelation } from '../toPrisma/relationUtils';
 import { allOf, conjuncts } from '../traverse';
 import type { Condition, Row } from '../types';
 import { narrowAt, prefixConditionFields } from './narrowRule.ts';
-import { LensRefusal, type Policy, relationHops, resolvePolicy, resolveVisit } from './policy';
+import {
+  LensRefusal,
+  type Policy,
+  relationHops,
+  resolvePolicy,
+  resolveVisit,
+  shownVisits,
+} from './policy';
 import { assertPrismaCompilable } from './prismaCompileRefusal.ts';
 import type { PathProjection, ProjectedVisit } from './projectPaths.ts';
 import { projectPathsWith } from './projectPaths.ts';
@@ -226,6 +233,7 @@ export const localReads = (
  *  value-gated field, the values the lens allows. */
 export type SourcePlan = {
   path: string;
+  at: MapVisit;
   visit: ProjectedVisit;
   field: string;
   from?: 'mapDefaults';
@@ -367,16 +375,12 @@ export const sourcePlansWith = (
     carried.set(layer, kept);
     return kept;
   };
-  return Object.entries(projection).flatMap(([path, visit]) =>
-    Object.keys(visit.sources).map((field) => {
+  return shownVisits(policy).flatMap(({ path, at }) => {
+    const visit = projection[path];
+    return Object.keys(visit.sources).map((field) => {
       const label = own(visit.sourceLabels, field);
       const groupBy = own(visit.sourceGroupBys, field);
       const fromModel = Object.hasOwn(visit.sourceFrom, field);
-      const at = {
-        mapName: visit.mapName,
-        modelName: visit.model,
-        relPath: path.split('.').slice(1),
-      };
       const effect = resolveVisit(policy, at.mapName, at.modelName, at.relPath);
       const wheres = (effect.sourceWheres.get(field) ?? []).map((where) =>
         narrowAt(where, policy, at),
@@ -441,6 +445,7 @@ export const sourcePlansWith = (
       );
       return {
         path,
+        at,
         visit,
         field,
         ...(fromModel && { from: 'mapDefaults' as const }),
@@ -451,6 +456,6 @@ export const sourcePlansWith = (
         ...(bridged !== undefined && { bridged }),
         ...(recheck !== undefined && { recheck }),
       };
-    }),
-  );
+    });
+  });
 };

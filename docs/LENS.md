@@ -1013,6 +1013,7 @@ import { projectLens } from '@inixiative/json-rules';
 const projection = projectLens(narrowing);
 // Record<dottedPath, ProjectedVisit> — a plain object
 //   key:   dotted path from the lens anchor, e.g. "Post", "Post.author", "Post.editor"
+//          (a relation with a dot in its name in brackets: 'Org.["crm:Event.payload"]')
 //   value: { mapName, model, fields, whereClauses, sources, sourceLabels, sourceGroupBys, sourceFrom }
 ```
 

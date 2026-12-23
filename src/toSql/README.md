@@ -115,8 +115,8 @@ negations carry `IS NULL`. A path missing from `columns` throws.
 
 `toLensWhereSql` (`src/lens/toLensWhereSql.ts`) runs `whereSql` over each visit of a lens that has
 `where`s and reports them where the lens wrote them — `root`, `relations` by path, `mapDefaults` by
-map and model, each as its layer wrote it (`VisitEffect.pathWheres` / `modelWheres`, beside the
-narrowed `whereClauses`). Subqueried relations (`tables`) receive `RelationClamps` from layers above
+map and model, each as its layer wrote it (`where` of each of the visit's `clamps`, beside the
+`narrowed` one; `isModelDefault` says which of the two it goes under). Subqueried relations (`tables`) receive `RelationClamps` from layers above
 the `where`'s own (`clampsFrom`), so hidden relations are allowed when subqueried. Joined relations
 (absent from `tables`) are vetted by `RelationReads.vetJoined`: hidden hops are refused, and a
 joined to-many relation (`notEmpty` / `any(cond)` on the caller's `LEFT JOIN`) enforces the root

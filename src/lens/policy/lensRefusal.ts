@@ -1,5 +1,5 @@
-/** A clamp, source or order the lens refuses to apply: validateNarrowing reports it, and at runtime
- *  it is thrown. */
+/** What a lens refuses to apply or read. A fault in the lens itself, validateNarrowing reports
+ *  before anything runs. */
 export class LensRefusal extends Error {
   override name = 'LensRefusal';
   constructor(

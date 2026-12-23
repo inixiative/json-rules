@@ -91,17 +91,18 @@ export type MapWalkResult =
       entry: FieldMapEntry;
       model: string;
       column: string;
-      stopIndex: number;
       jsonPath: string[];
     }
   | { kind: 'bridge'; hops: MapHop[] }
   | { kind: 'past-scalar'; hops: MapHop[]; column: string }
   | { kind: 'fallback'; hops: MapHop[] };
 
+/** A walk that ends on a declared field, or inside a Json one. */
+export type DeclaredWalk = Extract<MapWalkResult, { kind: 'direct' | 'json-path' }>;
+
 /** The column a walk ends on, then the keys it reads inside it. */
-export const columnSegments = (
-  walk: Extract<MapWalkResult, { kind: 'direct' | 'json-path' }>,
-): string[] => (walk.kind === 'json-path' ? [walk.column, ...walk.jsonPath] : [walk.column]);
+export const columnSegments = (walk: DeclaredWalk): string[] =>
+  walk.kind === 'json-path' ? [walk.column, ...walk.jsonPath] : [walk.column];
 
 export const walkFieldPath = (
   field: string,
@@ -131,7 +132,6 @@ export const walkFieldPath = (
         entry,
         model,
         column,
-        stopIndex: i + 1,
         jsonPath: parts.slice(i + 1),
       };
     return { kind: 'past-scalar', hops, column };

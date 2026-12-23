@@ -1,5 +1,4 @@
 import { fieldSegments } from '../scope';
-import type { PrismaWhere } from './types';
 
 /**
  * A leaf nested under a path, each segment wrapping the next.
@@ -16,7 +15,3 @@ export const nestUnderPath = (
     (inner, segment) => ({ [segment]: inner }),
     leaf,
   ) as Record<string, unknown>;
-
-/** A filter nested under its field: `nestUnderPath`, as a Prisma where. */
-export const buildNestedFilter = (path: string | readonly string[], filter: unknown): PrismaWhere =>
-  nestUnderPath(path, filter) as PrismaWhere;

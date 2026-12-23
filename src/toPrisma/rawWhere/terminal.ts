@@ -1,16 +1,17 @@
-import { columnName, fieldOf, hasColumn, modelOf } from '@inixiative/field-map';
+import { columnName, hasColumn, modelOf } from '@inixiative/field-map';
 import { isPrismaRawWhereEnabled } from '../../engineGlobals';
 import { pastScalarError, toManyHopError } from '../../errors';
 import { isRelationEntry } from '../../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../../fieldMap/types';
 import {
   columnSegments,
+  type DeclaredWalk,
   type MapHop,
   type MapWalkResult,
   toManyHop,
   walkFieldUnwrappingForwardFk,
 } from '../../fieldMap/walk';
-import { formatPathSegments, parseScopeRef, pathSegments } from '../../scope';
+import { formatPathSegments, parseScopeRef } from '../../scope';
 import type { ToPrismaOptions } from '../types';
 import { walkField } from '../walk';
 
@@ -21,16 +22,8 @@ export type RawWhereTerminal = {
   readonly anchorField: string;
 };
 
-const isMappedField = (name: string, entry: FieldMapEntry | undefined): boolean =>
-  entry !== undefined &&
-  entry.kind !== 'bridge' &&
-  hasColumn(entry) &&
-  columnName(entry, name) !== name;
-
-const hasMappedField = (map: LensFieldMap, model: string, fieldPath: string): boolean => {
-  const column = pathSegments(fieldPath)[0] ?? fieldPath;
-  return isMappedField(column, fieldOf(map, model, column));
-};
+const isMappedField = (name: string, entry: FieldMapEntry): boolean =>
+  entry.kind !== 'bridge' && hasColumn(entry) && columnName(entry, name) !== name;
 
 const isStringAnchor = (name: string, entry: FieldMapEntry): boolean =>
   entry.kind === 'scalar' &&
@@ -50,16 +43,19 @@ const anchorForModel = (map: LensFieldMap, model: string): string | null => {
   return fallback;
 };
 
+/** Whether a walk ends on a column whose field name is its column name. */
+const endsOnUnmappedColumn = (walk: MapWalkResult | undefined): walk is DeclaredWalk =>
+  (walk?.kind === 'direct' || walk?.kind === 'json-path') &&
+  !isRelationEntry(walk.entry) &&
+  !isMappedField(walk.column, walk.entry);
+
 const rawWhereTerminalFromWalk = (
-  walk: MapWalkResult,
+  walk: MapWalkResult | undefined,
   map: LensFieldMap,
 ): RawWhereTerminal | null => {
-  if (walk.kind !== 'direct' && walk.kind !== 'json-path') return null;
-  if (walk.kind === 'direct' && isRelationEntry(walk.entry)) return null;
-  if (toManyHop(walk.hops)) return null;
-  const field = formatPathSegments(columnSegments(walk));
-  if (hasMappedField(map, walk.model, field)) return null;
+  if (!endsOnUnmappedColumn(walk) || toManyHop(walk.hops)) return null;
   const anchorField = anchorForModel(map, walk.model);
+  const field = formatPathSegments(columnSegments(walk));
   return anchorField ? { hops: walk.hops, model: walk.model, field, anchorField } : null;
 };
 
@@ -71,7 +67,7 @@ export const rawWhereTerminal = (
 ): RawWhereTerminal | null => {
   if (!map || !model) return null;
   const { walk } = walkFieldUnwrappingForwardFk(field, map, model);
-  return walk ? rawWhereTerminalFromWalk(walk, map) : null;
+  return rawWhereTerminalFromWalk(walk, map);
 };
 
 export const compileTerminal = (
@@ -103,14 +99,12 @@ export const rewriteSameModelPath = (
   const raw = scoped ? scoped.path : ref;
 
   const { walk } = walkFieldUnwrappingForwardFk(raw, map, rootModel);
-  if (!walk || (walk.kind !== 'direct' && walk.kind !== 'json-path')) return null;
-  if (walk.kind === 'direct' && isRelationEntry(walk.entry)) return null;
   if (
+    !endsOnUnmappedColumn(walk) ||
     walk.hops.length !== terminal.hops.length ||
     !terminal.hops.every((hop, i) => walk.hops[i]?.field === hop.field)
   ) {
     return null;
   }
-  const field = formatPathSegments(columnSegments(walk));
-  return hasMappedField(map, terminal.model, field) ? null : field;
+  return formatPathSegments(columnSegments(walk));
 };

@@ -118,7 +118,7 @@ const compileOne = (
   const columnOf = (read: string): string => {
     const walk = walkFieldPath(read, map, model);
     return walk.kind === 'json-path'
-      ? formatPathSegments(pathSegments(read).slice(0, walk.stopIndex))
+      ? formatPathSegments(pathSegments(read).slice(0, walk.hops.length + 1))
       : read;
   };
   // What the re-check reads here: its local columns, and each bridge's local key.

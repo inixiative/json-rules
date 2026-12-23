@@ -7,7 +7,7 @@ import { notLeaf } from './logical';
 import { relationKeys } from './relationUtils';
 import { emit } from './sentinels';
 import type { GroupByStep, PrismaBuildState, PrismaWhere } from './types';
-import { buildNestedFilter } from './utils';
+import { nestUnderPath } from './utils';
 
 // A count or aggregate over a relation compiles to a groupBy step on the related model and a
 // membership filter on the parent: to-one relations, then the to-many relation grouped over.
@@ -115,5 +115,5 @@ export const groupMembership = (
   const ref = emit({ __step: stepIndex });
   const membership = { [path.parentKey]: { in: ref } };
   const selected = complement ? notLeaf(membership) : membership;
-  return buildNestedFilter(path.through, selected);
+  return nestUnderPath(path.through, selected);
 };

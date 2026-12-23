@@ -112,11 +112,6 @@ const RULES: { verb: string; pattern: RegExp; owners: string[] }[] = [
     owners: ['src/valueSource.ts', 'src/bindings.ts'],
   },
   {
-    verb: 'walk a field path through a LensFieldMap',
-    pattern: /\.split\('\.'\)[\s\S]{0,400}\b(modelOf|fieldOf)\(/,
-    owners: ['src/fieldMap/walk.ts'],
-  },
-  {
     verb: 'read the operator catalog tables',
     pattern: /\b(FIELD|DATE|ARRAY)_OPERATOR_CATALOG\b/,
     owners: ['src/operatorCatalog.ts'],

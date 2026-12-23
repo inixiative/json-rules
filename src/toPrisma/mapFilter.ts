@@ -72,8 +72,8 @@ export const buildMapAwareFilter = (
     case 'json-path': {
       // Merge the json path array into the leaf filter, then nest normally
       const jsonFilter = { path: walkResult.jsonPath, ...(filter as object) };
-      const toColumn = [...walkResult.hops.map((hop) => hop.field), walkResult.column];
-      return nestUnderPath(toColumn, jsonFilter);
+      const segmentsToColumn = [...walkResult.hops.map((hop) => hop.field), walkResult.column];
+      return nestUnderPath(segmentsToColumn, jsonFilter);
     }
   }
 };

@@ -152,10 +152,10 @@ const buildAggregateStep = (
     checkField(leaf as unknown as Rule, [{}], undefined, {}, { value: empty }) === true;
   const target = (holdsEmpty ? negate(leaf as Condition) : leaf) as unknown as Rule;
   const filter = comparisonFilter(target, options);
-  const aggregate = { [rule.aggregate.mode === 'sum' ? '_sum' : '_avg']: filter };
-  const having = NEGATED_RANGE_OPERATORS.includes(target.operator)
-    ? notLeaf(nestUnderPath(itemField, aggregate))
-    : nestUnderPath(itemField, aggregate);
+  const compared = nestUnderPath(itemField, {
+    [rule.aggregate.mode === 'sum' ? '_sum' : '_avg']: filter,
+  });
+  const having = NEGATED_RANGE_OPERATORS.includes(target.operator) ? notLeaf(compared) : compared;
 
   const membership = groupMembership(state, path, where(), having, holdsEmpty);
   return holdsEmpty ? orWhere([membership, ...hopArms(rule.field, options)]) : membership;

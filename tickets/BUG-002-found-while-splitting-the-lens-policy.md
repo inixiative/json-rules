@@ -1,7 +1,7 @@
 # BUG-002: found while splitting the lens policy
 
 **Status:** open. Found 2026-12-23 in review of #94, in files that change doesn't split. Main behaves
-the same in each. The last five were found fixing BUG-001.
+the same in each. The last seven were found fixing BUG-001.
 
 - **`materializeSourceQuery` accepts a lens that doesn't reach the query's path.** It checks the last
   visit the path's walk reached, even when the walk stopped early, so a query at `User.manager` with a
@@ -22,5 +22,10 @@ the same in each. The last five were found fixing BUG-001.
 - **`toPrisma` misses a whole Json column that holds a string** with `startsWith` and `endsWith`:
   `meta startsWith 'y'` skips a row whose `meta` is `"yes"`. `check()` and `toSql` match it.
 - **`check()` reads a Json array's `length`** (`meta.list.length`); `toSql` and `toPrisma` read nothing.
-- **A date rule with a per-row offset (`{ ago: { days: { path } } }`) beside other rules can fail in
-  Postgres** when `rawWhere` writes it: `could not determine data type of parameter`.
+- **`notWithin` with a per-row amount fails in Postgres** when `rawWhere` writes it:
+  `{ field: 'createdAt', dateOperator: 'notWithin', value: { ago: { days: { path: 'age' } } } }` gives
+  `could not determine data type of parameter`. `within` and the other date operators run.
+- **`validateRule` accepts a field that names no column** (`.`, `[]`) for `toSql` and `toPrisma`,
+  which both refuse it.
+- **`posts.id` with `exists`, through a to-many relation, compiles to `{ posts: { is: {} } }`**, which
+  Prisma rejects. `toPrisma` should refuse it, as it does other paths through a list.

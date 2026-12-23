@@ -1,7 +1,7 @@
 # BUG-002: found while splitting the lens policy
 
 **Status:** open. Found 2026-12-23 in review of #94, in files that change doesn't split. Main behaves
-the same in each. The last seven were found fixing BUG-001.
+the same in each. The last eight were found fixing BUG-001.
 
 - **`materializeSourceQuery` accepts a lens that doesn't reach the query's path.** It checks the last
   visit the path's walk reached, even when the walk stopped early, so a query at `User.manager` with a
@@ -29,3 +29,6 @@ the same in each. The last seven were found fixing BUG-001.
   which both refuse it.
 - **`posts.id` with `exists`, through a to-many relation, compiles to `{ posts: { is: {} } }`**, which
   Prisma rejects. `toPrisma` should refuse it, as it does other paths through a list.
+- **Prisma cuts a fractional number to fit an Int column.** `{ field: 'age', operator: 'equals', value:
+  30.5 }` matches the row whose `age` is 30, and a `sum` over an Int field does the same. `check()`
+  matches nothing, and Postgres refuses `toSql`'s query (`invalid input syntax for type integer`).

@@ -4,7 +4,7 @@ import { bridgeJoinKeys } from '../fieldMap/endpointKey.ts';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import { relationTargetOf } from '../fieldMap/walk.ts';
 import type { ArrayOperator } from '../operator.ts';
-import { parseScopeRef, readScopeRef } from '../scope.ts';
+import { formatPathSegments, parseScopeRef, readScopeRef } from '../scope.ts';
 import {
   conditionShape,
   elementRefs,
@@ -48,7 +48,7 @@ export type ModelVisit = {
 export const collectModelVisits = (policy: Policy, condition: Condition): ModelVisit[] => {
   const found = new Map<string, ModelVisit>();
   const add = (mapName: string, model: string, relPath: readonly string[]): void => {
-    const path = relPath.join('.');
+    const path = formatPathSegments(relPath);
     found.set(separatedKey(path, mapName, model), { mapName, model, path });
   };
 

@@ -1,4 +1,4 @@
-import { fieldOf, modelOf, own } from '@inixiative/field-map';
+import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
 import { declaredEnumValues, isRelationEntry } from '../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { type MapVisit, relationTargetOf } from '../fieldMap/walk.ts';
@@ -776,12 +776,12 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
   guarded(() => {
     const shown = new Map<string, MapVisit>();
     for (const at of composedVisits) {
-      shown.set(at.relPath.join('.'), at);
+      shown.set(separatedKey(...at.relPath), at);
       guarded(() => lensVisitWith(composed, formatPathSegments(at.relPath)));
       // A rule reaching the visit from the one above: its clamps injected as a rule's are — re-rooted
       // across a to-one relation, into the array condition across a to-many one.
       const relation = at.relPath.at(-1);
-      const from = shown.get(at.relPath.slice(0, -1).join('.'));
+      const from = shown.get(separatedKey(...at.relPath.slice(0, -1)));
       if (relation === undefined || !from) continue;
       const entry = fieldOf(own(set.maps, from.mapName), from.modelName, relation);
       const field = formatPathSegments([relation]);

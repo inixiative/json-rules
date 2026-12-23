@@ -1,6 +1,7 @@
 import { own, ownEntry } from '@inixiative/field-map';
 import type { MapVisit } from '../fieldMap/walk';
 import { ArrayOperator } from '../operator';
+import { formatPathSegments } from '../scope';
 import {
   type RelationClamps,
   type RelationTable,
@@ -21,8 +22,8 @@ import type { Lens, LensNarrowing } from './types.ts';
 
 export type LensWhereSqlOptions = {
   /** Field path → the caller's SQL for that column, used as written. A path `where` reads
-   *  `'name'` at the root and `'<relation path>.<field>'` below it; a model default reads
-   *  `'<Model>.<field>'`. */
+   *  `'name'` at the root and `'<relation path>.<field>'` below it, a relation with a dot in its
+   *  name in brackets (`'["crm:Event.payload"].kind'`); a model default reads `'<Model>.<field>'`. */
   columns: Record<string, string>;
   /** Relation path → the table and columns for a relation read in an uncorrelated subquery, as
    *  `toWhereSql` reads it: by its path from the lens model in a path `where`, `'<Model>.<relation>'`
@@ -108,16 +109,15 @@ const layeredSql = (
       vetJoined: (relationPath, read) => {
         const hidden = hiddenRelationPrefix(policy, at, relationPath);
         if (hidden !== null) {
-          const place = at.relPath.length ? `'${at.relPath.join('.')}'` : 'the root';
+          const place = at.relPath.length ? `'${formatPathSegments(at.relPath)}'` : 'the root';
           throw new Error(
             `toLensWhereSql: '${relationPath}' at ${place} crosses '${hidden}', a relation the lens hides — a hop's clamps are reported at its own path, so a joined read may only cross hops the lens shows, or name '${prefix}${relationPath}' in \`tables\` for a subquery`,
           );
         }
         if (read === 'field') return;
         if (kind === 'relation') {
-          const visitPath = at.relPath.join('.');
           throw new Error(
-            `toLensWhereSql: the where at '${visitPath}' reads the to-many relation '${relationPath}' on the caller's join — it sits in that relation's join ON, ahead of the joins below it; only the root's where reads a joined to-many relation, or name '${prefix}${relationPath}' in \`tables\` for a subquery`,
+            `toLensWhereSql: the where at '${formatPathSegments(at.relPath)}' reads the to-many relation '${relationPath}' on the caller's join — it sits in that relation's join ON, ahead of the joins below it; only the root's where reads a joined to-many relation, or name '${prefix}${relationPath}' in \`tables\` for a subquery`,
           );
         }
         if (kind === 'default')
@@ -184,7 +184,7 @@ export const toLensWhereSql = (
       model: at.modelName,
     };
     if (clamps.path.length) {
-      const prefix = at.relPath.join('.');
+      const prefix = formatPathSegments(at.relPath);
       const sql = layeredSql(
         clamps.path,
         options,

@@ -1,4 +1,4 @@
-import { fieldOf, own } from '@inixiative/field-map';
+import { fieldOf, own, separatedKey } from '@inixiative/field-map';
 import { endpointKey, findBridgeBetween } from '../fieldMap/endpointKey';
 import { isRelationEntry } from '../fieldMap/entry';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
@@ -78,7 +78,7 @@ const foldPathGuards = (
   const { hops } = relationHops(policy.lens.maps, from, dotted);
   const crossed = hops.slice(0, pathSegments(dotted).length - 1);
   for (const hop of crossed) {
-    const hopKey = hop.relPath.join('.');
+    const hopKey = separatedKey(...hop.relPath);
     if (seen.has(hopKey)) continue;
     seen.add(hopKey);
     for (const where of clampConditions(resolveVisit(policy, hop)))
@@ -274,18 +274,19 @@ const ancestorClamps = (
   const visits = visitsOnPath(policy.lens, relPath);
   if (visits.length <= relPath.length)
     throw new LensRefusal(
-      `source at '${relPath.join('.')}': its path doesn't resolve on the field maps`,
+      `source at '${formatPathSegments(relPath)}': its path doesn't resolve on the field maps`,
       'not_in_lens',
     );
   // What the levels above carry is the same for every source below them: start below the deepest
   // level already carried.
+  const levelKey = (level: number): string => separatedKey(...relPath.slice(0, level));
   let from = relPath.length;
-  while (from > 0 && !carriedTo.has(relPath.slice(0, from).join('.'))) from--;
-  let carried = from > 0 ? (carriedTo.get(relPath.slice(0, from).join('.')) ?? null) : null;
+  while (from > 0 && !carriedTo.has(levelKey(from))) from--;
+  let carried = from > 0 ? (carriedTo.get(levelKey(from)) ?? null) : null;
   for (let level = from; level < relPath.length; level++) {
     const done = (value: Condition | null): void => {
       carried = value;
-      carriedTo.set(relPath.slice(0, level + 1).join('.'), value);
+      carriedTo.set(levelKey(level + 1), value);
     };
     const at = visits[level];
     const declared = clampConditions(resolveVisit(policy, at), pointerLayerIndex);
@@ -298,7 +299,7 @@ const ancestorClamps = (
     const entry = map && fieldOf(map, at.modelName, relPath[level]);
     if (!entry)
       throw new LensRefusal(
-        `source at '${relPath.join('.')}': '${relPath[level]}' isn't declared on ${at.modelName}`,
+        `source at '${formatPathSegments(relPath)}': '${relPath[level]}' isn't declared on ${at.modelName}`,
         'not_in_lens',
       );
     // Across a bridge the far model's bridge field names the near one: that is the way back. A
@@ -323,7 +324,7 @@ const ancestorClamps = (
     }
     if (!inverse)
       throw new LensRefusal(
-        `source at '${relPath.join('.')}': '${relPath[level]}' on ${at.modelName} declares no inverse, so the clamps above can't be carried down to it`,
+        `source at '${formatPathSegments(relPath)}': '${relPath[level]}' on ${at.modelName} declares no inverse, so the clamps above can't be carried down to it`,
         'unsupported_clamp',
       );
     const here = allOf(clamps);
@@ -341,7 +342,7 @@ const ancestorClamps = (
       // A link or clamp the path can't carry is refused, never an empty list.
       if (!(error instanceof LensRefusal)) throw error;
       throw new LensRefusal(
-        `source at '${relPath.join('.')}': the clamps above can't be carried down to it — ${error.message}`,
+        `source at '${formatPathSegments(relPath)}': the clamps above can't be carried down to it — ${error.message}`,
         error.code,
       );
     }

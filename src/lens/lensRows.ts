@@ -1,9 +1,9 @@
-import { modelOf, own, ownEntry } from '@inixiative/field-map';
+import { modelOf, own, ownEntry, separatedKey } from '@inixiative/field-map';
 import { type CheckOptions, check } from '../check';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { fieldEntry, type MapVisit, visitBelow } from '../fieldMap/walk.ts';
-import { pathSegments, readOwnPath } from '../scope';
+import { formatPathSegments, pathSegments, readOwnPath } from '../scope';
 import { toPrisma } from '../toPrisma/index.ts';
 import { inverseRelation } from '../toPrisma/relationUtils';
 import type { PrismaWhere, ToPrismaOptions, WhereStep } from '../toPrisma/types.ts';
@@ -127,7 +127,7 @@ const sourceReads = (policy: Policy, plans: readonly SourcePlan[]): SourceReads 
   for (const plan of plans) {
     // A model source's rows aren't the fetched ones.
     if (plan.from) continue;
-    const key = plan.at.relPath.join('.');
+    const key = separatedKey(...plan.at.relPath);
     const reads = [
       plan.field,
       ...(plan.label === undefined ? [] : [plan.label]),
@@ -144,7 +144,7 @@ const sourceReads = (policy: Policy, plans: readonly SourcePlan[]): SourceReads 
   return out;
 };
 const readsAt = (reads: SourceReads, at: MapVisit): readonly string[] =>
-  reads.get(at.relPath.join('.')) ?? [];
+  reads.get(separatedKey(...at.relPath)) ?? [];
 
 // The columns a visit's clamps read, with any already asked for below it.
 const clampTree = (policy: Policy, at: MapVisit, below: PathTree | undefined): PathTree =>
@@ -186,7 +186,7 @@ const clampWhere = (
 ): PrismaWhere | undefined => {
   const clamps = clampConditions(effect);
   if (!clamps.length) return undefined;
-  const on = `toLensSelect: the clamp on '${at.relPath.join('.')}'`;
+  const on = `toLensSelect: the clamp on '${formatPathSegments(at.relPath)}'`;
   assertPrismaCompilable(policy.lens, clamps, at, on, false);
   return compileClamps(policy, at, clamps, on);
 };

@@ -1,7 +1,7 @@
 import { separatedKey } from '@inixiative/field-map';
 import { HOLDS_ON_ABSENT_OPERATORS, NO_VALUE_OPERATORS } from '../operatorCatalog';
 import { fieldScopeRef, pathSegments } from '../scope';
-import { conditionShape, conjuncts, leafSources, visitCondition } from '../traverse';
+import { conditionShape, conjuncts, leafSources } from '../traverse';
 import type { Condition } from '../types';
 import { hasPath } from '../valueSource';
 import { pushIssue } from './context';
@@ -66,29 +66,38 @@ const existsInAll = (children: Condition[]): string[] =>
       : [],
   );
 
-// why: an `all`'s `exists` holds for its siblings but an `any`'s does not, a scope visitCondition does not carry; complete because the positive gate refuses every other shape
-const validateExistsWithMatches = (
+// why: an `all`'s `exists` holds for its siblings but an `any`'s does not, a scope visitCondition does not carry; complete because every other shape is refused where it stands
+export const validatePositive = (
   node: unknown,
-  at: string,
-  exists: ReadonlySet<string>,
   context: ValidationContext,
+  at = '$',
+  exists: ReadonlySet<string> = new Set(),
 ): void => {
   if (!isPlainObject(node)) return;
   if (Array.isArray(node.all)) {
     const inner = new Set([...exists, ...existsInAll(node.all as Condition[])]);
     node.all.forEach((child, i) => {
-      validateExistsWithMatches(child, `${at}.all[${i}]`, inner, context);
+      validatePositive(child, context, `${at}.all[${i}]`, inner);
     });
     return;
   }
   if (Array.isArray(node.any)) {
     node.any.forEach((child, i) => {
-      validateExistsWithMatches(child, `${at}.any[${i}]`, exists, context);
+      validatePositive(child, context, `${at}.any[${i}]`, exists);
     });
     return;
   }
   const shape = conditionShape(node);
+  if (shape && NOT_POSITIVE_SHAPES.includes(shape)) {
+    pushIssue(context, at, 'notPositive', `${shape} can hold on a missing value`);
+    return;
+  }
   if (shape !== 'field' && shape !== 'date') return;
+  const operator = node.operator ?? node.dateOperator;
+  if (typeof operator === 'string' && HOLDS_ON_ABSENT_OPERATORS.includes(operator)) {
+    pushIssue(context, at, 'notPositive', `${operator} can hold on a missing value`);
+    return;
+  }
   const field = matchedField(node);
   if (field && !exists.has(readKey(field)))
     pushIssue(
@@ -97,43 +106,19 @@ const validateExistsWithMatches = (
       'matchWithoutExists',
       `\`${field}\` is matched against another read, and two missing values match: put { field: '${field}', operator: 'exists' } beside it in an all`,
     );
-  if (
-    context.rowKey &&
-    shape === 'field' &&
-    typeof node.field === 'string' &&
-    namesMissingValue(node) &&
-    !exists.has(rowKeyBeside(node.field, context.rowKey))
-  )
+  if (shape !== 'field' || !namesMissingValue(node)) return;
+  if (!context.rowKey)
+    pushIssue(
+      context,
+      at,
+      'notPositive',
+      `${operator} null holds on every row without a value: name the value that is there`,
+    );
+  else if (typeof node.field === 'string' && !exists.has(rowKeyBeside(node.field, context.rowKey)))
     pushIssue(
       context,
       at,
       'nullCheckWithoutRowKey',
       `\`${node.field}\` is checked for null, which also holds where its row is missing: put { field: '${rowKeyFieldBeside(node.field, context.rowKey)}', operator: 'exists' } beside it in an all`,
     );
-};
-
-export const validatePositive = (condition: unknown, context: ValidationContext): void => {
-  validateExistsWithMatches(condition, '$', new Set(), context);
-  visitCondition(condition as Condition, (node) => {
-    const shape = conditionShape(node);
-    const operator = node.operator ?? node.dateOperator;
-    if (
-      (shape && NOT_POSITIVE_SHAPES.includes(shape)) ||
-      (typeof operator === 'string' && HOLDS_ON_ABSENT_OPERATORS.includes(operator))
-    )
-      pushIssue(
-        context,
-        '$',
-        'notPositive',
-        `${shape === 'field' || shape === 'date' ? operator : shape} can hold on a missing value`,
-      );
-    else if (!context.rowKey && shape === 'field' && namesMissingValue(node))
-      pushIssue(
-        context,
-        '$',
-        'notPositive',
-        `${operator} null holds on every row without a value: name the value that is there`,
-      );
-    return false;
-  });
 };

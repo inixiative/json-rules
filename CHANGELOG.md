@@ -2,6 +2,7 @@
 
 - **`validateRule` no longer throws on two kinds of malformed rule when it is given a map and model:** a field or date rule with a `path` and no string `field` (toPrisma and toSql), and an `orderBy` entry that is not an object, with `take: 1` (toPrisma). Each reports its issue.
 - **A date `between` or `notBetween` on one expression, such as `{ this: 'week' }`, reports `invalid_date_range`.** It passed validation, and then `check()`, `toPrisma()` and `toSql()` all threw on it. `within` and `notWithin` take one expression; a `between` takes two ends.
+- **A `notPositive` issue is at the rule that can hold on a missing value** (`$.all[1]`), as the other `positive` issues are. It was always at `$`, so an editor could not mark the rule. A rule refused for that reports nothing else about `positive`, and an `if` is reported once, not again for what is inside it.
 - `src/validate.ts` is now the folder `src/validation/`, one file per part of a rule. No API change.
 
 ## 4.15.2 — `positive` is `'strict'` or `'guardedExclusions'`

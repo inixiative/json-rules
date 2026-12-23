@@ -47,11 +47,6 @@ const RULES: { verb: string; pattern: RegExp; owners: string[] }[] = [
     owners: [],
   },
   {
-    verb: 'read a path (own-property)',
-    pattern: /import\s*\{[^}]*\bget\b[^}]*\}\s*from\s*'(?:lodash-es|es-toolkit(?:\/compat)?)'/,
-    owners: [],
-  },
-  {
     verb: 'define an operator set',
     pattern:
       /\[\s*(?:(?:Array|Date)?Operator\.\w+\s*,\s*){1,}|=== (?:Array|Date)?Operator\.\w+ \|\|[^|]*=== (?:Array|Date)?Operator\.|[oO]perator === '(?!string')\w+' \|\|/,

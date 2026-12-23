@@ -20,6 +20,7 @@ export {
   type RawWhereRuntime,
   SqlDialect,
 } from './src/engineGlobals';
+export { isEqualValue } from './src/equal';
 export { UsageError } from './src/errors';
 export { hasNoOperand } from './src/field';
 export {

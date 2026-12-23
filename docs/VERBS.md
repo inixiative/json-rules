@@ -66,6 +66,7 @@ modules allowed to implement it, and every exported function must appear in this
 | read | `declaredEnumValues` | An enum field's values: its own, else the map's for its type. |
 | embed | `recordWithBridgeData` | A record with its bridges filled: every key it carries naming a model of the set's maps dropped, each bridge's far row put under its endpoint key from the one `data` `indexBridges` takes (joined by `on`, supplied as the one row given), far rows without bridge keys of their own; a caller filling many records passes the dictionary it built once. |
 | read | `parseScopeRef`, `readScopeRef`, `pathSegments`, `readOwnPath` | Parse a `$`-prefixed ref; read which scope it names; split a path into the keys `check()` reads; read a path of own properties only, as `check()` reads it. |
+| compare | `isEqualValue` | Deep value equality as `check()` compares values, including Prisma `Decimal` (`[object Decimal]`) and `Buffer`/`Uint8Array` byte equality. |
 | order | `orderRecords` | Records sorted by an `OrderBy` as every rail orders a window: own-property paths (or the caller's key reader), NULLs last, stable. |
 | classify | `isDateExpr`, `isPeriodExpr`, `isEdgeExpr` | Whether a date value is a relative expression rather than an absolute date, and whether it names a period (`{ this/last/next }`) or an edge of one (`{ start/end }`). |
 | classify | `isRelativeUnit`, `isPeriodUnit` | Whether a string is a rolling unit (`days`, `hours`, … — a key of `RELATIVE_UNITS`) or a period unit (`day`, `isoWeek`, … — one of `PERIOD_UNITS`). |
@@ -117,6 +118,7 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | format a date | `src/date.ts` | No `formatDateFns` / `ISO_DATE_FORMAT` elsewhere. |
 | shape a rolling expression | `src/dateExpr.ts` (`rollingShift`, `rollingExpr`), `src/types.ts` | No `'ago' in` / `{ ago: … }` elsewhere. |
 | re-export a module | — | No `export * from`: every public name is listed. |
+| compare two values for equality | `src/equal.ts` (`isEqualValue`) | — (convention) Every deep equality check uses `isEqualValue` so `Decimal` and byte-array values match `check()`. |
 | compare (SQL) | `src/toSql/compare.ts` | — |
 | offset | `src/offset.ts`, one module per rail | — |
 | normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`) | Shared by `src/traverse.ts`, `src/simplify/`, `src/toPrisma/logical.ts`, `src/toPrisma/foldRelations/`, and `src/toSql/logical.ts`. |

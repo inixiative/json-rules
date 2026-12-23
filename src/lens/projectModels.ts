@@ -7,7 +7,7 @@ import type {
   LensModelEntry,
   SourceOption,
 } from '../fieldMap/types';
-import { LensRefusal, type Policy, resolvePolicy, shownVisits } from './policy.ts';
+import { LensRefusal, type Policy, resolvePolicy, shownVisits } from './policy';
 import { type ProjectLensOptions, projectFields } from './projectPaths.ts';
 import { optionKey } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';

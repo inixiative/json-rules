@@ -4,7 +4,7 @@ import { isRelationEntry } from '../fieldMap/entry';
 import { toManyHop } from '../fieldMap/walk';
 import { readOwnPath } from '../scope';
 import type { Row } from '../types';
-import { lensRootScope, resolvePolicy, resolvePolicyPath, resolveVisit } from './policy.ts';
+import { lensRootScope, resolvePolicy, resolvePolicyPath, resolveVisit } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /** A value read through a lens, or why the lens refuses the path. */

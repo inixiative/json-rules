@@ -35,7 +35,7 @@ import {
   shownVisits,
   sourceReadsVisible,
   undeclaredModelSource,
-} from './policy.ts';
+} from './policy';
 import { projectModelsWith } from './projectModels.ts';
 import { lensVisitWith, projectPathsWith } from './projectPaths.ts';
 import { type SourcePlan, sourcePlansWith, toOnePathError } from './sourceOptions.ts';

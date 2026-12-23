@@ -1,12 +1,7 @@
-import {
-  type LensPathResolution,
-  lensRootScope,
-  resolvePolicy,
-  resolvePolicyPath,
-} from './policy.ts';
+import { type LensPathResolution, lensRootScope, resolvePolicy, resolvePolicyPath } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
-export type { LensPathHop, LensPathResolution } from './policy.ts';
+export type { LensPathHop, LensPathResolution } from './policy';
 
 /**
  * Resolve one dotted path through a lens, hop by hop, verifying as it walks: every hop is checked

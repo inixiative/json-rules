@@ -9,7 +9,7 @@ import { inverseRelation } from '../toPrisma/relationUtils';
 import { allOf, conjuncts } from '../traverse';
 import type { Condition, Row } from '../types';
 import { narrowAt, prefixConditionFields } from './narrowRule.ts';
-import { LensRefusal, type Policy, relationHops, resolvePolicy, resolveVisit } from './policy.ts';
+import { LensRefusal, type Policy, relationHops, resolvePolicy, resolveVisit } from './policy';
 import { assertPrismaCompilable } from './prismaCompileRefusal.ts';
 import type { PathProjection, ProjectedVisit } from './projectPaths.ts';
 import { projectPathsWith } from './projectPaths.ts';

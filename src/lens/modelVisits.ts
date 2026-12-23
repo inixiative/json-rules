@@ -22,7 +22,7 @@ import {
   type Policy,
   stepIntoField,
   type VisitScope,
-} from './policy.ts';
+} from './policy';
 
 /**
  * A model visit a rule, value expression or categorization reads through a lens, with the map it

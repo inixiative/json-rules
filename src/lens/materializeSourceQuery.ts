@@ -5,7 +5,7 @@ import type { SourceOption } from '../fieldMap/types';
 import { hitsBridge } from '../fieldMap/walk';
 import type { Row } from '../types';
 import { requireReads, visitsOnPath } from './materializeSources.ts';
-import { resolvePolicy } from './policy.ts';
+import { resolvePolicy } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import { accumulateRow, groupAtPath, groupsAtPaths, sortOptions } from './sourceOptions.ts';

@@ -18,7 +18,7 @@ import {
   resolvePolicy,
   resolveVisit,
   type VisitEffect,
-} from './policy.ts';
+} from './policy';
 import { assertPrismaCompilable, compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
 import { localReads, type SourcePlan, sourcePlansWith } from './sourceOptions.ts';

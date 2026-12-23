@@ -12,7 +12,7 @@ import {
   sourceReadsVisible,
   undeclaredModelSource,
   type VisitEffect,
-} from './policy.ts';
+} from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 export type ProjectedVisit = {

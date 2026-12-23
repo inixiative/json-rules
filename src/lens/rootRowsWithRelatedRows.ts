@@ -7,7 +7,7 @@ import { allOf, anyOf } from '../traverse.ts';
 import type { Condition, Row } from '../types.ts';
 import { distinctTuples, distinctValues } from '../value/distinctValues.ts';
 import { prefixConditionFields } from './narrowRule.ts';
-import { LensRefusal, lensRootScope, resolvePolicy, resolvePolicyPath } from './policy.ts';
+import { LensRefusal, lensRootScope, resolvePolicy, resolvePolicyPath } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /**

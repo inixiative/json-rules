@@ -14,7 +14,7 @@ import {
   resolvePolicy,
   stepIntoField,
   type VisitScope,
-} from './policy.ts';
+} from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /**

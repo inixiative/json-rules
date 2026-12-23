@@ -5,7 +5,7 @@ import { type MapVisit, walkMaps } from '../fieldMap/walk';
 import { readOwnPath } from '../scope';
 import { allOf } from '../traverse';
 import type { Row } from '../types';
-import { type Policy, relationHops, resolvePolicy, resolveVisit } from './policy.ts';
+import { type Policy, relationHops, resolvePolicy, resolveVisit } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import {

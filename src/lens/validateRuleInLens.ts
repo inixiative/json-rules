@@ -18,7 +18,7 @@ import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
 import { arrayFitViolation, leafFitViolations, ruleLiterals } from './fieldFit.ts';
 import { narrowRuleWithPolicy } from './narrowRule.ts';
-import type { Policy } from './policy.ts';
+import type { Policy } from './policy';
 import {
   allowedEnumValues,
   LensRefusal,
@@ -29,7 +29,7 @@ import {
   stepIntoField,
   unresolvedIssue,
   type VisitScope,
-} from './policy.ts';
+} from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 const visit = (

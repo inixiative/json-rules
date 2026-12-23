@@ -15,7 +15,7 @@ import {
   resolvePolicy,
   resolveVisit,
   shownVisits,
-} from './policy.ts';
+} from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 export type LensWhereSqlOptions = {

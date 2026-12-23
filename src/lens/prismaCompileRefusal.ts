@@ -4,7 +4,7 @@ import { countsInAStep } from '../operatorCatalog';
 import { visitCondition } from '../traverse';
 import type { Condition } from '../types';
 import { validateRule } from '../validation';
-import { LensRefusal, type Policy } from './policy.ts';
+import { LensRefusal, type Policy } from './policy';
 
 /** Throw a `LensRefusal` when a Prisma compile of a lens's own conditions, AND-ed at a visit,
  *  can't hold, as the rule validator reads it off their shape — no value read (`on` names them) —

@@ -3,8 +3,8 @@ import { isLogicalNode, visitCondition } from '../traverse';
 import type { Condition } from '../types';
 import { type ValidationIssue, validateRule } from '../validation';
 import { collectModelVisits, type ModelVisit } from './modelVisits';
-import type { Policy } from './policy.ts';
-import { lensRootScope, resolvePolicy, stepIntoField, type VisitScope } from './policy.ts';
+import type { Policy } from './policy';
+import { lensRootScope, resolvePolicy, stepIntoField, type VisitScope } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 import { validateRuleInLens } from './validateRuleInLens.ts';
 

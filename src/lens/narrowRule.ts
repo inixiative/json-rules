@@ -14,7 +14,7 @@ import {
 import type { Condition, WindowFields } from '../types.ts';
 import { hasPath } from '../valueSource';
 import { hasWindow } from '../window';
-import type { Policy } from './policy.ts';
+import type { Policy } from './policy';
 import {
   clampRefs,
   LensRefusal,
@@ -22,7 +22,7 @@ import {
   relationHops,
   resolvePolicy,
   resolveVisit,
-} from './policy.ts';
+} from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 // Composes a user rule with the lens's narrowing where-clauses, injecting each

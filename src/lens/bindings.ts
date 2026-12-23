@@ -1,7 +1,7 @@
 import { bindRule, listBindings } from '../bindings.ts';
 import type { Condition, RuleValue } from '../types.ts';
 import { collectChain, isLens } from './chain.ts';
-import { isSourceSpec } from './policy.ts';
+import { isSourceSpec } from './policy';
 import type {
   Lens,
   LensNarrowing,

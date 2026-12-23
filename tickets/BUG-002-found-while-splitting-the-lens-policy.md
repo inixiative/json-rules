@@ -1,7 +1,7 @@
 # BUG-002: found while splitting the lens policy
 
 **Status:** open. Found 2026-12-23 in review of #94, in files that change doesn't split. Main behaves
-the same in each. The last two were found fixing BUG-001.
+the same in each. The last five were found fixing BUG-001.
 
 - **`materializeSourceQuery` accepts a lens that doesn't reach the query's path.** It checks the last
   visit the path's walk reached, even when the walk stopped early, so a query at `User.manager` with a
@@ -19,3 +19,8 @@ the same in each. The last two were found fixing BUG-001.
   and `toPrisma` read nothing there. A string's `length` is read on purpose; its characters may not be.
 - **`toPrisma` reads the Json keys `-1` and `01` of an array** as the last element and as element 1:
   Prisma's `path` counts that way. `check()` and `toSql` read nothing.
+- **`toPrisma` misses a whole Json column that holds a string** with `startsWith` and `endsWith`:
+  `meta startsWith 'y'` skips a row whose `meta` is `"yes"`. `check()` and `toSql` match it.
+- **`check()` reads a Json array's `length`** (`meta.list.length`); `toSql` and `toPrisma` read nothing.
+- **A date rule with a per-row offset (`{ ago: { days: { path } } }`) beside other rules can fail in
+  Postgres** when `rawWhere` writes it: `could not determine data type of parameter`.

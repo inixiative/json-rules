@@ -1,3 +1,7 @@
+## 4.15.1 — package upgrades
+
+No API changes. `re2js` moves to ^2.11.0.
+
 ## 4.15.0 — unknown rule keys are refused (breaking)
 
 - **`validateRule` reports a key the grammar does not name as `unknown_key`**, always, as `validateValue` and `validateCategorization` already did. It covers every rule node and the objects inside one: `aggregate`, `orderBy` entries, `offset`, `fuzzy` and relative-date amounts. A misspelled option used to pass and be ignored. A key set to `undefined` counts as absent, there too.

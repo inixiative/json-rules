@@ -20,6 +20,7 @@ import {
   accumulateRow,
   groupAtPath,
   groupsAtPaths,
+  planReads,
   sortOptions,
   sourcePlansWith,
 } from './sourceOptions.ts';
@@ -139,18 +140,14 @@ export const materializeSources = (
   options?: CheckOptions,
 ): SourceValues[] => {
   const policy = resolvePolicy(lensOrNarrowing);
-  return sourcePlansWith(policy).map(({ path, at, field, from, label, groupBy, rowWhere }) => {
+  return sourcePlansWith(policy).map((plan) => {
+    const { path, at, field, from, label, groupBy, rowWhere } = plan;
     // A model source offers rows the fetched collection needn't hold (a tag nobody has yet).
     if (from)
       throw new UsageError(
         `materializeSources: '${path}.${field}' offers its model's own source, which a fetched collection can't hold — query it with toSourceQueries and materializeSourceQuery.`,
       );
-    const reads = [
-      formatPathSegments([field]),
-      ...readPaths(rowWhere),
-      ...(label === undefined ? [] : [label]),
-      ...(groupBy ?? []),
-    ];
+    const reads = planReads(plan);
     const byKey = new Map<string, SourceOption>();
     for (const row of rowsAtPath(policy, rows, at, options)) {
       requireReads(policy, at, row, reads);

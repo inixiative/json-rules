@@ -23,7 +23,7 @@ import {
 } from './policy';
 import { assertPrismaCompilable, compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
-import { localReads, type SourcePlan, sourcePlansWith } from './sourceOptions.ts';
+import { localReads, planReads, type SourcePlan, sourcePlansWith } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /** A Prisma `select` tree: a column, or a relation with its own `select` and, to-many, `where` and
@@ -128,12 +128,7 @@ const sourceReads = (policy: Policy, plans: readonly SourcePlan[]): SourceReads 
     // A model source's rows aren't the fetched ones.
     if (plan.from) continue;
     const key = separatedKey(...plan.at.relPath);
-    const reads = [
-      formatPathSegments([plan.field]),
-      ...(plan.label === undefined ? [] : [plan.label]),
-      ...(plan.groupBy ?? []),
-      ...readPaths(plan.rowWhere),
-    ];
+    const reads = planReads(plan);
     out.set(key, [
       ...(out.get(key) ?? []),
       ...(plan.bridged === undefined
@@ -226,7 +221,7 @@ const selectAt = (
   for (const [field, entry] of Object.entries(fields)) {
     const visible = mode !== 'paths' && isFieldShown(effect, field);
     const below = own(paths, field);
-    // A bridge is another source: nothing a Prisma select can open.
+    // A relation that is off, and that no clamp reads, is not fetched. A bridge is another source: nothing a Prisma select can open.
     if ((!visible && below === undefined) || entry.kind === 'bridge') continue;
     if (entry.kind !== 'object') {
       select[field] = true;
@@ -234,8 +229,6 @@ const selectAt = (
     }
     // A relation turned on opens as a shown visit; any other only for the columns a clamp reads.
     const childMode: Mode = visible ? 'declared' : 'paths';
-    // A relation that is off, and that no clamp reads, is not fetched.
-    if (childMode === 'paths' && below === undefined) continue;
     const child = visitBelow(at, field, entry) as MapVisit;
     const shownList = entry.isList && childMode !== 'paths' ? resolveVisit(policy, child) : null;
     const orderBy = shownList?.orderBy;
@@ -252,8 +245,8 @@ const selectAt = (
       shownList && below === undefined
         ? clampWhere(policy, child, shownList, compileClamps)
         : undefined;
-    // Prisma can't select nothing: a relation that shows no column is fetched by its key alone.
-    // A relation that shows no column is fetched by its key alone, or — with no key — not at all.
+    // Prisma can't select nothing: a relation that shows no column is fetched by its key alone, or —
+    // with no key — not at all.
     const key = Object.keys(childSelect).length
       ? undefined
       : keyColumn(own(policy.lens.maps, at.mapName), at.modelName, field, entry);

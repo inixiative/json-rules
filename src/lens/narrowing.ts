@@ -450,7 +450,7 @@ const validateDefaultsEnums = (
 };
 
 // A layer's enumPicks / enumOmits name only values its inheritance still shows — the allowed
-// set resolveVisit folds at the visit from `inherited` (the layers above, and for a path node this
+// set visitSurface folds at the visit from `inherited` (the layers above, and for a path node this
 // layer's own defaults). A value the enum doesn't declare is validateEnumOp's to report.
 const validateEnumInheritance = (
   narrowing: ModelDefaultNarrowing | ModelNarrowing,

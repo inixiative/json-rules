@@ -227,6 +227,14 @@ export type SourcePlan = {
   recheck?: Condition;
 };
 
+/** What a source reads on a row at its visit: what a fetch keeps for it, and what a row must hold. */
+export const planReads = ({ field, rowWhere, label, groupBy }: SourcePlan): string[] => [
+  formatPathSegments([field]),
+  ...readPaths(rowWhere),
+  ...(label === undefined ? [] : [label]),
+  ...(groupBy ?? []),
+];
+
 // The way back over a relation, as the far model names it: the inverse its map declares, or across a
 // bridge the far model's bridge field.
 const inverseHop = (
@@ -288,19 +296,19 @@ const carriedOver = (
 
 /** The clamps of every visit above a source's own, as conditions on the source's rows. A pointer's
  *  rows needn't be reached down the path, and it drops the clamps of the layer that points
- *  (`pointerLayerIndex`). What a level carries is the same for every source below it: `carriedTo`
- *  keeps it, by relation path. */
+ *  (`pointerLayerIndex`). What a level carries is the same for every source below it that points
+ *  from the same layer, or from none: `carriedTo` keeps it. */
 const ancestorClamps = (
   policy: Policy,
   relPath: readonly string[],
-  carriedTo: Map<string, Condition | null>,
   pointerLayerIndex: number | undefined,
+  carriedTo: Map<string, Condition | null>,
 ): Condition[] => {
   const source = `source at '${formatPathSegments(relPath)}'`;
   let from = anchorVisit(policy.lens);
   let carried: Condition | null = null;
   for (const hop of relationHops(policy.lens.maps, from, relPath).hops) {
-    const level = separatedKey(...hop.relPath);
+    const level = separatedKey(String(pointerLayerIndex), ...hop.relPath);
     const kept = carriedTo.get(level);
     carried =
       kept === undefined
@@ -320,13 +328,7 @@ const ancestorClamps = (
  *  by the layer that points; every other layer still carries its own. */
 export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
   const projection = projectPathsWith(policy);
-  // What the clamps above carry down each path, per layer a pointer drops (or none).
-  const carried = new Map<number | undefined, Map<string, Condition | null>>();
-  const carriedFor = (pointerLayerIndex: number | undefined): Map<string, Condition | null> => {
-    const kept = carried.get(pointerLayerIndex) ?? new Map<string, Condition | null>();
-    carried.set(pointerLayerIndex, kept);
-    return kept;
-  };
+  const carriedTo = new Map<string, Condition | null>();
   return resolvedVisits(policy).flatMap(({ path, at, effect }) => {
     const visit = projection[path];
     return Object.keys(visit.sources).map((field) => {
@@ -344,12 +346,7 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
       // every layer before or after it still carries, and later layers' clamps still read through
       // the pointing layer, so no layer's narrowing is lost.
       const pointerLayerIndex = source?.pointerLayerIndex;
-      const above = ancestorClamps(
-        policy,
-        at.relPath,
-        carriedFor(pointerLayerIndex),
-        pointerLayerIndex,
-      );
+      const above = ancestorClamps(policy, at.relPath, pointerLayerIndex, carriedTo);
       const eligibility = [...above, ...wheres, ...guards, ...allowed];
       const where = allOf([...visit.whereClauses, ...eligibility]);
       const rowWhere = allOf([...visit.whereClauses, ...wheres, ...guards, ...allowed]);

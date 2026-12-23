@@ -66,8 +66,10 @@ const readTable = (tables: Record<string, RelationTable>, key: string): Relation
 };
 
 /** The key in `tables` a relation is named by, read from where a condition stands. */
-export const tableKey = ({ tablePrefix }: WhereSqlContext, relationPath: string): string =>
-  canonicalPath(`${tablePrefix}${relationPath}`);
+export const tableKey = (
+  { tablePrefix }: Pick<WhereSqlContext, 'tablePrefix'>,
+  relationPath: string,
+): string => canonicalPath(`${tablePrefix}${relationPath}`);
 
 const tuple = (columns: string[]): string =>
   columns.length === 1 ? columns[0] : `(${columns.join(', ')})`;

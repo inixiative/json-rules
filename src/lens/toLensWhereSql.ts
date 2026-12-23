@@ -9,6 +9,7 @@ import {
   type WhereSqlOptions,
   whereSql,
 } from '../toSql/whereSql.ts';
+import { tableKey } from '../toSql/whereSqlRelation.ts';
 import {
   hiddenRelationPrefix,
   type Policy,
@@ -104,23 +105,23 @@ const layeredSql = (
       clamps: clampsFrom(policy, at, layerIndex),
       vetJoined: (path, read) => {
         const relationPath = canonicalPath(path);
-        const tableKey = canonicalPath(`${prefix}${path}`);
+        const key = tableKey({ tablePrefix: prefix }, path);
         const hidden = hiddenRelationPrefix(policy, at, relationPath);
         if (hidden !== null) {
           const place = at.relPath.length ? `'${formatPathSegments(at.relPath)}'` : 'the root';
           throw new Error(
-            `toLensWhereSql: '${relationPath}' at ${place} crosses '${hidden}', a relation the lens hides — a hop's clamps are reported at its own path, so a joined read may only cross hops the lens shows, or name '${tableKey}' in \`tables\` for a subquery`,
+            `toLensWhereSql: '${relationPath}' at ${place} crosses '${hidden}', a relation the lens hides — a hop's clamps are reported at its own path, so a joined read may only cross hops the lens shows, or name '${key}' in \`tables\` for a subquery`,
           );
         }
         if (read === 'field') return;
         if (kind === 'relation') {
           throw new Error(
-            `toLensWhereSql: the where at '${formatPathSegments(at.relPath)}' reads the to-many relation '${relationPath}' on the caller's join — it sits in that relation's join ON, ahead of the joins below it; only the root's where reads a joined to-many relation, or name '${tableKey}' in \`tables\` for a subquery`,
+            `toLensWhereSql: the where at '${formatPathSegments(at.relPath)}' reads the to-many relation '${relationPath}' on the caller's join — it sits in that relation's join ON, ahead of the joins below it; only the root's where reads a joined to-many relation, or name '${key}' in \`tables\` for a subquery`,
           );
         }
         if (kind === 'default')
           throw new Error(
-            `toLensWhereSql: the default where of ${at.modelName} reads the to-many relation '${relationPath}' on the caller's join — it compiles once for every path that reaches ${at.modelName}, and the join exists only where the lens shows the relation; name '${tableKey}' in \`tables\` for a subquery`,
+            `toLensWhereSql: the default where of ${at.modelName} reads the to-many relation '${relationPath}' on the caller's join — it compiles once for every path that reaches ${at.modelName}, and the join exists only where the lens shows the relation; name '${key}' in \`tables\` for a subquery`,
           );
         const relation = relationClampsAt(policy, at, relationPath);
         if (!relation) throw new Error(`toLensWhereSql: '${relationPath}' reaches no relation`);

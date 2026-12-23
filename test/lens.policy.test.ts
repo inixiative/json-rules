@@ -355,4 +355,104 @@ describe('a stored layer that holds null for its enum narrowing', () => {
     expect(validateNarrowing(narrowing)).toEqual({ ok: true, errors: [] });
     expect(projectLens(narrowing).User.fields.role.values).toEqual(['ADMIN', 'MEMBER']);
   });
+
+  it('allows no value where a pick holds none', () => {
+    const narrowing = {
+      parent: withRole,
+      root: { enumPicks: { role: null } },
+    } as unknown as LensNarrowing;
+    expect(projectLens(narrowing).User.fields.role.values).toEqual([]);
+  });
+});
+
+describe('the relations model defaults turn on', () => {
+  const int = { kind: 'scalar', type: 'Int' } as const;
+  const org = {
+    kind: 'object',
+    type: 'Org',
+    relationName: 'org',
+    fromFields: ['orgId'],
+    toFields: ['id'],
+  } as const;
+  // Both people and posts belong to an org; `badge` names a model the map doesn't have.
+  const people = createLens({
+    maps: {
+      app: {
+        models: {
+          Person: {
+            fields: {
+              id: int,
+              orgId: int,
+              org,
+              posts: { kind: 'object', type: 'Post', isList: true, relationName: 'posts' },
+              badge: { kind: 'object', type: 'Badge', relationName: 'badge' },
+            },
+          },
+          Post: { fields: { id: int, orgId: int, org } },
+          Org: { fields: { id: int } },
+        },
+      },
+    },
+    mapName: 'app',
+    model: 'Person',
+  });
+  const everywhere = (root: ModelNarrowing, person: ModelNarrowing['relations']) =>
+    ({
+      parent: people,
+      root,
+      mapDefaults: {
+        app: { models: { Person: { relations: person }, Post: { relations: { org: {} } } } },
+      },
+    }) as LensNarrowing;
+
+  it('reach a model by another way where the nearest is omitted', () => {
+    const lens = everywhere({ omits: ['org'] }, { org: {}, posts: {} });
+    expect(Object.keys(projectLens(lens))).toEqual(['Person', 'Person.posts', 'Person.posts.org']);
+  });
+
+  it('reach a model by another way where a path spells the nearest', () => {
+    const lens = everywhere({ relations: { org: {} } }, { org: {}, posts: {} });
+    expect(Object.keys(projectLens(lens)).sort()).toEqual([
+      'Person',
+      'Person.org',
+      'Person.posts',
+      'Person.posts.org',
+    ]);
+  });
+
+  it('cross none to a model the map does not have, turned on by a default or by a path', () => {
+    const byDefault = projectLens(everywhere({}, { badge: {} }));
+    expect(Object.keys(byDefault)).toEqual(['Person']);
+    expect(Object.keys(byDefault.Person.fields)).not.toContain('badge');
+    expect(
+      Object.keys(projectLens({ parent: people, root: { relations: { badge: {} } } })),
+    ).toEqual(['Person']);
+  });
+});
+
+describe('what a later layer leaves as it was', () => {
+  it('keeps the order above under an empty one', () => {
+    const newest: LensNarrowing = {
+      parent: users,
+      root: { orderBy: [{ field: 'id', dir: 'desc' }] },
+    };
+    const { orderBy } = toLensSelect(newest);
+    expect(orderBy).toBeDefined();
+    expect(toLensSelect({ parent: newest, root: { orderBy: [] } }).orderBy).toEqual(
+      orderBy as NonNullable<typeof orderBy>,
+    );
+  });
+});
+
+describe('an axis or label the lens hides from a viewer', () => {
+  it('is fetched for the source that reads it, so the fetched rows materialize', () => {
+    const byOrg: LensNarrowing = {
+      parent: users,
+      root: { omits: ['orgId', 'id'], sources: { name: { groupBy: 'orgId', label: 'id' } } },
+    };
+    expect(toLensSelect(byOrg).select).toEqual({ id: true, name: true, orgId: true });
+    expect(materializeSources(byOrg, [{ id: 1, name: 'Ada', orgId: 7 }])[0].options).toEqual([
+      { value: 'Ada', label: '1', groups: ['7'] },
+    ]);
+  });
 });

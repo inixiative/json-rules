@@ -7,8 +7,9 @@ import { readClamp } from './readClamp.ts';
 import type { Policy, VisitDataNarrowing, VisitEffect } from './types.ts';
 import { visitSurface } from './visitSurface.ts';
 
-/** What a policy shows of a visit, and what it says of its rows. A clamp, source or order
- *  validateNarrowing refuses is refused here too, never applied. */
+/** What a policy shows of a visit, and what it says of its rows. An order, a later layer's clamp on
+ *  what its parent hides and a clamp on another row are refused here as validateNarrowing refuses
+ *  them, never applied. */
 export const resolveVisit = (policy: Policy, at: MapVisit): VisitEffect =>
   keptForVisit(policy, policy.effects, at, () => ({
     ...visitSurface(policy, at),

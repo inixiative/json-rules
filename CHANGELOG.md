@@ -13,7 +13,7 @@
 - **A lens anchored at a model with a dot in its name offers its sources.** Every one was refused.
 - **`toLensWhereSql` reports each clamp where it was written** when one narrowing object is used as a relation of one model default and as another model's default. It reported both under the model.
 - **A BigInt in a model default's `where` no longer throws.**
-- **`toSql` and `toPrisma` return on a foreign key named as the path it stands for** (`plan.id`, the key of `plan`). They never did.
+- **`toSql` and `toPrisma` no longer loop forever on a foreign key named as the path it stands for** (`plan.id`, the key of `plan`). They still write such a column as a Json path, so the query fails.
 - **`validateNarrowing` accepts a later default on a model whose parent default reads a relation only a path turns on.** The parent validated and ran, and the layer over it was refused, though it ran too.
 - **A path source that offers its model's own (`from: 'mapDefaults'`) is refused where no layer declares that one,** also when the lens's model has a relation named `__offpath__`.
 - **A refused layer can list more issues at once.** In a later layer, a malformed source in a model default hid what was wrong with that default's `where` and its other sources.

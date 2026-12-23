@@ -4,7 +4,7 @@
 - **A clamp on a bracketed Json key, `settings["billing.closed"]`, is fetched.** `toLensSelect` left its column out, so `projectRows` checked the clamp on a row without it and could keep a row the clamp hides.
 - **Two relation paths that print alike keep their own clamps.** `crm:Event` then `payload`, and `crm:Event.payload`, shared one key, so one visit's `where`, sources and SQL predicate replaced the other's. **For callers:** a relation with a dot in its name is now in brackets in a projection, source or model-visit `path` (`Org.["crm:Event.payload"]`) and in the `columns`, `tables` and `relations` keys of `toLensWhereSql` (`["crm:Event.payload"].kind`). Every other path is spelled as before.
 - **`toLensWhereSql` keeps a parent's clamp on a to-one relation with a dot in its name.** A later layer's `where` read the related row without it, and one that crossed a relation the lens hides was compiled instead of refused.
-- **`conditionForRootRowsWithRelatedRows` reads a relation or key with a dot in its name.** Its condition matched no row.
+- **`conditionForRootRowsWithRelatedRows` reads a relation or key with a dot in its name.** It refused the path as hidden.
 - **`materializeSources` offers a relation or column with a dot in its name.** It returned no options.
 - **A label written in brackets, `org["name"]`, reads as `org.name` does.** Validation refused it, and a lens run without validating read the related row without its clamps.
 - **`describeRule` sees a path that crosses a bridge and comes back** (`crm:Account.app:User.name`). It reported no bridge, one source, and `toPrisma` and `toSql` as targets.

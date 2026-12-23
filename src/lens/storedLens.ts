@@ -1,6 +1,6 @@
 import { own } from '@inixiative/field-map';
 import { collectChain, getLensRoot, isLens } from './chain.ts';
-import { assertValidNarrowing } from './narrowing.ts';
+import { assertValidNarrowing } from './narrowing';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /**

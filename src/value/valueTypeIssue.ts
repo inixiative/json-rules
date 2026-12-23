@@ -1,4 +1,4 @@
-import type { ValidationIssue } from '../validate';
+import type { ValidationIssue } from '../validation';
 
 /** Why a value expression's type can't be worked out, at the node it was found. */
 export class ValueTypeIssue extends Error {

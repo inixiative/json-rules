@@ -1,4 +1,4 @@
-import { throwIfInvalid, type ValidationResult, validationResult } from '../validate';
+import { throwIfInvalid, type ValidationResult, validationResult } from '../validation';
 import { endpointKey } from './endpointKey.ts';
 import type { FieldMapSet } from './types.ts';
 

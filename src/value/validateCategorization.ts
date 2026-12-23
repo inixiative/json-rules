@@ -6,7 +6,7 @@ import {
   type ValidationResult,
   validateRule,
   validationResult,
-} from '../validate';
+} from '../validation';
 import { prefixed, validateValue } from './validateValue';
 
 const CATEGORIZATION_KEYS = ['cases', 'match', 'default'];

@@ -13,7 +13,7 @@ import {
   visitCondition,
 } from '../traverse';
 import type { Condition, DateRule, Rule, WindowFields } from '../types';
-import { type ValidationIssue, type ValidationResult, validationResult } from '../validate';
+import { type ValidationIssue, type ValidationResult, validationResult } from '../validation';
 import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
 import { arrayFitViolation, leafFitViolations, ruleLiterals } from './fieldFit.ts';

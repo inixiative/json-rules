@@ -27,7 +27,9 @@ const SOURCES = walk(join(ROOT, 'src')).map((file) => ({ file, code: code(file) 
 const OWN_DESCENT = [
   'src/check.ts',
   'src/negate.ts',
-  'src/validate.ts',
+  'src/validation/condition.ts',
+  'src/validation/guardedExclusions.ts',
+  'src/validation/positive.ts',
   'src/toSql/condition.ts',
   'src/toSql/logical.ts',
   'src/toPrisma/condition.ts',

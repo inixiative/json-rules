@@ -24,7 +24,7 @@ import {
   SET_OPERATORS,
 } from '../operatorCatalog';
 import { postgresSource, readPattern } from '../pattern';
-import { parseScopeRef } from '../scope';
+import { fieldScopeRef } from '../scope';
 import type { Rule } from '../types';
 import { hasPath } from '../valueSource';
 import {
@@ -71,9 +71,7 @@ export const buildFieldRule = (
   // A column compared with a column: an enum on either side compares exactly, natively, or not at
   // all.
   const columnPath =
-    hasPath(rule) && state.map && state.currentModel
-      ? (parseScopeRef(rule.path) ?? { depth: 1, path: rule.path }).path
-      : null;
+    hasPath(rule) && state.map && state.currentModel ? fieldScopeRef(rule.path).path : null;
   const rhsWalk =
     columnPath === null ? undefined : walkFieldUnwrappingForwardFk(columnPath, state).walk;
   if (columnPath !== null) {

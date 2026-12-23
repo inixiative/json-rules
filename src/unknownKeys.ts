@@ -1,4 +1,4 @@
-import type { ValidationIssue } from './validate';
+import type { ValidationIssue } from './validation';
 
 /** An `unknown_key` issue for each key of `node` outside `allowed`. `label` names the node in the
  *  message ("a field rule"). A key set to `undefined` is absent, as JSON writes it. */

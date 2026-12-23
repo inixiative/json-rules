@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Operator } from '../src/operator';
 import { AGGREGATE_OPERATORS, getAggregateOperators } from '../src/operatorCatalog';
-import { validateRule } from '../src/validate';
+import { validateRule } from '../src/validation';
 
 const aggRule = (operator: Operator, value: unknown) => ({
   field: 'scores',

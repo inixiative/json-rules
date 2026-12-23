@@ -8,7 +8,8 @@ import {
   NUMERIC_KINDS,
 } from '../operatorCatalog';
 import type { AggregateValue, ValueAggregateMode, ValueType } from '../types';
-import type { ValidationIssue } from '../validate';
+import type { ValidationIssue } from '../validation';
+import { coerceTypeNameIssue } from '../validation/coerceType';
 import { isNullOverNoValues, picksOne } from '../window';
 import { columnKind, needLens, resolveValuePath, rowPath } from './resolveValuePath';
 import { refuse } from './valueTypeIssue';
@@ -69,12 +70,7 @@ export const numericAggregateKindIssue = (
   atCoerce: string,
 ): ValidationIssue | null => {
   if (coerceType !== undefined) {
-    if (!isFieldKind(coerceType))
-      return {
-        path: atCoerce,
-        code: 'invalid_coerce_type',
-        message: `coerceType must be one of: ${Object.keys(FieldKind).join(', ')}`,
-      };
+    if (!isFieldKind(coerceType)) return coerceTypeNameIssue(coerceType, atCoerce);
     if (!NUMERIC_KINDS.includes(coerceType))
       return {
         path: atCoerce,

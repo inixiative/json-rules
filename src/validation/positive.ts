@@ -1,0 +1,123 @@
+import { separatedKey } from '@inixiative/field-map';
+import { HOLDS_ON_ABSENT_OPERATORS, NO_VALUE_OPERATORS } from '../operatorCatalog';
+import { fieldScopeRef, pathSegments } from '../scope';
+import { conditionShape, conjuncts, leafSources } from '../traverse';
+import type { Condition } from '../types';
+import { hasPath } from '../valueSource';
+import { pushIssue } from './context';
+import { isPlainObject } from './plainObject';
+import type { ValidationContext } from './types';
+
+// A rule that names a missing value: `equals null`, or `in` with null among its values. It holds on
+// every row without one, so it is not positive (Aron 2026-11-19: "If you have a null check,
+// everything that matches that null check matches").
+const namesMissingValue = (node: Record<string, unknown>): boolean => {
+  const value = isPlainObject(node.value) && 'value' in node.value ? node.value.value : node.value;
+  if (node.operator === 'equals') return value === null;
+  return node.operator === 'in' && Array.isArray(value) && value.includes(null);
+};
+
+// The value a ref reads, keyed by `(depth, path)` as `check()` reads it: `$.a`, `a` and `["a"]`
+// name one depth-1 value, while `$$.a` is a distinct depth-2 read.
+const readKey = (ref: string): string => {
+  const { depth, path } = fieldScopeRef(ref);
+  return separatedKey(String(depth), ...pathSegments(path));
+};
+
+// The field a match compares with another read (a path or a bind): two missing values match, so
+// it needs exists. A comparison with a literal already fails on a missing value.
+const matchedField = (node: Record<string, unknown>): string | null => {
+  if (typeof node.field !== 'string') return null;
+  if (NO_VALUE_OPERATORS.includes(node.operator as string)) return null;
+  const matchesARead = leafSources(node).some(
+    ({ source }) => hasPath(source) || typeof source.bind === 'string',
+  );
+  return matchesARead ? node.field : null;
+};
+
+// The key of the row a field is read on, in the same scope depth: `org.deletedAt` needs `org.id`
+// (depth 1), `$$.org.deletedAt` needs `$$.org.id` (depth 2).
+const rowKeyBeside = (field: string, rowKey: string): string => {
+  const { depth, path } = fieldScopeRef(field);
+  return separatedKey(String(depth), ...pathSegments(path).slice(0, -1), rowKey);
+};
+
+const formatPathSegments = (segments: readonly string[]): string =>
+  segments
+    .map((segment, index) => {
+      if (/[.[\]"]/.test(segment)) return `[${JSON.stringify(segment)}]`;
+      return index === 0 ? segment : `.${segment}`;
+    })
+    .join('');
+
+const rowKeyFieldBeside = (field: string, rowKey: string): string => {
+  const { depth, path } = fieldScopeRef(field);
+  const prefix = depth > 1 ? `${'$'.repeat(depth)}.` : '';
+  return `${prefix}${formatPathSegments([...pathSegments(path).slice(0, -1), rowKey])}`;
+};
+
+// The fields an `all` makes exist for everything under it: its `exists` conjuncts.
+const existsInAll = (children: Condition[]): string[] =>
+  conjuncts({ all: children }).flatMap((child: unknown) =>
+    isPlainObject(child) && child.operator === 'exists' && typeof child.field === 'string'
+      ? [readKey(child.field)]
+      : [],
+  );
+
+// why: an `all`'s `exists` holds for its siblings but an `any`'s does not, a scope visitCondition does not carry; complete because every other shape is refused where it stands
+export const validatePositive = (
+  node: unknown,
+  context: ValidationContext,
+  at = '$',
+  exists: ReadonlySet<string> = new Set(),
+): void => {
+  if (!isPlainObject(node)) return;
+  if (Array.isArray(node.all)) {
+    const inner = new Set([...exists, ...existsInAll(node.all as Condition[])]);
+    node.all.forEach((child, i) => {
+      validatePositive(child, context, `${at}.all[${i}]`, inner);
+    });
+    return;
+  }
+  if (Array.isArray(node.any)) {
+    node.any.forEach((child, i) => {
+      validatePositive(child, context, `${at}.any[${i}]`, exists);
+    });
+    return;
+  }
+  const shape = conditionShape(node);
+  // Malformed, which validateCondition reports.
+  if (!shape || shape === 'all' || shape === 'any') return;
+  if (shape !== 'field' && shape !== 'date') {
+    pushIssue(context, at, 'notPositive', `${shape} can hold on a missing value`);
+    return;
+  }
+  const operator = node.operator ?? node.dateOperator;
+  if (typeof operator === 'string' && HOLDS_ON_ABSENT_OPERATORS.includes(operator)) {
+    pushIssue(context, at, 'notPositive', `${operator} can hold on a missing value`);
+    return;
+  }
+  const field = matchedField(node);
+  if (field !== null && !exists.has(readKey(field)))
+    pushIssue(
+      context,
+      at,
+      'matchWithoutExists',
+      `\`${field}\` is matched against another read, and two missing values match: put { field: '${field}', operator: 'exists' } beside it in an all`,
+    );
+  if (shape !== 'field' || !namesMissingValue(node)) return;
+  if (!context.rowKey)
+    pushIssue(
+      context,
+      at,
+      'notPositive',
+      `${operator} null holds on every row without a value: name the value that is there`,
+    );
+  else if (typeof node.field === 'string' && !exists.has(rowKeyBeside(node.field, context.rowKey)))
+    pushIssue(
+      context,
+      at,
+      'nullCheckWithoutRowKey',
+      `\`${node.field}\` is checked for null, which also holds where its row is missing: put { field: '${rowKeyFieldBeside(node.field, context.rowKey)}', operator: 'exists' } beside it in an all`,
+    );
+};

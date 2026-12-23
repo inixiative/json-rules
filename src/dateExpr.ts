@@ -1,12 +1,12 @@
 import { isValid } from 'date-fns';
 import { isPlainObject } from 'lodash-es';
-import { rangeExprRequired, UsageError } from './errors';
+import { rangeExprRequired, UsageError, unknownPeriodUnit } from './errors';
 import { isOrderedValue } from './number';
 import {
   type INTERVAL_FIELDS,
+  isPeriodUnit,
   leafCatalogEntry,
   PERIOD_CLOCK_UNITS,
-  PERIOD_UNITS,
   RELATIVE_UNITS,
   type RelativeUnit,
   UPPER_BOUND_OPERATORS,
@@ -294,9 +294,8 @@ export const edgePeriod = (expr: EdgeExpr): PeriodExpr => ('start' in expr ? exp
 
 const periodUnit = (expr: PeriodExpr): PeriodUnit => {
   const unit = namedPeriod(expr);
-  if (typeof unit !== 'string' || !PERIOD_UNITS.includes(unit))
-    throw new Error(`Unknown period unit '${String(unit)}'`);
-  return unit as PeriodUnit;
+  if (!isPeriodUnit(unit)) throw unknownPeriodUnit(unit);
+  return unit;
 };
 
 const wallPeriodBounds = (

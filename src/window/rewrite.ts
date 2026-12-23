@@ -44,7 +44,8 @@ const extremalRewrite = (rule: ArrayRule): Condition | null => {
   if (rule.skip !== undefined && rule.skip !== 0) return null;
   if (rule.take !== 1) return null;
   if (rule.orderBy?.length !== 1) return null;
-  const { field: orderField, dir } = rule.orderBy[0];
+  // why: validateRule rewrites a rule before refusing it, so an entry may be null
+  const { field: orderField, dir } = rule.orderBy[0] ?? {};
   if (dir !== 'asc' && dir !== 'desc') return null;
 
   let kind: 'all' | 'any' | 'none' | null = null;

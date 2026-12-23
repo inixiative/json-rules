@@ -285,6 +285,48 @@ describe('a layer over one whose model default reads a relation only a path turn
   });
 });
 
+describe("a relation with the name a model's own source was once read under", () => {
+  const org = {
+    kind: 'object',
+    type: 'Org',
+    relationName: 'org',
+    fromFields: ['orgId'],
+    toFields: ['id'],
+  } as const;
+  const people = (relation: string): LensNarrowing => ({
+    parent: createLens({
+      maps: {
+        app: {
+          models: {
+            Person: {
+              fields: { orgId: { kind: 'scalar', type: 'Int' }, team: org, [relation]: org },
+            },
+            Org: {
+              fields: {
+                id: { kind: 'scalar', type: 'Int' },
+                name: { kind: 'scalar', type: 'String' },
+              },
+            },
+          },
+        },
+      },
+      mapName: 'app',
+      model: 'Person',
+    }),
+    root: {
+      relations: {
+        [relation]: { sources: { name: true } },
+        team: { sources: { name: { from: 'mapDefaults' } } },
+      },
+    },
+  });
+
+  it.each(['employer', '__offpath__'])('%s lends no source to another path', (relation) => {
+    expect(validateNarrowing(people(relation)).ok).toBe(false);
+    expect(() => toSourceQueries(people(relation))).toThrow(/which no layer declares/);
+  });
+});
+
 describe('a stored layer that holds null for its enum narrowing', () => {
   const withRole = createLens({
     maps: {

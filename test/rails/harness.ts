@@ -84,6 +84,8 @@ const startFixtureDatabase = async () => {
     adapter: new PrismaPg({
       connectionString: `postgresql://postgres@localhost/postgres?host=${dir}`,
       max: 1,
+      // why: pg drops a connection idle for 10 s, and the one-connection server can refuse the next.
+      idleTimeoutMillis: 0,
     }),
   });
   closeAtEndOfRun(async () => {

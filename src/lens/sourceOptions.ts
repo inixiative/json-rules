@@ -18,6 +18,7 @@ import { narrowAt, prefixConditionFields } from './narrowRule.ts';
 import {
   clampConditions,
   LensRefusal,
+  labelColumn,
   type Policy,
   relationHops,
   resolvePolicy,
@@ -98,7 +99,8 @@ const traversalGuards = (
   const out: Condition[] = [];
   const seen = new Set<string>();
   for (const axis of axes) foldPathGuards(policy, from, axis, 'groupBy', seen, out);
-  if (label?.includes('.')) foldPathGuards(policy, from, label, 'label', seen, out);
+  if (label !== undefined && labelColumn(label) === null)
+    foldPathGuards(policy, from, label, 'label', seen, out);
   return out;
 };
 
@@ -155,7 +157,7 @@ export const accumulateRow = (
   label: unknown,
   groups: string[] | undefined,
 ): void => {
-  const raw = readOwnPath(row, field);
+  const raw = own(row, field);
   const rowLabel = label == null ? undefined : String(label);
   for (const value of Array.isArray(raw) ? raw : [raw]) {
     if (value == null || typeof value === 'object') continue;
@@ -378,7 +380,10 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
       const wheres = (source?.wheres ?? []).map(({ where }) => narrowAt(where, policy, at));
       // Relations below the path keep every layer's narrowing, a pointer's included.
       const guards = traversalGuards(policy, at, groupBy ?? [], label);
-      const allowed = own(visit.fields, field)?.values;
+      const values = own(visit.fields, field)?.values;
+      const allowed: Condition[] = values
+        ? [{ field: formatPathSegments([field]), operator: 'in', value: [...values] }]
+        : [];
       // A pointer drops what the path above carries in the layer that points, and only there:
       // every layer before or after it still carries, and later layers' clamps still read through
       // the pointing layer, so no layer's narrowing is lost.
@@ -389,19 +394,9 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
         carriedFor(pointerLayerIndex),
         pointerLayerIndex,
       );
-      const eligibility = [
-        ...above,
-        ...wheres,
-        ...guards,
-        ...(allowed ? [{ field, operator: 'in', value: [...allowed] } as Condition] : []),
-      ];
+      const eligibility = [...above, ...wheres, ...guards, ...allowed];
       const where = allOf([...visit.whereClauses, ...eligibility]);
-      const rowWhere = allOf([
-        ...visit.whereClauses,
-        ...wheres,
-        ...guards,
-        ...(allowed ? [{ field, operator: 'in', value: [...allowed] } as Condition] : []),
-      ]);
+      const rowWhere = allOf([...visit.whereClauses, ...wheres, ...guards, ...allowed]);
       // Only a lens with bridges can read across one.
       const fieldMap = policy.lens.bridges?.length
         ? resolveFieldMap(policy.lens, at.mapName, 'toPrisma')

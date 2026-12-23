@@ -6,7 +6,10 @@ import {
   describeRule,
   type LensFieldMap,
   type LensNarrowing,
+  materializeSourceQuery,
+  materializeSources,
   projectLens,
+  projectRows,
   toLensWhereSql,
   toSourceQueries,
   validateNarrowing,
@@ -125,5 +128,95 @@ describe("two relations whose paths differ only in where a name's dot falls", ()
       'crm:Event.payload': expect.stringContaining('nested.kind'),
       '["crm:Event.payload"]': expect.stringContaining('direct.kind'),
     });
+  });
+});
+
+describe('sources read through names with a dot in them', () => {
+  const org = (relationName: string) =>
+    ({
+      kind: 'object',
+      type: 'Org',
+      isRequired: true,
+      relationName,
+      fromFields: ['orgId'],
+      toFields: ['id'],
+    }) as const;
+  const users = createLens({
+    maps: {
+      app: {
+        models: {
+          User: {
+            fields: {
+              id: int,
+              'full.name': string,
+              nick: string,
+              orgId: int,
+              org: org('members'),
+              'home.org': org('home'),
+            },
+          },
+          Org: { fields: { id: int, name: string, closed: { kind: 'scalar', type: 'Boolean' } } },
+        },
+      },
+    },
+    mapName: 'app',
+    model: 'User',
+  });
+  const isOpen = { field: 'closed', operator: 'equals', value: false } as const;
+  const user = (id: number, name: string, closed: boolean) => {
+    const place = { id, name: `${name}'s`, closed };
+    return { id, 'full.name': name, nick: `${id}`, orgId: id, org: place, 'home.org': place };
+  };
+  const rows = [user(1, 'Ada', false), user(2, 'Bo', true)];
+  const offered = (narrowing: LensNarrowing) => {
+    expect(validateNarrowing(narrowing)).toEqual({ ok: true, errors: [] });
+    const kept = projectRows(narrowing, rows, { keepClampColumns: true });
+    const fromRows = materializeSources(narrowing, rows)[0].options;
+    expect(materializeSources(narrowing, kept)[0].options).toEqual(fromRows);
+    return fromRows;
+  };
+
+  it('offers a relation’s values', () => {
+    const narrowing: LensNarrowing = {
+      parent: users,
+      root: { relations: { 'home.org': { where: isOpen, sources: { name: true } } } },
+    };
+    expect(offered(narrowing)).toEqual([{ value: "Ada's" }]);
+  });
+
+  it('offers a column’s values', () => {
+    const narrowing: LensNarrowing = {
+      parent: users,
+      root: { sources: { 'full.name': true } },
+    };
+    expect(offered(narrowing)).toEqual([{ value: 'Ada' }, { value: 'Bo' }]);
+    const [query] = toSourceQueries(narrowing);
+    expect(query.prisma.select).toEqual({ 'full.name': true });
+    expect(materializeSourceQuery(query, rows).options).toEqual(offered(narrowing));
+  });
+
+  it.each(['org.name', 'org["name"]'])('reads a label through a relation: %s', (label) => {
+    const narrowing: LensNarrowing = {
+      parent: users,
+      root: { sources: { id: { label } }, relations: { org: { where: isOpen } } },
+    };
+    expect(offered(narrowing)).toEqual([{ value: '1', label: "Ada's" }]);
+    const [query] = toSourceQueries(narrowing);
+    expect(query.prisma.select).toEqual({ id: true, org: { select: { name: true } } });
+    expect(query.composedWhere).toEqual({ field: 'org.closed', operator: 'equals', value: false });
+  });
+
+  it.each([
+    ['["full.name"]', 'full.name', 'Ada'],
+    ['["nick"]', 'nick', '1'],
+  ])('reads a label column in brackets: %s', (label, column, firstLabel) => {
+    const narrowing: LensNarrowing = { parent: users, root: { sources: { id: { label } } } };
+    expect(offered(narrowing)[0]).toEqual({ value: '1', label: firstLabel });
+    const [query] = toSourceQueries(narrowing);
+    expect(query.prisma).toMatchObject({
+      select: { id: true, [column]: true },
+      distinct: ['id', column],
+    });
+    expect(query.sql.sql).toContain(`"t0"."${column}"`);
   });
 });

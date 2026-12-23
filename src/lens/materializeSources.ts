@@ -1,8 +1,9 @@
+import { own } from '@inixiative/field-map';
 import { type CheckOptions, check } from '../check.ts';
 import { UsageError } from '../errors';
 import type { SourceOption } from '../fieldMap/types';
 import { type MapVisit, walkMaps } from '../fieldMap/walk';
-import { pathSegments, readOwnPath } from '../scope';
+import { formatPathSegments, pathSegments } from '../scope';
 import { allOf } from '../traverse';
 import type { Row } from '../types';
 import {
@@ -49,9 +50,7 @@ export const requireReads = (
     let holders: unknown[] = [row];
     for (const { index, field, entry, next } of walkMaps(policy.lens.maps, at, read)) {
       if (!entry) break;
-      const walked = pathSegments(read)
-        .slice(0, index + 1)
-        .join('.');
+      const walked = formatPathSegments(pathSegments(read).slice(0, index + 1));
       const below: unknown[] = [];
       for (const holder of holders) {
         if (holder === null || typeof holder !== 'object') continue;
@@ -114,8 +113,8 @@ const rowsAtPath = (
     const at = visitPath(policy.lens, levels[level].relPath);
     for (const row of current) {
       // The path's own relation is a read too: present, and one row or a list as declared.
-      requireReads(policy, levels[level], row, at, [segment]);
-      const value = readOwnPath(row, segment);
+      requireReads(policy, levels[level], row, at, [formatPathSegments([segment])]);
+      const value = own(row, segment);
       if (Array.isArray(value)) next.push(...(value as Row[]));
       else if (value != null) next.push(value as Row);
     }
@@ -154,7 +153,7 @@ export const materializeSources = (
         `materializeSources: '${path}.${field}' offers its model's own source, which a fetched collection can't hold — query it with toSourceQueries and materializeSourceQuery.`,
       );
     const reads = [
-      field,
+      formatPathSegments([field]),
       ...readPaths(rowWhere),
       ...(label === undefined ? [] : [label]),
       ...(groupBy ?? []),

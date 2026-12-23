@@ -21,6 +21,7 @@ import {
   hiddenRelationPrefix,
   isSourceSpec,
   LensRefusal,
+  labelColumn,
   modelDefault,
   modelSourceRefusal,
   normalizeGroupBy,
@@ -323,10 +324,11 @@ const validateModelNode = (
           message: problem,
         });
     }
-    const dottedLabel = spec.label?.includes('.') ? spec.label : undefined;
+    const siblingLabel = spec.label === undefined ? null : labelColumn(spec.label);
+    const labelPath = siblingLabel === null ? spec.label : undefined;
     if (spec.label !== undefined) {
-      if (dottedLabel) {
-        const err = toOnePathError(dottedLabel, maps, { mapName, modelName }, 'label');
+      if (siblingLabel === null) {
+        const err = toOnePathError(spec.label, maps, { mapName, modelName }, 'label');
         if (err)
           errors.push({
             path: `${position}.sources.${field}`,
@@ -334,7 +336,7 @@ const validateModelNode = (
             message: `${err}`,
           });
       } else {
-        const labelEntry = own(modelFields, spec.label);
+        const labelEntry = own(modelFields, siblingLabel);
         if (!labelEntry)
           errors.push({
             path: `${position}.sources.${field}`,
@@ -352,9 +354,9 @@ const validateModelNode = (
     const axes = normalizeGroupBy(spec.groupBy);
     // The sql compile aliases each axis column '__group_i' and a dotted label '__label' —
     // a source selecting a real column of that shape would clobber it in flat rows.
-    if (axes !== undefined || dottedLabel !== undefined) {
+    if (axes !== undefined || labelPath !== undefined) {
       const reserved = /^__(group(_\d+)?|label)$/;
-      if (reserved.test(field) || (spec.label !== undefined && reserved.test(spec.label))) {
+      if (reserved.test(field) || (siblingLabel !== null && reserved.test(siblingLabel))) {
         errors.push({
           path: `${position}.sources.${field}`,
           code: 'invalid_source',

@@ -5,7 +5,7 @@ import type { SourceOption } from '../fieldMap/types';
 import { hitsBridge } from '../fieldMap/walk';
 import type { Row } from '../types';
 import { requireReads } from './materializeSources.ts';
-import { resolvePolicy, visitsOnPath } from './policy';
+import { labelColumn, resolvePolicy, visitsOnPath } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import { accumulateRow, groupAtPath, groupsAtPaths, sortOptions } from './sourceOptions.ts';
@@ -92,7 +92,7 @@ export const materializeSourceQuery = (
   const labelAt = (row: Row): unknown =>
     query.label === undefined
       ? undefined
-      : flat && query.label.includes('.') && !far(query.label)
+      : flat && labelColumn(query.label) === null && !far(query.label)
         ? row.__label
         : groupAtPath(row, query.label);
   const axes = query.groupBy?.map((axis, i) => (flat && !far(axis) ? `__group_${i}` : axis));

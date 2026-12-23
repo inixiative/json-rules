@@ -1,9 +1,16 @@
+import { pathSegments } from '../../scope';
 import type { SourceEntry, SourceSpec } from '../types.ts';
 import { LensRefusal } from './lensRefusal.ts';
 
 /** A `groupBy` as its list of axes (a bare string is one axis). */
 export const normalizeGroupBy = (groupBy: string | string[] | undefined): string[] | undefined =>
   groupBy === undefined ? undefined : [groupBy].flat();
+
+/** The sibling column a label names; null for a label read through a relation, as an axis is. */
+export const labelColumn = (label: string): string | null => {
+  const [column, ...below] = pathSegments(label);
+  return below.length ? null : column;
+};
 
 /** A `sources` entry is a `SourceSpec` when it carries `where`, `label`, `groupBy` or `from`; else
  *  it's a bare `Condition`. */

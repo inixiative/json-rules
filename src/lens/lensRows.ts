@@ -129,7 +129,7 @@ const sourceReads = (policy: Policy, plans: readonly SourcePlan[]): SourceReads 
     if (plan.from) continue;
     const key = separatedKey(...plan.at.relPath);
     const reads = [
-      plan.field,
+      formatPathSegments([plan.field]),
       ...(plan.label === undefined ? [] : [plan.label]),
       ...(plan.groupBy ?? []),
       ...readPaths(plan.rowWhere),

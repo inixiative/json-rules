@@ -59,7 +59,7 @@ export const listNotValue = (operator: string, field: string): Error =>
 export const listCoerceTypeMisplaced = (coerceType: string): Error =>
   new Error(`coerceType '${coerceType}' reads a Json column tagged @json.`);
 
-/** The operators a list of plain values has no answer for, on every compiler. */
+/** Refuse an operator a list of plain values has no answer for, on every compiler. */
 export const assertListOperator = (operator: string, field: string): void => {
   if (!LIST_OPERATORS.includes(operator)) throw listNotValue(operator, field);
 };

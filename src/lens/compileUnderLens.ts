@@ -1,20 +1,28 @@
+import { isPlainObject } from 'es-toolkit';
 import { UsageError } from '../errors';
+import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { CompileOptions, Condition } from '../types.ts';
+import type { ValidationIssue } from '../validation';
 import { getLensRoot } from './chain.ts';
 import { LensRefusal } from './policy';
+import { stampJsonTypes } from './stampJsonTypes.ts';
 import { validateAndNarrowRule } from './validateRuleInLens.ts';
 
 /**
  * A compile under `lens`, or without one: `compile` run on the rule and options with `lens`
  * applied (see below). A compile failure that the bare rule doesn't meet — compiled against the
  * same base lens without the lens's clamps — is the lens's: a `LensRefusal`, never a plain Error.
+ * Every compile comes through here, a clamp's own included, so each reads its tagged Json columns
+ * by the types their map gives them (`stampJsonTypes`).
  */
 export const compileWithLens = <O extends CompileOptions, R>(
   rule: Condition,
   options: O | undefined,
   rail: 'toSql' | 'toPrisma',
-  compile: (condition: Condition, options: O | undefined) => R,
+  compileTyped: (condition: Condition, options: O | undefined) => R,
 ): R => {
+  const compile = (condition: Condition, compileOptions: O | undefined): R =>
+    compileTyped(typeJsonColumns(condition, compileOptions, rail), compileOptions);
   const under = compileUnderLens(rule, options, rail);
   if (under.options === options) return compile(under.condition, under.options);
   try {
@@ -32,6 +40,21 @@ export const compileWithLens = <O extends CompileOptions, R>(
       'unsupported_target',
     );
   }
+};
+
+const typeJsonColumns = (
+  condition: Condition,
+  options: CompileOptions | undefined,
+  rail: 'toSql' | 'toPrisma',
+): Condition => {
+  const map = resolveFieldMap(options?.map, options?.mapName, rail);
+  // What isn't a rule is the compiler's to refuse, by name.
+  if (!map || !options?.model || !isPlainObject(condition)) return condition;
+  const issues: ValidationIssue[] = [];
+  const from = { mapName: '', modelName: options.model, relPath: [] };
+  const typed = stampJsonTypes(condition, { '': map }, from, issues);
+  if (issues.length) throw new Error(`${rail}: ${issues.map((e) => e.message).join('; ')}`);
+  return typed;
 };
 
 /**

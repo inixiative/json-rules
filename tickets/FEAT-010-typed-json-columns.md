@@ -21,8 +21,9 @@ this?".
 ## Why this way
 
 - **field-map reads and checks the tag,** so every library that reads a map gets one answer.
-- **The key is read in the lens, not in the core.** The core evaluates one rule at a time and never
-  looks at the rule beside it. The lens finds the `equals` and stamps the type on the rule.
+- **The key is read in the lens layer, not in the core.** The core evaluates one rule at a time and
+  never looks at the rule beside it. `stampJsonTypes` finds the `equals` and stamps the type on the
+  rule. Every compile goes through it, a clamp's included, so a rule and a clamp get one answer.
 - **The stamp is `coerceType`,** which already says what type a rule reads a value as, so a rule has
   one key for its type and not two.
 - **No `containsAny` / `containsAll`.** An `any` or an `all` of `contains` says the same.
@@ -39,3 +40,7 @@ this?".
 ## Not built
 
 - On MySQL, a case-insensitive search for a list member is case-sensitive, while `check()` folds case.
+- `startsWith` / `endsWith` with a number on an untagged Json column: `toSql` reads the number as text
+  and `check()` doesn't. Older than this ticket.
+- A clamp that holds the key on a to-one relation (`author.kind`) doesn't type a negated rule through
+  that relation: Prisma refuses it, as on an untagged column. Holding the key in the rule works.

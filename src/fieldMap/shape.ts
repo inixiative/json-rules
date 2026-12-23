@@ -1,5 +1,5 @@
 import { listCoerceTypeMisplaced, relationsNotValue } from '../errors';
-import { FieldKind, isFieldKind, isListKind } from '../operatorCatalog';
+import { FieldKind, isFieldKind, isJsonListKind } from '../operatorCatalog';
 import type { Rule } from '../types';
 import { isJsonEntry, jsonTypeOf } from './entry';
 import type { FieldMapEntry } from './types';
@@ -7,7 +7,7 @@ import type { MapWalkResult } from './walk';
 
 /**
  * What a field reads, for the operators whose form depends on it: `text` (a String column),
- * `json` (a whole Json column), `json-list` / `json-value` (one whose type is known: a list, or
+ * `json` (a whole Json column), `json-list` / `json-scalar` (one whose type is known: a list, or
  * one value), `json-path` (inside one), `list` (a scalar list), `relation` (a
  * to-one relation, which exists or not), `relations` (a to-many one, which only array operators
  * read), `instant` (a DateTime column), `scalar` (any other column), or `unknown` (no map, or a
@@ -19,7 +19,7 @@ export type FieldShape =
   | 'text'
   | 'json'
   | 'json-list'
-  | 'json-value'
+  | 'json-scalar'
   | 'json-path'
   | 'list'
   | 'relation'
@@ -37,7 +37,7 @@ export const fieldShape = (
   if (walk.entry.isList) return 'list';
   if (walk.entry.kind === 'enum') return 'enum';
   const json = jsonTypeOf(walk.entry, coerceType);
-  if (json) return json.isList ? 'json-list' : 'json-value';
+  if (json) return json.isList ? 'json-list' : 'json-scalar';
   return kindShape(walk.entry.type);
 };
 
@@ -63,11 +63,15 @@ export const acceptsEmptyString = (
 };
 
 export const isJsonShape = (shape: FieldShape | undefined): boolean =>
-  shape === 'json' || shape === 'json-path' || isDeclaredJsonShape(shape);
+  shape === 'json' || shape === 'json-path' || isTypedJsonShape(shape);
 
 /** A Json column that holds one known type, so a negation keeps no value of another. */
-export const isDeclaredJsonShape = (shape: FieldShape | undefined): boolean =>
-  shape === 'json-list' || shape === 'json-value';
+export const isTypedJsonShape = (shape: FieldShape | undefined): boolean =>
+  shape === 'json-list' || shape === 'json-scalar';
+
+/** A Json column read whole, not at a path inside it. */
+export const isWholeJsonShape = (shape: FieldShape | undefined): boolean =>
+  isJsonShape(shape) && shape !== 'json-path';
 
 /** A list of plain values, in a list column or a Json one. */
 export const isListShape = (shape: FieldShape | undefined): boolean =>
@@ -107,7 +111,7 @@ export const ruleShapeOfWalk = (
   coerceType: Rule['coerceType'],
 ): FieldShape => {
   const shape = fieldShape(walk, coerceType);
-  if (isListKind(coerceType)) {
+  if (isJsonListKind(coerceType)) {
     if (shape !== 'json-list') throw listCoerceTypeMisplaced(coerceType);
     return shape;
   }

@@ -11,9 +11,9 @@ import {
   acceptsEmptyString,
   comparesText,
   type FieldShape,
-  isDeclaredJsonShape,
   isJsonShape,
   isListShape,
+  isTypedJsonShape,
   ruleShapeOfWalk,
 } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
@@ -276,7 +276,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     const targetRule =
       operator === rule.operator ? rule : { ...rule, operator: operator as Operator };
     const text = () => at(comparisonFilterWithValue(targetRule, options, shape, value));
-    const readsMember = isJsonShape(shape) && shape !== 'json-value';
+    const readsMember = isJsonShape(shape) && shape !== 'json-scalar';
     if (!readsMember || operator !== Operator.contains) return text();
     const member = at({ array_contains: [jsonMember(rule, value, options, shape)] });
     return shape !== 'json-list' && typeof value === 'string' ? orWhere([text(), member]) : member;
@@ -292,7 +292,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     complemented = Operator.between;
   }
   if (complemented) {
-    if (isJsonShape(shape) && !isDeclaredJsonShape(shape)) {
+    if (isJsonShape(shape) && !isTypedJsonShape(shape)) {
       const raw = tryRawWhereFieldRule(rule, options);
       if (raw) return raw;
       throw noCompiledForm(

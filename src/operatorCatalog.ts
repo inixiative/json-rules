@@ -1,4 +1,4 @@
-import { JSON_VALUE_TYPES, type JsonTypeName, type JsonValueType } from '@inixiative/field-map';
+import { isJsonTypeName, type JsonTypeName, parseJsonType } from '@inixiative/field-map';
 import { unknownOperator } from './errors';
 import { ArrayOperator, DateOperator, Operator } from './operator';
 import type { AggregateMode, CategorizationMatch, Positive, ValueAggregateMode } from './types';
@@ -52,19 +52,16 @@ export const isFieldKind = (name: unknown): name is FieldKind =>
   typeof name === 'string' && Object.hasOwn(FieldKind, name);
 
 /** A list of one kind of plain value, as a Json column holds one: `String[]`. */
-export type ListKind = Extract<JsonTypeName, `${string}[]`>;
+export type JsonListKind = Extract<JsonTypeName, `${string}[]`>;
 
-const LIST_KINDS: readonly string[] = JSON_VALUE_TYPES.map((type) => `${type}[]`);
-
-export const isListKind = (name: unknown): name is ListKind => LIST_KINDS.includes(name as string);
-
-/** Whether a name is a type a value in JSON has: `Int`, or `Int[]`. */
-export const isJsonTypeName = (name: unknown): name is JsonTypeName =>
-  isListKind(name) || JSON_VALUE_TYPES.includes(name as JsonValueType);
+export const isJsonListKind = (name: unknown): name is JsonListKind =>
+  isJsonTypeName(name) && parseJsonType(name).isList;
 
 /** The kind a `coerceType` reads each value as: a list's is its members'. */
-export const memberKind = (coerceType: FieldKind | ListKind | undefined): FieldKind | undefined =>
-  isListKind(coerceType) ? (coerceType.slice(0, -2) as JsonValueType) : coerceType;
+export const coerceTypeKind = (
+  coerceType: FieldKind | JsonListKind | undefined,
+): FieldKind | undefined =>
+  isJsonListKind(coerceType) ? parseJsonType(coerceType).type : coerceType;
 
 export const ALL_TARGETS: readonly RuleTarget[] = ['check', 'toPrisma', 'toSql'];
 const NON_SQL_TARGETS: readonly RuleTarget[] = ['check', 'toPrisma'];

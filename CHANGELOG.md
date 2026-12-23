@@ -1,10 +1,11 @@
 ## 4.16.0 — a Json column whose type is known
 
-- **`contains` on a Json column tagged `/// @json(type: "String[]")` looks for the list member alone.** Without the tag it looks for text and for a member at once, which no index serves. `notContains`, `notStartsWith`, `notEndsWith` and `notBetween` compile to Prisma on a tagged column; on an untagged one they still throw. Needs `@inixiative/field-map` 0.4.0, which reads the tag.
-- **`/// @json(typeBy: key)` covers a column whose type differs by row.** The map's new `jsonTypes` says what each value of `key` holds: `{ Setting: { value: { topics: 'String[]' } } }`. Under a lens, a rule beside `key equals 'topics'` in the same `all` (or one a clamp holds to it) compiles and is checked as that type. Beside no such `equals`, or for a value with no type listed, the rule compiles as on an untagged column.
-- **A field rule's `coerceType` may name a list, `'String[]'`,** for a tagged Json column. `check()` reads a value that isn't a list as null. Under a lens it must say what the column or its key says.
+- **`contains` on a Json column tagged `/// @json(type: "String[]")` looks for the list member alone.** Without the tag it looks for text and for a member at once, which no index serves. `notContains` compiles to Prisma on a column whose type is known, as do `notStartsWith`, `notEndsWith` and `notBetween` where the type is not a list; on any other Json column they still throw. An operator or value the type has no use for is refused. Needs `@inixiative/field-map` 0.4.0, which reads the tag.
+- **`/// @json(typeBy: key)` covers a column whose type differs by row.** The map's new `jsonTypes` says what each value of `key` holds: `{ Setting: { value: { topics: 'String[]' } } }`. A rule beside `key equals 'topics'` in the same `all`, or one a clamp or an array rule's `filter` holds to it, compiles and is checked as that type. Beside no such `equals`, or for a value with no type listed, the rule compiles as on an untagged column.
+- **A field rule's `coerceType` may name a list, `'String[]'`,** for a tagged Json column. `check()` reads a value that isn't a list as null. Compiled or checked against a lens, it must say what the column or its key says, in a lens's `where` too.
+- **Prisma reads the text of a whole Json column without its quotes.** `startsWith` and `endsWith` matched no row, `contains '"Pay'` matched a text that starts with `Pay`, and a case-insensitive search failed in Postgres. Searches now go to the value's root path (`path: []`, or `'$'` on MySQL and SQLite), as a path inside Json always did.
 - **`validateRuleInLens` refuses an operator a list has no answer for** (`startsWith`, `matches`, `greaterThan`, `between`), on a list column too. It passed the gate and then threw while compiling.
-- New type: `ListKind`.
+- New type: `JsonListKind`.
 
 ## 4.15.6 — lens fixes: names with a dot, and bridges
 

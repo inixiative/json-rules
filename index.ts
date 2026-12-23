@@ -133,7 +133,7 @@ export {
   isCompiledAggregateMode,
   isPeriodUnit,
   isRelativeUnit,
-  type ListKind,
+  type JsonListKind,
   NUMERIC_KINDS,
   type OperatorFamily,
   ORDERED_VALUE_KINDS,

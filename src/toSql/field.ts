@@ -7,10 +7,10 @@ import { hasNoOperand, listMembership, lowerStrings } from '../field';
 import {
   acceptsEmptyString,
   comparesText,
-  isDeclaredJsonShape,
   isJsonShape,
   isListShape,
   isRootRequiredColumn,
+  isTypedJsonShape,
   readsText,
   ruleShapeOfWalk,
 } from '../fieldMap/shape';
@@ -63,7 +63,7 @@ export const buildFieldRule = (
   }
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   const ruleShape = ruleShapeOfWalk(walk, rule.coerceType);
-  const jsonShape = isDeclaredJsonShape(ruleShape) ? { shape: ruleShape } : {};
+  const jsonShape = isTypedJsonShape(ruleShape) ? { shape: ruleShape } : {};
   const resolved: FieldSql = computed
     ? { sql: computed.lhs, shape: 'scalar' }
     : { ...resolveField(rule.field, state), ...jsonShape };

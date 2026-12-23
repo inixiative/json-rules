@@ -1,4 +1,4 @@
-import { type JsonType, type JsonTypeName, parseJsonType } from '@inixiative/field-map';
+import { type JsonType, jsonTagOf } from '@inixiative/field-map';
 import { instantMs } from '../compileLiteral';
 import { listCoerceTypeMisplaced, listNotValue } from '../errors';
 import { applyCoercion } from '../field';
@@ -7,11 +7,11 @@ import { entryKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import {
   CONTAINS_OPERATORS,
+  coerceTypeKind,
   FieldKind,
-  isListKind,
+  isJsonListKind,
   LIST_OPERATORS,
   leafCatalogEntry,
-  memberKind,
   NUMERIC_KINDS,
   SET_OPERATORS,
   SINGLE_VALUE_SHAPES,
@@ -72,7 +72,7 @@ export const leafFitViolations = (
   cond: Rule | DateRule,
   declared: FieldKind | undefined,
 ): ValidationIssue[] => {
-  const coerceType = 'coerceType' in cond ? memberKind(cond.coerceType) : undefined;
+  const coerceType = 'coerceType' in cond ? coerceTypeKind(cond.coerceType) : undefined;
   const kind = coerceType ?? declared;
   if (kind === undefined || kind === FieldKind.Json) return [];
 
@@ -182,28 +182,22 @@ const listLiteralViolations = (cond: Rule, kind: FieldKind): ValidationIssue[] =
 };
 
 /** Operator and literal ⇄ the type a Json column holds in the rows a rule reads. */
-const jsonTypeViolations = (
-  cond: Rule | DateRule,
-  { type, isList }: JsonType,
-): ValidationIssue[] => {
-  if (!isList || !('operator' in cond)) return leafFitViolations(cond, type);
+export const jsonFitViolations = (cond: Rule, { type, isList }: JsonType): ValidationIssue[] => {
+  if (!isList) return leafFitViolations(cond, type);
   const misfits = listOperatorViolations(cond);
   return misfits.length ? misfits : listLiteralViolations(cond, type);
 };
 
-/** The same, for a type by its name. */
-export const jsonFitViolations = (rule: Rule, type: JsonTypeName): ValidationIssue[] =>
-  jsonTypeViolations(rule, parseJsonType(type));
-
 /** Operator and literal against what a field rule's column holds: one value, or a list of them. An
- *  undeclared field gates nothing. */
+ *  undeclared field gates nothing, and a tagged Json column is `stampJsonTypes`' to check: its type
+ *  may be the one a key beside the rule decides. */
 export const fieldFitViolations = (
   cond: Rule | DateRule,
   entry: FieldMapEntry | null,
 ): ValidationIssue[] => {
   const coerceType = 'coerceType' in cond ? cond.coerceType : undefined;
-  const json = jsonTypeOf(entry ?? undefined, coerceType);
-  if (isListKind(coerceType) && !json?.isList)
+  if (entry?.kind === 'scalar' && jsonTagOf(entry)) return [];
+  if (isJsonListKind(coerceType))
     return [
       {
         path: cond.field,
@@ -211,7 +205,6 @@ export const fieldFitViolations = (
         message: listCoerceTypeMisplaced(coerceType).message,
       },
     ];
-  if (json) return jsonTypeViolations(cond, json);
   if (!entry?.isList) return leafFitViolations(cond, entry ? entryKind(entry) : undefined);
   return 'operator' in cond && !isRelationEntry(entry) ? listOperatorViolations(cond) : [];
 };

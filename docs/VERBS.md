@@ -81,7 +81,7 @@ Realm-wide settings are the `jsonRules.*` ones of `engineGlobals`, from `@inixia
 `src/engineGlobals.ts` registers and reads them. `Operator`, `DateOperator`,
 `ArrayOperator`, `FieldKind`, `RuleTarget`, `ValueShape`, `ConditionShape`, `NUMERIC_KINDS`, `ALL_KINDS`,
 `CLOCK_UNITS`, `RELATIVE_UNITS`, `PERIOD_UNITS`, `AGGREGATE_MODES`, `VALUE_AGGREGATE_MODES`, `ORDERED_VALUE_KINDS` and `DISTINCT_VALUE_KINDS` are
-the catalog's constants; `ListKind` is a list as a field rule's `coerceType` names one (`'String[]'`); `SqlDialect` names the inline predicates' dialects and
+the catalog's constants; `JsonListKind` is a list as a field rule's `coerceType` names one (`'String[]'`); `SqlDialect` names the inline predicates' dialects and
 `SourceOptionOrder` the order a source's options come back in.
 
 Two error classes say whose input is wrong (each sets `name`, so `instanceof` or `error.name`

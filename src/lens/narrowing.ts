@@ -40,6 +40,7 @@ import {
 import { projectModelsWith } from './projectModels.ts';
 import { lensVisitWith } from './projectPaths.ts';
 import { type SourcePlan, sourcePlansWith, toOnePathError } from './sourceOptions.ts';
+import { stampJsonTypes } from './stampJsonTypes.ts';
 import type {
   EnumNarrowing,
   LensNarrowing,
@@ -77,7 +78,9 @@ const validateWhere = (
   }
   const seen = new Set<string>();
   for (const at of visits) {
-    for (const v of checkConditionAtVisit(condition, above, at)) {
+    const issues = checkConditionAtVisit(condition, above, at);
+    stampJsonTypes(condition, above.lens.maps, at, issues);
+    for (const v of issues) {
       // The gate's own code carries through: what is wrong, not only that something is.
       const message = v.message.startsWith(`'${v.path}'`) ? v.message : `'${v.path}' ${v.message}`;
       if (seen.has(message)) continue;

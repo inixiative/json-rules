@@ -828,7 +828,8 @@ use a different client's. Without `@prisma/client`, a Json null check throws.
 
 Prisma filters follow the column kind the map
 declares: on Json, `contains` becomes an OR of `string_contains` and `array_contains`,
-`startsWith` / `endsWith` become `string_starts_with` / `string_ends_with`, and `in`
+`startsWith` / `endsWith` become `string_starts_with` / `string_ends_with` (each at the value's
+root path, where Prisma reads a string without its quotes), and `in`
 becomes one `equals` per value (`notContains`, `notStartsWith`, `notEndsWith` and a case-insensitive `contains` throw on Json; `notEquals` and `notIn` compile, keeping the null rows); on a scalar list, `contains` becomes `has` and emptiness
 `isEmpty`; `caseInsensitive` adds `mode: 'insensitive'` when a string meets a text, Json or
 undeclared field, on a provider that takes it (PostgreSQL, CockroachDB, MongoDB; MySQL and
@@ -874,15 +875,16 @@ toPrisma(
 ); // value: { array_contains: ['Payroll'] }
 ```
 
-The key is held by an exact `equals` in the same `all`, in one around it, or in a lens's `where`.
+The key is held by an exact `equals` in the same `all`, in one around it, in a lens's `where`, or in
+the `filter` of the array rule the rule sits in.
 Without one, or for a key with no type listed, the column compiles as an untagged one: the answer is
-the same, without the index.
+the same, without the index, and Prisma still has no form for the negations.
 
 "Has any of" is an `any` of `contains` rules, and "has all of" an `all` of them.
 
-A rule may name the type itself with `coerceType: 'String[]'`. Under a lens it has to agree with the
-tag or the held key. Compiled with a bare `map` nothing checks that: a row holding another type is
-then kept by `notContains` in `check()` and `toSql`, and dropped by Prisma.
+A rule may name the type itself with `coerceType: 'String[]'`, where the tag or the held key says the
+same. Anywhere else the lens and both compilers refuse it: its rows may hold other types, which
+Prisma's `NOT` drops and `check()` keeps.
 
 ### A value the row doesn't carry
 

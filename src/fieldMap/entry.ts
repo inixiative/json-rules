@@ -1,5 +1,10 @@
-import { type JsonType, jsonTagOf, own, parseJsonType } from '@inixiative/field-map';
-import { isJsonTypeName } from '../operatorCatalog';
+import {
+  isJsonTypeName,
+  type JsonType,
+  jsonTagOf,
+  own,
+  parseJsonType,
+} from '@inixiative/field-map';
 import type { Rule } from '../types';
 import type { FieldMapEntry } from './types';
 
@@ -24,7 +29,7 @@ export const jsonTypeOf = (
 };
 
 /** Whether a path may continue into a field: a Json column not declared to hold plain values. */
-export const isOpenJsonEntry = (entry: FieldMapEntry): boolean =>
+export const isUntypedJsonEntry = (entry: FieldMapEntry): boolean =>
   isJsonEntry(entry) && jsonTypeOf(entry) === null;
 
 /** A relation to another model, in this source or across a bridge. */

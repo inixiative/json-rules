@@ -1,7 +1,13 @@
 import { compileFieldLiteral } from '../compileLiteral';
 import { prismaProvider, resolveCaseInsensitive, supportsQueryMode } from '../engineGlobals';
 import { assertNotFuzzy, assertOrderableOperand, noCompiledForm } from '../errors';
-import { comparesText, type FieldShape, isJsonShape, ruleShapeOfWalk } from '../fieldMap/shape';
+import {
+  comparesText,
+  type FieldShape,
+  isJsonShape,
+  isWholeJsonShape,
+  ruleShapeOfWalk,
+} from '../fieldMap/shape';
 import { orderPair, readPair } from '../number';
 import { Operator } from '../operator';
 import { comparatorOf, ORDERED_OPERATORS } from '../operatorCatalog';
@@ -46,6 +52,13 @@ export const equalityFilter = (
     );
   }
   return { [key]: value, ...mode };
+};
+
+// why: without a path Prisma matches a whole Json column's text, quotes included: `"Payroll"`
+// doesn't start with `Pay`. At its root path it reads the string itself.
+const jsonRoot = (options: ToPrismaOptions | undefined): string | string[] => {
+  const provider = prismaProvider(options?.datasource?.provider);
+  return provider === 'mysql' || provider === 'sqlite' ? '$' : [];
 };
 
 const NO_QUERY_MODE: { mode?: 'insensitive' } = {};
@@ -94,7 +107,8 @@ export const comparisonFilterWithValue = (
     const key = isJsonShape(shape) ? JSON_MATCH[op] : op;
     // Prisma matches with LIKE and passes % and _ through: escape them, as toSql does.
     const literal = typeof value === 'string' ? escapeLikePattern(value) : value;
-    return { [key]: literal, ...ci(value) };
+    const root = isWholeJsonShape(shape) ? { path: jsonRoot(options) } : {};
+    return { ...root, [key]: literal, ...ci(value) };
   };
 
   assertOrderableOperand(rule.operator, value);

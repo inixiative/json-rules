@@ -4,7 +4,13 @@ import { noCompiledForm, unknownOperator } from '../errors';
 import { isJsonEntry } from '../fieldMap/entry';
 import { comparesText } from '../fieldMap/shape';
 import { fieldEntry } from '../fieldMap/walk';
-import { CONTAINS_OPERATORS, catalogEntry, getValueShape, SET_OPERATORS } from '../operatorCatalog';
+import {
+  CONTAINS_OPERATORS,
+  catalogEntry,
+  getValueShape,
+  isJsonListKind,
+  SET_OPERATORS,
+} from '../operatorCatalog';
 import { fieldScopeRef } from '../scope';
 import { columnCompare, columnCompareError } from '../toPrisma/columnRef';
 import {
@@ -52,7 +58,7 @@ export const validateFieldRule = (
       `Operator '${operator}' is not supported by ${context.target}()`,
     );
 
-  validateCoerceTypeName(rule, path, context, { lists: true });
+  if (!isJsonListKind(rule.coerceType)) validateCoerceTypeName(rule, path, context);
 
   const shape = getValueShape(operator, 'field');
 

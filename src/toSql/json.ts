@@ -21,7 +21,7 @@ export const holdsObject = (v: unknown): boolean =>
 
 /**
  * `rule` against the Json value `jsonb` (a column, or a path read with `->`), its operand known
- * now: `value`, or a range's two ends. A `shape` the map declares fixes what `contains` reads.
+ * now: `value`, or a range's two ends. A typed `shape` fixes what `contains` reads.
  */
 export const buildJsonComparison = (
   rule: Rule,
@@ -89,7 +89,7 @@ export const buildJsonComparison = (
   const contains = (v: unknown): string => {
     if (shape === 'json-list') return member(v);
     const substring = () => like(`%${escapeLikePattern(String(v))}%`);
-    if (shape === 'json-value') return substring();
+    if (shape === 'json-scalar') return substring();
     return typeof v === 'string' ? `(${substring()} OR ${member(v)})` : member(v);
   };
 

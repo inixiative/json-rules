@@ -1,8 +1,7 @@
 import { applyCoercion } from './field';
-import { jsonTypeOf } from './fieldMap/entry';
 import { entryKind } from './fieldMap/shape';
 import type { MapWalkResult } from './fieldMap/walk';
-import { COMPILE_COERCED_KINDS, FieldKind, memberKind, NUMERIC_KINDS } from './operatorCatalog';
+import { COMPILE_COERCED_KINDS, coerceTypeKind, FieldKind, NUMERIC_KINDS } from './operatorCatalog';
 import type { Rule } from './types';
 
 /** Epoch ms of a DateTime literal through check()'s own DateTime coercion (Date, ISO with or
@@ -45,9 +44,8 @@ export const compileFieldLiteral = (
   if (value === null || value === undefined || walk?.kind === 'json-path') return value;
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   if (entry?.isList) return value;
-  const json = jsonTypeOf(entry, rule.coerceType);
-  const declared = json?.type ?? (entry ? entryKind(entry) : undefined);
-  const coerceKind = memberKind(rule.coerceType);
+  const declared = entry ? entryKind(entry) : undefined;
+  const coerceKind = coerceTypeKind(rule.coerceType);
   if (coerceKind !== undefined && declared !== undefined && coerceKind !== declared)
     throw new Error(
       `coerceType '${rule.coerceType}' overrides ${declared} field '${rule.field}', but ${target} compares the column as stored — evaluate it in memory with check(), or drop the override.`,
@@ -59,10 +57,9 @@ export const compileFieldLiteral = (
   }
   // Unstamped, check() compares the literal as written, so a string never equals a number or a
   // boolean column, nor a number or boolean a String one; the compilers would cast it. Refuse it —
-  // stamp `coerceType` to compare it. A Json value compares by its type on every rail.
+  // stamp `coerceType` to compare it.
   if (
     coerceKind === undefined &&
-    !json &&
     declared === FieldKind.String &&
     (Array.isArray(value) ? value : [value]).some(
       (item) => typeof item === 'number' || typeof item === 'boolean',
@@ -73,7 +70,6 @@ export const compileFieldLiteral = (
     );
   if (
     coerceKind === undefined &&
-    !json &&
     declared !== undefined &&
     (NUMERIC_KINDS.includes(declared) || declared === FieldKind.Boolean) &&
     (Array.isArray(value) ? value : [value]).some((item) => typeof item === 'string')

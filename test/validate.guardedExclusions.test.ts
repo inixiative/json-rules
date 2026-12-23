@@ -94,6 +94,7 @@ describe("validateRule positive: 'guardedExclusions': a literal exclusion beside
       { ...bare, path: 'other' },
       { ...bare, bind: 'other' },
       { ...notMain, caseInsensitive: true },
+      Object.defineProperty({ ...bare }, 'value', { value: 'main' }),
     ])
       expect(codes({ all: [exists, exclusion] })).toContain('notPositive');
   });

@@ -1,17 +1,26 @@
+import { own } from '@inixiative/field-map';
 import { type CheckOptions, check } from '../check.ts';
 import { UsageError } from '../errors';
 import type { SourceOption } from '../fieldMap/types';
 import { type MapVisit, walkMaps } from '../fieldMap/walk';
-import { readOwnPath } from '../scope';
+import { formatPathSegments, pathSegments } from '../scope';
 import { allOf } from '../traverse';
 import type { Row } from '../types';
-import { type Policy, relationHops, resolvePolicy, resolveVisit } from './policy.ts';
+import {
+  clampConditions,
+  type Policy,
+  resolvePolicy,
+  resolveVisit,
+  visitPath,
+  visitsOnPath,
+} from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import {
   accumulateRow,
   groupAtPath,
   groupsAtPaths,
+  planReads,
   sortOptions,
   sourcePlansWith,
 } from './sourceOptions.ts';
@@ -34,23 +43,21 @@ export const requireReads = (
   policy: Policy,
   at: MapVisit,
   row: Row,
-  path: string,
   reads: readonly string[],
   needs: string = FETCHED_ROWS,
 ): void => {
+  const refuse = (problem: string): never => {
+    throw usage(needs, visitPath(policy.lens, at.relPath), problem);
+  };
   for (const read of reads) {
     let holders: unknown[] = [row];
     for (const { index, field, entry, next } of walkMaps(policy.lens.maps, at, read)) {
       if (!entry) break;
-      const walked = read
-        .split('.')
-        .slice(0, index + 1)
-        .join('.');
+      const walked = formatPathSegments(pathSegments(read).slice(0, index + 1));
       const below: unknown[] = [];
       for (const holder of holders) {
         if (holder === null || typeof holder !== 'object') continue;
-        if (!Object.hasOwn(holder, field))
-          throw usage(needs, path, `lacks '${walked}', which a read needs`);
+        if (!Object.hasOwn(holder, field)) refuse(`lacks '${walked}', which a read needs`);
         const value = (holder as Row)[field];
         // A to-one row is null with its key set only where a viewer's projection hid it.
         if (
@@ -61,16 +68,10 @@ export const requireReads = (
             return fk !== null && fk !== undefined;
           })
         )
-          throw usage(
-            needs,
-            path,
-            `'${walked}' is null while its key is set — a projection hid the row`,
-          );
+          refuse(`'${walked}' is null while its key is set — a projection hid the row`);
         if (!next || value === null || value === undefined) continue;
         if (Array.isArray(value) !== (entry.isList === true))
-          throw usage(
-            needs,
-            path,
+          refuse(
             `'${walked}' holds ${Array.isArray(value) ? 'a list where it names one row' : 'one row where it names a list'}`,
           );
         below.push(...(Array.isArray(value) ? value : [value]));
@@ -81,53 +82,39 @@ export const requireReads = (
   }
 };
 
-/** The visits down a source's path from the lens's anchor, the anchor first. */
-export const visitsOnPath = (policy: Policy, path: string): MapVisit[] => {
-  const anchor = { mapName: policy.lens.mapName, modelName: policy.lens.model, relPath: [] };
-  return [
-    anchor,
-    ...relationHops(policy.lens.maps, anchor, path.split('.').slice(1).join('.')).hops.map(
-      (hop) => ({ mapName: hop.map, modelName: hop.model, relPath: hop.relPath }),
-    ),
-  ];
-};
-
 // The rows a source's path reaches in a fetched tree, each level's clamps met on the way down —
 // the tree is the path's link, so a hidden row (a to-one one Prisma can't filter, a list one a
 // clamp reads whole) and everything under it drops out here.
 const rowsAtPath = (
   policy: Policy,
   rows: readonly Row[],
-  path: string,
+  { relPath }: MapVisit,
   options: CheckOptions | undefined,
-): { rows: Row[]; visit: MapVisit } => {
-  const relPath = path.split('.').slice(1);
-  const levels = visitsOnPath(policy, path);
+): Row[] => {
+  const levels = visitsOnPath(policy.lens, relPath);
   const admitted = (level: number, candidates: readonly Row[]): Row[] => {
     const visit = levels[level];
-    const clamps = resolveVisit(policy, visit.mapName, visit.modelName, visit.relPath).whereClauses;
+    const clamps = clampConditions(resolveVisit(policy, visit));
     const where = allOf(clamps);
     const reads = clamps.flatMap(readPaths);
-    const at = [policy.lens.model, ...relPath.slice(0, level)].join('.');
     return candidates.filter((row) => {
-      requireReads(policy, visit, row, at, reads);
+      requireReads(policy, visit, row, reads);
       return check(where, row, options) === true;
     });
   };
   let current = admitted(0, rows);
   for (const [level, segment] of relPath.entries()) {
     const next: Row[] = [];
-    const at = [policy.lens.model, ...relPath.slice(0, level)].join('.');
     for (const row of current) {
       // The path's own relation is a read too: present, and one row or a list as declared.
-      requireReads(policy, levels[level], row, at, [segment]);
-      const value = readOwnPath(row, segment);
+      requireReads(policy, levels[level], row, [formatPathSegments([segment])]);
+      const value = own(row, segment);
       if (Array.isArray(value)) next.push(...(value as Row[]));
       else if (value != null) next.push(value as Row);
     }
     current = admitted(level + 1, next);
   }
-  return { rows: current, visit: levels[levels.length - 1] };
+  return current;
 };
 
 /**
@@ -153,22 +140,17 @@ export const materializeSources = (
   options?: CheckOptions,
 ): SourceValues[] => {
   const policy = resolvePolicy(lensOrNarrowing);
-  return sourcePlansWith(policy).map(({ path, visit, field, from, label, groupBy, rowWhere }) => {
+  return sourcePlansWith(policy).map((plan) => {
+    const { path, at, field, from, label, groupBy, rowWhere } = plan;
     // A model source offers rows the fetched collection needn't hold (a tag nobody has yet).
     if (from)
       throw new UsageError(
         `materializeSources: '${path}.${field}' offers its model's own source, which a fetched collection can't hold — query it with toSourceQueries and materializeSourceQuery.`,
       );
-    const reads = [
-      field,
-      ...readPaths(rowWhere),
-      ...(label === undefined ? [] : [label]),
-      ...(groupBy ?? []),
-    ];
+    const reads = planReads(plan);
     const byKey = new Map<string, SourceOption>();
-    const reached = rowsAtPath(policy, rows, path, options);
-    for (const row of reached.rows) {
-      requireReads(policy, reached.visit, row, path, reads);
+    for (const row of rowsAtPath(policy, rows, at, options)) {
+      requireReads(policy, at, row, reads);
       if (check(rowWhere, row, options) !== true) continue;
       // A dotted label reads through the same nested rows a groupBy axis does; an
       // unreachable axis (null hop) leaves the option ungrouped, never partial.
@@ -182,8 +164,8 @@ export const materializeSources = (
     }
     return {
       path,
-      mapName: visit.mapName,
-      model: visit.model,
+      mapName: at.mapName,
+      model: at.modelName,
       field,
       options: sortOptions(byKey),
     };

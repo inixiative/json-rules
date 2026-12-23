@@ -49,6 +49,20 @@ export const pathSegments = (path: string): string[] => {
   return [...path.matchAll(SEGMENT)].map((m) => m[1] ?? m[3] ?? m[4]);
 };
 
+/** The path that reads these keys: `pathSegments` back again. A key a dotted name can't spell is
+ *  quoted as it stands: `pathSegments` reads no escapes. */
+export const formatPathSegments = (segments: readonly string[]): string =>
+  segments
+    .map((segment, index) => {
+      if (segment !== '' && !/[.[\]"]/.test(segment)) return index === 0 ? segment : `.${segment}`;
+      const quote = segment.includes('"]') ? "'" : '"';
+      return `[${quote}${segment}${quote}]`;
+    })
+    .join('');
+
+/** A path in its one spelling, however it was written: `["org"].name` is `org.name`. */
+export const canonicalPath = (path: string): string => formatPathSegments(pathSegments(path));
+
 // One step of a path read: an own property only (an array's index or `length`, a string's
 // `length`) — never an inherited one (a class getter, a method, `constructor`, `toString`).
 const step = (at: unknown, key: string): unknown => {

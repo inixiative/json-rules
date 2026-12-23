@@ -3,6 +3,7 @@ import { isExistenceTest } from '../field';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import { entryKind, valueKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
+import type { MapVisit } from '../fieldMap/walk.ts';
 import { INTEGER_KINDS, isNumericAggregateMode, NUMERIC_KINDS } from '../operatorCatalog';
 import { parseScopeRef, readScopeRef } from '../scope';
 import {
@@ -18,18 +19,17 @@ import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
 import { arrayFitViolation, leafFitViolations, ruleLiterals } from './fieldFit.ts';
 import { narrowRuleWithPolicy } from './narrowRule.ts';
-import type { Policy } from './policy.ts';
+import type { Policy } from './policy';
 import {
-  allowedEnumValues,
+  anchorScope,
+  type LensPathEnd,
   LensRefusal,
-  type LensWalk,
   lensPathEnd,
-  lensRootScope,
+  readLensPath,
   resolvePolicy,
   stepIntoField,
-  unresolvedIssue,
   type VisitScope,
-} from './policy.ts';
+} from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 const visit = (
@@ -67,7 +67,7 @@ const visit = (
 
       let next: VisitScope = scopes[scopes.length - 1];
       let fieldOk = true;
-      let walked: LensWalk | null = null;
+      let walked: LensPathEnd | null = null;
       if ('field' in cond && typeof cond.field === 'string' && cond.field !== '') {
         const step = stepIntoField(policy, scopes, cond.field);
         if ('issue' in step) {
@@ -91,15 +91,15 @@ const visit = (
           ? aggregate.field
           : null;
       const compared = pickedColumn === null ? walked : lensPathEnd(policy, next, pickedColumn);
-      const terminalFieldName = compared?.terminalFieldName ?? null;
+      const terminalFieldName = compared?.field ?? null;
       const terminalIsEnum = compared?.entry.kind === 'enum';
       const terminalEnumType = compared?.entry.type ?? null;
       // Below a Json boundary the value is undeclared, so the column's own allowed set says
       // nothing about it — only gate a path that ends ON the declared entry.
       const terminalAllowedValues =
         compared && compared.jsonSubPath.length === 0
-          ? allowedEnumValues(compared.terminalEffect, compared.terminalFieldName)
-          : null;
+          ? compared.effect.allowedValues.get(compared.field)
+          : undefined;
 
       // Gate every value-side ref — the RHS `path`, an offset `{ path }`, each magnitude `{ path }` —
       // the same way the LHS `field` is gated; otherwise a rule can reference outside the lens
@@ -110,26 +110,24 @@ const visit = (
       for (const { ref, role } of valueRefRoles(cond as Record<string, unknown>)) {
         const target = parseScopeRef(ref)
           ? scopeFor(ref)
-          : { scope: lensRootScope(policy), field: ref };
+          : { scope: anchorScope(policy), field: ref };
         if (!target || target.scope.open) continue;
-        const walked = lensPathEnd(policy, target.scope, target.field);
-        if (!walked) {
-          issues.push({
-            path: ref,
-            ...unresolvedIssue(
-              policy,
-              target.scope,
-              target.field,
-              role === 'value'
-                ? 'path (comparison ref) does not resolve through the narrowed lens'
-                : 'offset or magnitude ref does not resolve through the narrowed lens',
-            ),
-          });
+        const read = readLensPath(
+          policy,
+          target.scope,
+          target.field,
+          role === 'value'
+            ? 'path (comparison ref) does not resolve through the narrowed lens'
+            : 'offset or magnitude ref does not resolve through the narrowed lens',
+        );
+        if ('issue' in read) {
+          issues.push({ path: ref, ...read.issue });
           continue;
         }
+        const { entry } = read.end;
         // A ref reads a column; a relation is rows, which the clamp and the field's picks don't
         // scope.
-        if (isRelationEntry(walked.entry)) {
+        if (isRelationEntry(entry)) {
           issues.push({
             path: ref,
             code: 'not_in_lens',
@@ -137,7 +135,7 @@ const visit = (
           });
           continue;
         }
-        const kind = entryKind(walked.entry);
+        const kind = entryKind(entry);
         if (role === 'value' || role === 'shift' || kind === undefined) continue;
         const fits = role === 'whole' ? INTEGER_KINDS.includes(kind) : NUMERIC_KINDS.includes(kind);
         if (!fits)
@@ -243,16 +241,14 @@ const visit = (
       // The fields a relation node orders or aggregates by read its elements.
       if (!next.open)
         for (const ref of elementRefs(cond as Record<string, unknown>)) {
-          if (ref !== '' && !lensPathEnd(policy, next, ref))
-            issues.push({
-              path: ref,
-              ...unresolvedIssue(
-                policy,
-                next,
-                ref,
-                'an orderBy or aggregate field does not resolve through the narrowed lens',
-              ),
-            });
+          if (ref === '') continue;
+          const read = readLensPath(
+            policy,
+            next,
+            ref,
+            'an orderBy or aggregate field does not resolve through the narrowed lens',
+          );
+          if ('issue' in read) issues.push({ path: ref, ...read.issue });
         }
 
       // Value-set validation for leaf rules. Fires whenever the field carries an
@@ -283,33 +279,30 @@ const visit = (
   );
 
 /**
- * Gate a condition whose `field` refs are relative to the visit (mapName, modelName, relPath)
- * of `policy` — the shape of a narrowing `where` anchored at a relation node or a model
- * default (a `clamp` policy, which may cross undeclared relations). The policy keeps its real
+ * Gate a condition whose `field` refs are relative to a visit of `policy` — the shape of a
+ * narrowing `where` anchored at a relation node or a model default. The policy keeps its real
  * anchor, so a bare `path` ref still resolves at the lens root (the root row) and a
  * `$.` ref at the visit. Internal to the lens layer.
  */
 export const checkConditionAtVisit = (
   cond: Condition,
   policy: Policy,
-  mapName: string,
-  modelName: string,
-  relPath: readonly string[],
+  at: MapVisit,
 ): ValidationIssue[] => {
   const issues: ValidationIssue[] = [];
-  visit(cond, policy, { mapName, modelName, relPath, open: false }, issues);
+  visit(cond, policy, { ...at, open: false }, issues);
   return issues;
 };
 
 /** Gate and narrow a rule in one policy pass so callers (compileUnderLens) reuse the narrowed rule
- *  and CallMemo instead of resolving the policy and narrowing twice. */
+ *  instead of resolving the policy and narrowing twice. */
 export const validateAndNarrowRule = (
   rule: Condition,
   lensOrNarrowing: Lens | LensNarrowing,
 ): { gate: ValidationResult; narrowed?: Condition } => {
   const policy = resolvePolicy(lensOrNarrowing);
   try {
-    const issues = checkConditionAtVisit(rule, policy, policy.lens.mapName, policy.lens.model, []);
+    const issues = checkConditionAtVisit(rule, policy, anchorScope(policy));
     // What the gate admits, narrowRule must be able to narrow: a clamp it can't re-root under a
     // hop the rule crosses is refused here, with its message.
     const narrowed = issues.length === 0 ? narrowRuleWithPolicy(rule, policy) : undefined;

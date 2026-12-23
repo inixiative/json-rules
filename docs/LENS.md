@@ -56,7 +56,8 @@ Postures may differ in what they see: clamps reason over columns a viewer never 
 `projectRows({ keepClampColumns: true })` output is for an in-memory re-check only.
 
 Each layer works on its parent's projection: it may only mention — pick, omit, restate, clamp
-on — what its parent shows. The base lens is the menu: every column, no relation turned on.
+on — what its parent shows. The base lens is the menu: every column and relation its maps declare;
+a relation stays off until the first narrowing turns it on.
 
 What one layer may do, given the layers above it (layer 1 is the first narrowing over the base):
 
@@ -231,10 +232,8 @@ do not (User and Org are already in the tree). `org: { relations: { users: {} } 
 `org.users`, and below it the defaults grow again (`org.users.posts`). Every posture walks this
 same tree — the gate, `walkLensPath`, `readLensValue`, `lensVisit`, `narrowRule`, `{ lens }`
 compiles, `projectLens` (both modes), the sources, `validateNarrowing` and `toLensSelect` — so
-they agree exactly, and each stays within (spelled nodes × models) visits. The trees are kept on
-the first narrowing, keyed by the base lens it stands on and its model defaults, so a narrowing
-edited or re-parented in place grows fresh ones; a field map edited in place is not seen — build
-the lens anew (`createLens`) after changing a map.
+they agree exactly, and each stays within (spelled nodes × models) visits. Nothing is kept from one
+call to the next, so a lens or narrowing edited in place reads fresh.
 
 What turning on governs:
 
@@ -1014,6 +1013,7 @@ import { projectLens } from '@inixiative/json-rules';
 const projection = projectLens(narrowing);
 // Record<dottedPath, ProjectedVisit> — a plain object
 //   key:   dotted path from the lens anchor, e.g. "Post", "Post.author", "Post.editor"
+//          (a relation with a dot in its name in brackets: 'Org.["crm:Event.payload"]')
 //   value: { mapName, model, fields, whereClauses, sources, sourceLabels, sourceGroupBys, sourceFrom }
 ```
 

@@ -4,7 +4,7 @@ import { bridgeJoinKeys } from '../fieldMap/endpointKey.ts';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import { relationTargetOf } from '../fieldMap/walk.ts';
 import type { ArrayOperator } from '../operator.ts';
-import { parseScopeRef, readScopeRef } from '../scope.ts';
+import { formatPathSegments, parseScopeRef, readScopeRef } from '../scope.ts';
 import {
   conditionShape,
   elementRefs,
@@ -16,13 +16,13 @@ import {
 import type { Condition, Rule } from '../types.ts';
 import { arrayFitViolation } from './fieldFit.ts';
 import {
+  anchorScope,
   type LensPathHop,
   lensPathEnd,
-  lensRootScope,
   type Policy,
   stepIntoField,
   type VisitScope,
-} from './policy.ts';
+} from './policy';
 
 /**
  * A model visit a rule, value expression or categorization reads through a lens, with the map it
@@ -48,7 +48,7 @@ export type ModelVisit = {
 export const collectModelVisits = (policy: Policy, condition: Condition): ModelVisit[] => {
   const found = new Map<string, ModelVisit>();
   const add = (mapName: string, model: string, relPath: readonly string[]): void => {
-    const path = relPath.join('.');
+    const path = formatPathSegments(relPath);
     found.set(separatedKey(path, mapName, model), { mapName, model, path });
   };
 
@@ -67,7 +67,7 @@ export const collectModelVisits = (policy: Policy, condition: Condition): ModelV
     }
   };
 
-  const root = lensRootScope(policy);
+  const root = anchorScope(policy);
   visitCondition<readonly VisitScope[]>(
     condition,
     (node, scopes) => {

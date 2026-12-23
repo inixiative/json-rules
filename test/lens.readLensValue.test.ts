@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createLens, type LensNarrowing, readLensValue } from '../index';
+import { check, createLens, type LensNarrowing, readLensValue } from '../index';
 import { map } from './rails/harness';
 
 const base = createLens({ maps: { prisma: map }, mapName: 'prisma', model: 'User' });
@@ -39,6 +39,20 @@ describe('readLensValue reads a value as the lens shows it', () => {
     expect(readLensValue(lens, ann, 'meta.a.b')).toEqual({ ok: true, value: 'x' });
     expect(readLensValue(lens, ann, 'meta.constructor')).toEqual({ ok: true, value: 'own' });
     expect(readLensValue(lens, ann, 'meta.a.toString')).toEqual({ ok: true, value: undefined });
+  });
+
+  test('inside a Json column, a bracketed key as check() reads it', () => {
+    const meta = { 'a.b': 'dotted', a: { b: 'nested' }, 'say "hi".': 'quoted', 'x"].y': 'closed' };
+    const row = { ...ann, meta };
+    for (const [path, value] of [
+      ['meta["a.b"]', 'dotted'],
+      ['meta.a.b', 'nested'],
+      ['meta["say "hi"."]', 'quoted'],
+      [`meta['x"].y']`, 'closed'],
+    ] as const) {
+      expect(readLensValue(lens, row, path)).toEqual({ ok: true, value });
+      expect(check({ field: path, operator: 'equals', value }, row)).toBe(true);
+    }
   });
 
   test('a related row its clamp hides reads null, at every depth below it', () => {

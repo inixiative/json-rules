@@ -7,7 +7,7 @@ import type {
   LensModelEntry,
   SourceOption,
 } from '../fieldMap/types';
-import { LensRefusal, type Policy, resolvePolicy, shownVisits } from './policy.ts';
+import { LensRefusal, type Policy, resolvedVisits, resolvePolicy } from './policy';
 import { type ProjectLensOptions, projectFields } from './projectPaths.ts';
 import { optionKey } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';
@@ -62,7 +62,7 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
   }
 
   const surface = new Map<string, SurfaceModel>();
-  for (const { at, effect } of shownVisits(policy)) {
+  for (const { at, effect } of resolvedVisits(policy)) {
     const { mapName, modelName } = at;
     const model = modelOf(own(lens.maps, mapName), modelName);
     if (!model) continue;

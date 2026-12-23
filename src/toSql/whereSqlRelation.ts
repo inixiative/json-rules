@@ -20,7 +20,7 @@ import {
   WHERE_SQL_ARRAY_OPERATORS,
   WHERE_SQL_OPERATORS,
 } from '../operatorCatalog';
-import { parseScopeRef, pathSegments } from '../scope';
+import { canonicalPath, formatPathSegments, parseScopeRef, pathSegments } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { allOf, conditionShape, conjuncts } from '../traverse';
 import type { ArrayRule, Condition, Rule } from '../types';
@@ -33,13 +33,14 @@ export const refuse = (what: string): Error =>
     `toWhereSql: ${what} has no SQL form here — it writes ${WHERE_SQL_OPERATORS.join(', ')}, all and any, and ${WHERE_SQL_ARRAY_OPERATORS.join(', ')} over a to-many relation.`,
   );
 
-/** The caller's SQL for `path` in a column map, refused when missing. */
+/** The caller's SQL for a path in a column map, refused when missing. */
 export const readColumn = (
   source: Record<string, string>,
   name: string,
-  path: string,
+  field: string,
   hint?: string,
 ): string => {
+  const path = canonicalPath(field);
   const sql = own(source, path);
   if (typeof sql !== 'string' || sql === '')
     throw new UsageError(`toWhereSql: no column for '${path}' in \`${name}\`${hint ?? ''}`);
@@ -64,8 +65,11 @@ const readTable = (tables: Record<string, RelationTable>, key: string): Relation
   return entry;
 };
 
-const tableFor = (ctx: WhereSqlContext, relationPath: string): RelationTable | null =>
-  readTable(ctx.tables, `${ctx.tablePrefix}${relationPath}`);
+/** The key in `tables` a relation is named by, read from where a condition stands. */
+export const tableKey = (
+  { tablePrefix }: Pick<WhereSqlContext, 'tablePrefix'>,
+  relationPath: string,
+): string => canonicalPath(`${tablePrefix}${relationPath}`);
 
 const tuple = (columns: string[]): string =>
   columns.length === 1 ? columns[0] : `(${columns.join(', ')})`;
@@ -81,10 +85,10 @@ const refuseUntabledHop = (
 ): never => {
   if (ctx.subqueryPath !== null)
     throw new Error(
-      `toWhereSql: '${relationPath}' inside the subquery over '${ctx.subqueryPath}' has no join — name '${ctx.tablePrefix}${relationPath}' in \`tables\` for a subquery`,
+      `toWhereSql: '${relationPath}' inside the subquery over '${ctx.subqueryPath}' has no join — name '${tableKey(ctx, relationPath)}' in \`tables\` for a subquery`,
     );
   throw new Error(
-    `toWhereSql: ${joinedSubject} inside an any over the joined '${ctx.joinedRelation}' — a joined row's own relations have no join here; name '${ctx.tablePrefix}${relationPath}' in \`tables\` for a subquery`,
+    `toWhereSql: ${joinedSubject} inside an any over the joined '${ctx.joinedRelation}' — a joined row's own relations have no join here; name '${tableKey(ctx, relationPath)}' in \`tables\` for a subquery`,
   );
 };
 
@@ -110,21 +114,23 @@ const subqueryRows = (
   herePrefix: string,
   ctx: WhereSqlContext,
 ): SubqueryRows | null => {
-  const table = tableFor(ctx, relationPath);
+  const key = tableKey(ctx, relationPath);
+  const table = readTable(ctx.tables, key);
   if (!table) return null;
   const keys = relationKeys(ctx.map, fromModel, entry);
   if (!keys) throw refuse(`'${relationPath}', whose relation keys the map does not declare`);
-  const tableKey = `${ctx.tablePrefix}${relationPath}`;
-  const tableColumns = `tables['${tableKey}'].columns`;
-  const here = tuple(keys.map(({ here: col }) => ctx.column(`${herePrefix}${col}`)));
+  const tableColumns = `tables['${key}'].columns`;
+  const here = tuple(
+    keys.map(({ here: col }) => ctx.column(`${herePrefix}${formatPathSegments([col])}`)),
+  );
   const there = keys
-    .map(({ there: col }) => readColumn(table.columns, tableColumns, col))
+    .map(({ there: col }) => readColumn(table.columns, tableColumns, formatPathSegments([col])))
     .join(', ');
   const rows: WhereSqlContext = {
     ...ctx,
     model: entry.type,
     column: (field, hint) => readColumn(table.columns, tableColumns, field, hint),
-    tablePrefix: `${tableKey}.`,
+    tablePrefix: `${key}.`,
     clamps: (path) => ctx.clamps(`${relationPath}.${path}`),
     joinedRelation: null,
     subqueryPath: ctx.subqueryPath === null ? relationPath : `${ctx.subqueryPath}.${relationPath}`,
@@ -222,7 +228,7 @@ export const buildArray = (rule: ArrayRule, ctx: WhereSqlContext): string => {
   if (!keys) throw refuse(`'${field}', whose relation keys the map does not declare`);
   if (HOLDS_ON_NO_ROWS_OPERATORS.includes(operator))
     throw new Error(
-      `toWhereSql: arrayOperator '${operator}' on '${field}', a relation the caller joins, holds when it has no rows — that takes an anti-join, not the caller's join. Only notEmpty and any(condition) read a joined relation; name '${ctx.tablePrefix}${field}' in \`tables\` for a subquery`,
+      `toWhereSql: arrayOperator '${operator}' on '${field}', a relation the caller joins, holds when it has no rows — that takes an anti-join, not the caller's join. Only notEmpty and any(condition) read a joined relation; name '${tableKey(ctx, field)}' in \`tables\` for a subquery`,
     );
   ctx.vetJoined(field, operator);
   const rows: WhereSqlContext = {
@@ -234,8 +240,8 @@ export const buildArray = (rule: ArrayRule, ctx: WhereSqlContext): string => {
     joinedRelation: field,
     subqueryPath: null,
   };
-  const missingHint = ` (or name '${ctx.tablePrefix}${field}' in \`tables\` for a subquery)`;
-  const present = `${rows.column(keys[0].there, missingHint)} IS NOT NULL`;
+  const missingHint = ` (or name '${tableKey(ctx, field)}' in \`tables\` for a subquery)`;
+  const present = `${rows.column(formatPathSegments([keys[0].there]), missingHint)} IS NOT NULL`;
   if (operator !== ArrayOperator.any) return present;
   return `(${present} AND ${ctx.build(rule.condition as Condition, rows)})`;
 };
@@ -270,7 +276,7 @@ const toOneHops = (field: string, walk: MapWalkResult): ToOneHop[] => {
   if (walk.kind === 'direct' && fieldShape(walk) === 'relation') {
     const segments = pathSegments(field);
     hops.push({
-      path: segments.join('.'),
+      path: formatPathSegments(segments),
       depth: segments.length,
       from: walk.model,
       entry: walk.entry,
@@ -303,7 +309,12 @@ export const fieldRead = (rule: Rule, ctx: WhereSqlContext): FieldRead => {
   if (toMany) throw toManyHopError(rule.field, toMany);
 
   const hops = toOneHops(rule.field, walk);
-  return { rule, walk, hops, hit: hops.findIndex((hop) => tableFor(ctx, hop.path) !== null) };
+  return {
+    rule,
+    walk,
+    hops,
+    hit: hops.findIndex((hop) => readTable(ctx.tables, tableKey(ctx, hop.path)) !== null),
+  };
 };
 
 /** Lowers a field rule onto the model reached by `hop`, throwing `relationNotValue` on a
@@ -313,7 +324,7 @@ export const toOneInnerArm = (rule: Rule, hop: ToOneHop): Condition => {
     if (!isExistenceTest(rule)) throw relationNotValue(rule.field);
     return !holdsWhenAbsent(rule);
   }
-  return { ...rule, field: pathSegments(rule.field).slice(hop.depth).join('.') };
+  return { ...rule, field: formatPathSegments(pathSegments(rule.field).slice(hop.depth)) };
 };
 
 /**

@@ -46,20 +46,22 @@ const singleSource: LensNarrowing = {
   root: { relations: { posts: {} } },
 };
 
-const bridgedLens = createLens({
-  maps: { prisma, salesforce },
-  bridges: [
-    {
-      endpoints: [
-        { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-        { fieldMap: 'prisma', model: 'User', on: 'crmId' },
-      ],
-      cardinality: 'oneToMany',
-    },
-  ],
-  mapName: 'prisma',
-  model: 'User',
-});
+const bridgedBy = (cardinality: 'oneToOne' | 'oneToMany') =>
+  createLens({
+    maps: { prisma, salesforce },
+    bridges: [
+      {
+        endpoints: [
+          { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
+          { fieldMap: 'prisma', model: 'User', on: 'crmId' },
+        ],
+        cardinality,
+      },
+    ],
+    mapName: 'prisma',
+    model: 'User',
+  });
+const bridgedLens = bridgedBy('oneToMany');
 const bridged: LensNarrowing = {
   parent: bridgedLens,
   root: { relations: { posts: {}, 'salesforce:Contact': {} } },
@@ -117,6 +119,18 @@ describe('describeRule — bridge crossing is check-only', () => {
       { field: 'salesforce:Contact.industry', operator: Operator.equals, value: 'tech' },
       bridged,
     );
+    expect(d.bridgesCrossed).toBe(true);
+    expect(d.sources).toEqual(['prisma', 'salesforce']);
+    expect(d.supportedTargets).toEqual(['check']);
+  });
+
+  test('a path that crosses a bridge and comes back crosses it', () => {
+    const thereAndBack: LensNarrowing = {
+      parent: bridgedBy('oneToOne'),
+      root: { relations: { 'salesforce:Contact': { relations: { 'prisma:User': {} } } } },
+    };
+    const field = 'salesforce:Contact.prisma:User.email';
+    const d = describeRule({ field, operator: Operator.equals, value: 'a@b.com' }, thereAndBack);
     expect(d.bridgesCrossed).toBe(true);
     expect(d.sources).toEqual(['prisma', 'salesforce']);
     expect(d.supportedTargets).toEqual(['check']);

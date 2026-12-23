@@ -2,7 +2,7 @@ import { modelOf, own } from '@inixiative/field-map';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { LensFieldMap } from '../fieldMap/types';
 import { walkFieldPath } from '../fieldMap/walk';
-import { pathSegments } from '../scope';
+import { formatPathSegments, pathSegments } from '../scope';
 import { toPrisma } from '../toPrisma/index.ts';
 import type { PrismaStep, PrismaWhere, WhereStep } from '../toPrisma/types.ts';
 import { buildCondition } from '../toSql/condition.ts';
@@ -10,10 +10,10 @@ import { escapeIdentifier } from '../toSql/escape.ts';
 import { builderState } from '../toSql/index.ts';
 import { resolveFieldSql } from '../toSql/join.ts';
 import type { Condition, DateConfig } from '../types.ts';
-import { resolvePolicy } from './policy.ts';
+import { labelColumn, resolvePolicy } from './policy';
 import { compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
-import { localReads, sourcePlans } from './sourceOptions.ts';
+import { localReads, sourcePlansWith } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /** Prisma `select` shape — nested for a grouped source's relation path. */
@@ -117,7 +117,9 @@ const compileOne = (
   // A read into a Json column selects the column whole: a select can't open a Json value.
   const columnOf = (read: string): string => {
     const walk = walkFieldPath(read, map, model);
-    return walk.kind === 'json-path' ? pathSegments(read).slice(0, walk.stopIndex).join('.') : read;
+    return walk.kind === 'json-path'
+      ? formatPathSegments(pathSegments(read).slice(0, walk.stopIndex))
+      : read;
   };
   // What the re-check reads here: its local columns, and each bridge's local key.
   const recheckReads =
@@ -132,10 +134,11 @@ const compileOne = (
             ...(label !== undefined && localLabel === undefined ? [label] : []),
             ...(groupBy ?? []).filter(far),
           ].map(columnOf),
-        ).filter((read) => read !== field);
+        ).filter((read) => read !== formatPathSegments([field]));
   // A dotted label materializes exactly like a groupBy axis — same nested select
   // (merged with any axis sharing its prefix), same joined SQL column.
-  const labelPath = localLabel?.includes('.') ? localLabel : undefined;
+  const siblingLabel = localLabel === undefined ? null : labelColumn(localLabel);
+  const labelPath = siblingLabel === null ? localLabel : undefined;
   const nestedPaths = [
     ...localAxes.filter((axis) => axis !== undefined),
     ...(labelPath ? [labelPath] : []),
@@ -143,7 +146,7 @@ const compileOne = (
   ];
   const select: SourceSelect = {
     [field]: true,
-    ...(localLabel && !labelPath ? { [localLabel]: true } : {}),
+    ...(siblingLabel !== null && { [siblingLabel]: true }),
   };
   for (const read of nestedPaths) mergeSelect(select, pathSegments(read));
   const prisma: SourcePrismaQuery = {
@@ -151,7 +154,7 @@ const compileOne = (
     // Candidates differ in what the re-check reads, so DISTINCT on the value would drop some.
     ...(groupBy || labelPath || recheck !== undefined
       ? {}
-      : { distinct: localLabel ? [field, localLabel] : [field] }),
+      : { distinct: siblingLabel === null ? [field] : [field, siblingLabel] }),
     select,
     where: prismaWhere,
     ...(needsPlan ? { steps: plan.steps } : {}),
@@ -187,11 +190,11 @@ const compileOne = (
       `${root}.${escapeIdentifier(field)}`,
       ...(labelCol
         ? [`${labelCol} AS ${escapeIdentifier('__label')}`]
-        : localLabel
-          ? [`${root}.${escapeIdentifier(localLabel)}`]
+        : siblingLabel !== null
+          ? [`${root}.${escapeIdentifier(siblingLabel)}`]
           : []),
       ...groupCols.filter((col) => col !== undefined),
-      ...recheckReads.map((read) => `${root}.${escapeIdentifier(read)}`),
+      ...recheckReads.map((read) => `${root}.${escapeIdentifier(pathSegments(read)[0])}`),
     ].join(', ');
     // The table, as the joins name theirs: the model's `dbName` when it has one.
     const table = modelOf(own(lens.maps, mapName), model)?.dbName ?? model;
@@ -219,34 +222,31 @@ export const toSourceQueries = (
   lensOrNarrowing: Lens | LensNarrowing,
   options: SourceQueryOptions = {},
 ): SourceQuery[] => {
-  const { lens } = resolvePolicy(lensOrNarrowing);
-  return sourcePlans(lensOrNarrowing).map(
-    ({ path, visit, field, label, groupBy, where, recheck }) => {
-      const composedWhere = where;
-      const { prisma, sql } = compileOne(
-        lens,
-        path,
-        visit.mapName,
-        visit.model,
-        field,
-        label,
-        groupBy,
-        composedWhere,
-        options,
-        recheck,
-      );
-      return {
-        path,
-        mapName: visit.mapName,
-        model: visit.model,
-        field,
-        ...(label !== undefined ? { label } : {}),
-        ...(groupBy !== undefined ? { groupBy } : {}),
-        composedWhere,
-        prisma,
-        sql,
-        ...(recheck !== undefined ? { recheck } : {}),
-      };
-    },
-  );
+  const policy = resolvePolicy(lensOrNarrowing);
+  return sourcePlansWith(policy).map(({ path, at, field, label, groupBy, where, recheck }) => {
+    const { mapName, modelName: model } = at;
+    const compiled = compileOne(
+      policy.lens,
+      path,
+      mapName,
+      model,
+      field,
+      label,
+      groupBy,
+      where,
+      options,
+      recheck,
+    );
+    return {
+      path,
+      mapName,
+      model,
+      field,
+      ...(label !== undefined ? { label } : {}),
+      ...(groupBy !== undefined ? { groupBy } : {}),
+      composedWhere: where,
+      ...compiled,
+      ...(recheck !== undefined ? { recheck } : {}),
+    };
+  });
 };

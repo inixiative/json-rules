@@ -1,7 +1,7 @@
 import { UsageError } from '../errors';
 import type { CompileOptions, Condition } from '../types.ts';
 import { getLensRoot } from './chain.ts';
-import { LensRefusal } from './policy.ts';
+import { LensRefusal } from './policy';
 import { validateAndNarrowRule } from './validateRuleInLens.ts';
 
 /**

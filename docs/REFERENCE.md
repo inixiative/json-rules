@@ -1079,7 +1079,8 @@ toWhereSql(
 model default's (`mapDefaults[map].models[model].where`) under `mapDefaults`, keyed the same way:
 one predicate per model however many paths reach it. Each is the `where` as its layer wrote it: a
 parent layer's clamp on a joined hop is reported at that hop's path, never folded into what a later
-layer wrote through it. A path `where` reads `columns` and `tables` by its path from the lens model
+layer wrote through it. A relation with a dot in its name is bracketed in every key
+(`'["crm:Event.payload"].kind'`). A path `where` reads `columns` and `tables` by its path from the lens model
 (`tier` at the root, `orders.id` below it); a model default by
 `'<Model>.<field>'` / `'<Model>.<relation>'` (`Order.status`,
 `AccountMembership.group`). A lens that spans maps reports every map's defaults; a caller writing one

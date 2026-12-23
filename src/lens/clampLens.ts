@@ -1,6 +1,6 @@
 import type { Condition } from '../types.ts';
 import { isLens } from './chain.ts';
-import { normalizeSource } from './policy.ts';
+import { normalizeSource } from './policy';
 import type {
   Lens,
   LensNarrowing,

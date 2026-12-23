@@ -27,7 +27,7 @@ and the order plan (this session's reading).
 - `pick` is check-only: `toSql` refuses with `unsupported_sql_aggregate_mode`, `toPrisma` with
   `unsupported_prisma_aggregate_mode`.
 - A lens `orderBy` key crosses to-one relations of one map only. A bridge on the path is refused
-  as `wrong_kind` on every posture, `projectRows` included (`orderKeyIssue`, `src/lens/policy.ts`).
+  as `wrong_kind` on every posture, `projectRows` included (`orderKeyIssue`, `src/lens/policy/orderBy.ts`).
 - A Prisma plan (`toPrisma` → `executePrismaPlan`) has query steps only: `countStep`, `groupStep`,
   and `{ __field }` column refs resolved between steps. No step evaluates rows in memory.
 - 4.4.0 added `indexBridges` / `recordWithBridgeData`: a record with its bridges filled, in memory.

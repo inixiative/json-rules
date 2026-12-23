@@ -88,8 +88,9 @@ Two error classes say whose input is wrong (each sets `name`, so `instanceof` or
 tells them apart):
 
 - `LensRefusal` — what the lens itself can't do: a clamp a later layer may not read, a clamp or
-  source a compile can't hold, a link a source's path can't carry. It carries a `code`;
-  `validateNarrowing` reports the same refusal as an issue before anything runs.
+  source a compile can't hold, a link a source's path can't carry, a rule that reads through a
+  clamp it can't carry. It carries a `code`; a fault in the lens itself, `validateNarrowing` reports
+  as an issue before anything runs.
 - `UsageError` — the caller's input missing or malformed: no `now` for a relative date, an invalid
   `now`, date value, date format or time zone, a bind that was never bound.
 
@@ -103,10 +104,10 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | --- | --- | --- |
 | traverse a condition tree / structural key | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`, `canonicalKey`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
-| read a path, a row by key | `src/scope.ts` (`readOwnPath`, `readPath`) | No `get` / `has` / `keyBy` / `groupBy` / `property` from `es-toolkit`, `es-toolkit/compat`, or `lodash-es`: read own properties through `src/scope.ts`. |
+| read a path, a row by key; write keys back as one path | `src/scope.ts` (`readOwnPath`, `readPath`; `formatPathSegments` brackets a key where it needs it) | No `get` / `has` / `keyBy` / `groupBy` / `property` from `es-toolkit`, `es-toolkit/compat`, or `lodash-es`: read own properties through `src/scope.ts`. |
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |
 | walk a field path | `src/fieldMap/walk.ts` (`walkMaps`, under `walkFieldPath`, `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |
-| cross a relation under a lens | `src/lens/policy.ts` (`resolveVisit`: the first narrowing turns relations on, every layer's `omits` hides, a model-default relation crosses each edge once per path; read by `resolvePolicyPath`, `hiddenHop` and `shownVisits`) | — (convention; not checked) The exposure is computed in one place; a `clamp` policy (the first narrowing's `where`) is the only reader that crosses a relation that is off. |
+| cross a relation under a lens | `src/lens/policy/` (`visitSurface`: each layer over the policy above it. The first narrowing turns relations on, every layer's `omits` hides, a model-default tree enters each model once under each path spelled in `root`; `resolveVisit` adds the clamps, sources and order; read by `resolvePolicyPath`, `hiddenRelationPrefix` and `visitsOnSurface`) | — (convention; not checked) The exposure is computed in one place. The menu, the policy above the first narrowing, shows every relation, so only that narrowing's own `where`, `orderBy` and source `where`s cross one that is off. |
 | compare a column with a column on Prisma | `src/toPrisma/columnRef.ts` (`columnCompare`, `{ __field }` resolved by `executePrismaPlan`), `src/columnCompare.ts` (`columnCompareProblem`) | — (convention; not checked) `toPrisma` and `validateRule` judge Prisma support through it. |
 | classify a field-map entry | `src/fieldMap/entry.ts` (`isJsonEntry`, `isRelationEntry`, `declaredEnumValues`) | No `kind === 'object' \|\| … 'bridge'` (or its negation) elsewhere. |
 | name a bridge endpoint | `src/fieldMap/endpointKey.ts` | `map:Model` built nowhere else. |

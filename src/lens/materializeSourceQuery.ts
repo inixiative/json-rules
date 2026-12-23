@@ -4,8 +4,8 @@ import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { SourceOption } from '../fieldMap/types';
 import { hitsBridge } from '../fieldMap/walk';
 import type { Row } from '../types';
-import { requireReads, visitsOnPath } from './materializeSources.ts';
-import { resolvePolicy } from './policy.ts';
+import { requireReads } from './materializeSources.ts';
+import { labelColumn, resolvePolicy, visitsOnPath } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import { accumulateRow, groupAtPath, groupsAtPaths, sortOptions } from './sourceOptions.ts';
@@ -66,7 +66,9 @@ export const materializeSourceQuery = (
         `materializeSourceQuery: '${query.path}.${query.field}' reads across a bridge — its rows are candidates; pass { lens } with rows holding the far side`,
       );
     const policy = resolvePolicy(lens);
-    const visit = visitsOnPath(policy, query.path).at(-1);
+    // The query's path is the anchor model, then the relations.
+    const relationPath = query.path.slice(policy.lens.model.length + 1);
+    const visit = visitsOnPath(policy.lens, relationPath).at(-1);
     if (!visit || visit.mapName !== query.mapName || visit.modelName !== query.model)
       throw new UsageError(
         `materializeSourceQuery: the lens doesn't reach ${query.mapName}:${query.model} at '${query.path}' — pass the lens the query was compiled from`,
@@ -81,7 +83,7 @@ export const materializeSourceQuery = (
     const needs =
       'materializeSourceQuery needs candidate rows holding the far side of each bridge the source reads';
     admit = (row) => {
-      requireReads(policy, visit, row, query.path, reads, needs);
+      requireReads(policy, visit, row, reads, needs);
       return check(recheck, row, checkOptions) === true;
     };
   }
@@ -90,7 +92,7 @@ export const materializeSourceQuery = (
   const labelAt = (row: Row): unknown =>
     query.label === undefined
       ? undefined
-      : flat && query.label.includes('.') && !far(query.label)
+      : flat && labelColumn(query.label) === null && !far(query.label)
         ? row.__label
         : groupAtPath(row, query.label);
   const axes = query.groupBy?.map((axis, i) => (flat && !far(axis) ? `__group_${i}` : axis));

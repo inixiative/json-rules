@@ -1,27 +1,29 @@
-import { modelOf, own, ownEntry } from '@inixiative/field-map';
+import { modelOf, own, ownEntry, separatedKey } from '@inixiative/field-map';
 import { type CheckOptions, check } from '../check';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { fieldEntry, type MapVisit, relationTargetOf } from '../fieldMap/walk.ts';
-import { readOwnPath } from '../scope';
+import { fieldEntry, type MapVisit, visitBelow } from '../fieldMap/walk.ts';
+import { formatPathSegments, pathSegments, readOwnPath } from '../scope';
 import { toPrisma } from '../toPrisma/index.ts';
 import { inverseRelation } from '../toPrisma/relationUtils';
 import type { PrismaWhere, ToPrismaOptions, WhereStep } from '../toPrisma/types.ts';
 import { nestUnderPath } from '../toPrisma/utils';
 import { allOf } from '../traverse';
-import type { OrderBy, Row, SortDir } from '../types';
+import type { Condition, OrderBy, Row, SortDir } from '../types';
 import { orderRecords } from '../window';
 import { decimalValue } from './decimalValue.ts';
 import {
-  isFieldVisible,
+  anchorVisit,
+  clampConditions,
+  isFieldShown,
   type Policy,
   resolvePolicy,
   resolveVisit,
   type VisitEffect,
-} from './policy.ts';
+} from './policy';
 import { assertPrismaCompilable, compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
-import { localReads, type SourcePlan, sourcePlansWith } from './sourceOptions.ts';
+import { localReads, planReads, type SourcePlan, sourcePlansWith } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /** A Prisma `select` tree: a column, or a relation with its own `select` and, to-many, `where` and
@@ -50,7 +52,7 @@ const orderKeyEntry = (policy: Policy, at: MapVisit, field: string): FieldMapEnt
 // A visit's rows in its order, as the database returns them under `toLensSelect`: a Decimal key
 // orders as its number.
 const inVisitOrder = <T>(policy: Policy, at: MapVisit, rows: readonly T[]): readonly T[] => {
-  const order = resolveVisit(policy, at.mapName, at.modelName, at.relPath).orderBy;
+  const order = resolveVisit(policy, at).orderBy;
   if (!order) return rows;
   return orderRecords(rows, order, (row, key) =>
     decimalValue(orderKeyEntry(policy, at, key), readOwnPath(row, key)),
@@ -92,7 +94,7 @@ type PathTree = { [segment: string]: PathTree };
 const addPaths = (tree: PathTree, paths: readonly string[]): PathTree => {
   for (const path of paths) {
     let at = tree;
-    for (const segment of path.split('.')) at = ownEntry(at, segment, () => ({}));
+    for (const segment of pathSegments(path)) at = ownEntry(at, segment, () => ({}));
   }
   return tree;
 };
@@ -111,7 +113,7 @@ const mergeTrees = (into: PathTree, from: PathTree): PathTree => {
 };
 
 // The columns a visit's clamps read, relative to its model.
-const clampPaths = (effect: VisitEffect): string[] => effect.whereClauses.flatMap(readPaths);
+const clampPaths = (effect: VisitEffect): string[] => clampConditions(effect).flatMap(readPaths);
 
 // What each visit's sources read, by relation path: the value, its label and axes, and their
 // condition at the visit — below it only: the fetched tree is the path above. A bridged source's
@@ -125,75 +127,63 @@ const sourceReads = (policy: Policy, plans: readonly SourcePlan[]): SourceReads 
   for (const plan of plans) {
     // A model source's rows aren't the fetched ones.
     if (plan.from) continue;
-    const key = plan.path.split('.').slice(1).join('.');
-    const reads = [
-      plan.field,
-      ...(plan.label === undefined ? [] : [plan.label]),
-      ...(plan.groupBy ?? []),
-      ...readPaths(plan.rowWhere),
-    ];
+    const key = separatedKey(...plan.at.relPath);
+    const reads = planReads(plan);
     out.set(key, [
       ...(out.get(key) ?? []),
       ...(plan.bridged === undefined
         ? reads
-        : localReads(policy.lens, plan.visit.mapName, plan.visit.model, reads)),
+        : localReads(policy.lens, plan.at.mapName, plan.at.modelName, reads)),
     ]);
   }
   return out;
 };
 const readsAt = (reads: SourceReads, at: MapVisit): readonly string[] =>
-  reads.get(at.relPath.join('.')) ?? [];
+  reads.get(separatedKey(...at.relPath)) ?? [];
 
 // The columns a visit's clamps read, with any already asked for below it.
 const clampTree = (policy: Policy, at: MapVisit, below: PathTree | undefined): PathTree =>
-  withPaths(below ?? {}, clampPaths(resolveVisit(policy, at.mapName, at.modelName, at.relPath)));
+  withPaths(below ?? {}, clampPaths(resolveVisit(policy, at)));
 
 // A visit the lens shows (`declared`: its visible columns, the relations turned on), or one only a
 // clamp reads (`paths`: the columns the clamp reads).
 type Mode = 'declared' | 'paths';
 
-const rootVisit = (policy: Policy): MapVisit => ({
-  mapName: policy.lens.mapName,
-  modelName: policy.lens.model,
-  relPath: [],
-});
-
-const childVisit = (
+// A to-many visit's clamps as the `where` its rows are fetched with; undefined adds none.
+type CompileClamps = (
+  policy: Policy,
   at: MapVisit,
-  field: string,
-  target: { mapName: string; modelName: string },
-) => ({
-  ...target,
-  relPath: [...at.relPath, field],
-});
+  clamps: readonly Condition[],
+  on: string,
+) => PrismaWhere | undefined;
+
+const makeClampCompiler =
+  (options: LensSelectOptions): CompileClamps =>
+  (policy, at, clamps, on) => {
+    const plan = compileOrRefuse(on, () =>
+      toPrisma(allOf(clamps), {
+        ...options,
+        map: policy.lens,
+        mapName: at.mapName,
+        model: at.modelName,
+        rawWhere: false,
+      }),
+    );
+    const { where } = plan.steps[0] as WhereStep;
+    return Object.keys(where).length ? where : undefined;
+  };
 
 const clampWhere = (
   policy: Policy,
   at: MapVisit,
   effect: VisitEffect,
-  options: LensSelectOptions,
+  compileClamps: CompileClamps,
 ): PrismaWhere | undefined => {
-  if (!effect.whereClauses.length) return undefined;
-  const clamp = allOf(effect.whereClauses);
-  assertPrismaCompilable(
-    policy,
-    effect.whereClauses,
-    at,
-    `toLensSelect: the clamp on '${at.relPath.join('.')}'`,
-    false,
-  );
-  if (policy.inspect) return undefined;
-  const plan = compileOrRefuse(`toLensSelect: the clamp on '${at.relPath.join('.')}'`, () =>
-    toPrisma(clamp, {
-      ...options,
-      map: policy.lens,
-      mapName: at.mapName,
-      model: at.modelName,
-      rawWhere: false,
-    }),
-  );
-  const { where } = plan.steps[0] as WhereStep;
-  return Object.keys(where).length ? where : undefined;
+  const clamps = clampConditions(effect);
+  if (!clamps.length) return undefined;
+  const on = `toLensSelect: the clamp on '${formatPathSegments(at.relPath)}'`;
+  assertPrismaCompilable(policy.lens, clamps, at, on, false);
+  return compileClamps(policy, at, clamps, on);
 };
 
 // The one column a relation that shows none is fetched by, for its presence: its key — the join
@@ -220,17 +210,18 @@ const selectAt = (
   at: MapVisit,
   mode: Mode,
   extra: PathTree,
-  options: LensSelectOptions,
+  compileClamps: CompileClamps,
   reads: SourceReads,
 ): LensSelect => {
   const fields = modelOf(own(policy.lens.maps, at.mapName), at.modelName)?.fields ?? {};
-  const effect = resolveVisit(policy, at.mapName, at.modelName, at.relPath);
+  const effect = resolveVisit(policy, at);
   const paths =
     mode === 'paths' ? extra : withPaths(extra, [...clampPaths(effect), ...readsAt(reads, at)]);
   const select: LensSelect = {};
   for (const [field, entry] of Object.entries(fields)) {
-    const visible = mode !== 'paths' && isFieldVisible(effect, field);
+    const visible = mode !== 'paths' && isFieldShown(effect, field);
     const below = own(paths, field);
+    // A column or relation neither shown nor read (by a clamp, an order or a source) is not fetched.
     // A bridge is another source: nothing a Prisma select can open.
     if ((!visible && below === undefined) || entry.kind === 'bridge') continue;
     if (entry.kind !== 'object') {
@@ -239,27 +230,24 @@ const selectAt = (
     }
     // A relation turned on opens as a shown visit; any other only for the columns a clamp reads.
     const childMode: Mode = visible ? 'declared' : 'paths';
-    // A relation that is off, and that no clamp reads, is not fetched.
-    if (childMode === 'paths' && below === undefined) continue;
-    const child = childVisit(at, field, { mapName: at.mapName, modelName: entry.type });
-    const shownList =
-      entry.isList && childMode !== 'paths'
-        ? resolveVisit(policy, child.mapName, child.modelName, child.relPath)
-        : null;
+    const child = visitBelow(at, field, entry) as MapVisit;
+    const shownList = entry.isList && childMode !== 'paths' ? resolveVisit(policy, child) : null;
     const orderBy = shownList?.orderBy;
     const childSelect = selectAt(
       policy,
       child,
       childMode,
       withOrderPaths(below ?? {}, orderBy),
-      options,
+      compileClamps,
       reads,
     );
     // A clamp reads a list whole, as the database does: one it reads is fetched unnarrowed.
     const where =
-      shownList && below === undefined ? clampWhere(policy, child, shownList, options) : undefined;
-    // Prisma can't select nothing: a relation that shows no column is fetched by its key alone.
-    // A relation that shows no column is fetched by its key alone, or — with no key — not at all.
+      shownList && below === undefined
+        ? clampWhere(policy, child, shownList, compileClamps)
+        : undefined;
+    // Prisma can't select nothing: a relation that shows no column is fetched by its key alone, or —
+    // with no key — not at all.
     const key = Object.keys(childSelect).length
       ? undefined
       : keyColumn(own(policy.lens.maps, at.mapName), at.modelName, field, entry);
@@ -287,21 +275,21 @@ const selectAt = (
 export const toLensSelect = (
   lensOrNarrowing: Lens | LensNarrowing,
   options: LensSelectOptions = {},
-): LensQuery => toLensSelectWith(resolvePolicy(lensOrNarrowing), options);
+): LensQuery => toLensSelectWith(resolvePolicy(lensOrNarrowing), makeClampCompiler(options));
 
 export const toLensSelectWith = (
   policy: Policy,
-  options: LensSelectOptions = {},
+  compileClamps: CompileClamps,
   plans: readonly SourcePlan[] = sourcePlansWith(policy),
 ): LensQuery => {
-  const root = rootVisit(policy);
-  const order = resolveVisit(policy, root.mapName, root.modelName, root.relPath).orderBy;
+  const root = anchorVisit(policy.lens);
+  const order = resolveVisit(policy, root).orderBy;
   const select = selectAt(
     policy,
     root,
     'declared',
     withOrderPaths({}, order),
-    options,
+    compileClamps,
     sourceReads(policy, plans),
   );
   // Prisma can't select nothing: a root that shows no column is fetched by its `id`, hidden or not
@@ -335,9 +323,9 @@ const pickPaths = (policy: Policy, at: MapVisit, row: Row, tree: PathTree): Row 
   for (const [field, below] of Object.entries(tree)) {
     if (!Object.hasOwn(row, field)) continue;
     const entry = own(model?.fields, field);
-    const target = entry ? relationTargetOf(entry, at.mapName) : null;
-    out[field] = target
-      ? mapRelation(row[field], (r) => pickPaths(policy, childVisit(at, field, target), r, below))
+    const child = entry ? visitBelow(at, field, entry) : null;
+    out[field] = child
+      ? mapRelation(row[field], (r) => pickPaths(policy, child, r, below))
       : decimalValue(entry, row[field]);
   }
   return out;
@@ -352,22 +340,21 @@ const cutRow = (
   options: CheckOptions,
   reads: SourceReads,
 ): Row | null => {
-  const effect = resolveVisit(policy, at.mapName, at.modelName, at.relPath);
-  if (!effect.whereClauses.every((where) => check(where, row, options) === true)) return null;
+  const effect = resolveVisit(policy, at);
+  if (!clampConditions(effect).every((where) => check(where, row, options) === true)) return null;
   const fields = modelOf(own(policy.lens.maps, at.mapName), at.modelName)?.fields ?? {};
   const keep = keepClamps ? withPaths(extra, [...clampPaths(effect), ...readsAt(reads, at)]) : {};
   const out: Row = {};
   for (const [field, entry] of Object.entries(fields)) {
     if (!Object.hasOwn(row, field)) continue;
     const below = own(keep, field);
-    const target = relationTargetOf(entry, at.mapName);
-    if (!target) {
-      if (isFieldVisible(effect, field) || below !== undefined)
+    const child = visitBelow(at, field, entry);
+    if (!child) {
+      if (isFieldShown(effect, field) || below !== undefined)
         out[field] = decimalValue(entry, row[field]);
       continue;
     }
-    const child = childVisit(at, field, target);
-    if (isFieldVisible(effect, field)) {
+    if (isFieldShown(effect, field)) {
       // A row its clamp hides is still there for a re-check when the database would read it — a
       // to-one row, or a list row a clamp reads — as its clamp columns alone, so the narrowed
       // rule's clamp fails on it while an unnarrowed clamp still counts it.
@@ -405,7 +392,7 @@ export const projectRows = (
   { keepClampColumns = false, ...options }: ProjectRowsOptions = {},
 ): Row[] => {
   const policy = resolvePolicy(lensOrNarrowing);
-  const root = rootVisit(policy);
+  const root = anchorVisit(policy.lens);
   // A viewer's rows carry nothing a source reads.
   const reads = keepClampColumns
     ? sourceReads(policy, sourcePlansWith(policy))

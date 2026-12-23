@@ -2,7 +2,7 @@ import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
 import { relationNotValue } from '../errors';
 import { isExistenceTest, isNullMatchingExistenceTest } from '../field';
 import { Operator } from '../operator';
-import { pathSegments } from '../scope';
+import { formatPathSegments, pathSegments } from '../scope';
 import { someCondition } from '../traverse';
 import type { Condition, Rule } from '../types';
 import { parseEndpointKey } from './endpointKey.ts';
@@ -12,14 +12,14 @@ import type { FieldMapEntry, LensFieldMap } from './types';
 /** A model a walk stands on, and the relation path that reached it. */
 export type MapVisit = { mapName: string; modelName: string; relPath: readonly string[] };
 
-/** One segment of a walk: the entry it names at `at` (undefined when undeclared), and the model a
+/** One segment of a walk: the entry it names at `at` (undefined when undeclared), and the visit a
  *  relation entry leads to. */
 export type MapStep = {
   index: number;
   field: string;
   at: MapVisit;
   entry: FieldMapEntry | undefined;
-  next: { mapName: string; modelName: string } | null;
+  next: MapVisit | null;
 };
 
 /** The model a relation entry leads to, in this map or across a bridge; null for a column. */
@@ -32,25 +32,36 @@ export const relationTargetOf = (
   return null;
 };
 
+/** The visit a field of another leads to; null for a column. */
+export const visitBelow = (
+  { mapName, relPath }: Pick<MapVisit, 'mapName' | 'relPath'>,
+  field: string,
+  entry: FieldMapEntry,
+): MapVisit | null => {
+  const target = relationTargetOf(entry, mapName);
+  return target && { ...target, relPath: [...relPath, field] };
+};
+
 /**
  * The one walk of a dotted path through field maps: each segment read at the model the previous
  * relation reached. It ends after an undeclared segment or a column; callers stop earlier where
- * their semantics do (a bridge, a hidden field, a Json boundary).
+ * their semantics do (a bridge, a hidden field, a Json boundary). A visit's `relPath` is walked by
+ * its segments: joined, a name with a dot in it would read as two.
  */
 export function* walkMaps(
   maps: Record<string, LensFieldMap>,
   from: MapVisit,
-  path: string,
+  path: string | readonly string[],
 ): Generator<MapStep> {
-  const parts = pathSegments(path);
+  const parts = typeof path === 'string' ? pathSegments(path) : path;
   let at: MapVisit = from;
   for (let index = 0; index < parts.length; index++) {
     const field = parts[index];
     const entry = fieldOf(own(maps, at.mapName), at.modelName, field);
-    const next = entry ? relationTargetOf(entry, at.mapName) : null;
+    const next = entry ? visitBelow(at, field, entry) : null;
     yield { index, field, at, entry, next };
     if (!next) return;
-    at = { ...next, relPath: [...at.relPath, field] };
+    at = next;
   }
 }
 
@@ -103,7 +114,8 @@ export const walkFieldPath = (
     if (entry.kind === 'object') {
       if (!modelOf(map, entry.type)) return { kind: 'fallback', hops };
       if (last) return { kind: 'direct', hops, entry, model, column };
-      hops.push({ field: column, prefix: parts.slice(0, i + 1).join('.'), entry, from: model });
+      const prefix = formatPathSegments(parts.slice(0, i + 1));
+      hops.push({ field: column, prefix, entry, from: model });
       continue;
     }
     if (last) return { kind: 'direct', hops, entry, model, column };
@@ -218,7 +230,7 @@ const nextForwardFkPath = (
   }
   const fkName = relation.fromFields?.[0];
   if (!fkName) return null;
-  return prefix ? `${prefix}.${fkName}` : fkName;
+  return formatPathSegments([...(prefix ? pathSegments(prefix) : []), fkName]);
 };
 
 /**

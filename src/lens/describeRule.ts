@@ -3,8 +3,8 @@ import { isLogicalNode, visitCondition } from '../traverse';
 import type { Condition } from '../types';
 import { type ValidationIssue, validateRule } from '../validation';
 import { collectModelVisits, type ModelVisit } from './modelVisits';
-import type { Policy } from './policy.ts';
-import { lensRootScope, resolvePolicy, stepIntoField, type VisitScope } from './policy.ts';
+import type { Policy } from './policy';
+import { anchorScope, resolvePolicy, stepIntoField, type VisitScope } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 import { validateRuleInLens } from './validateRuleInLens.ts';
 
@@ -35,15 +35,14 @@ const visit = (rule: Condition, acc: Acc): void =>
       if (typeof node.field !== 'string' || node.field === '') return;
       const step = stepIntoField(acc.policy, scopes, node.field);
       if ('issue' in step) return false;
-      if (step.walked) {
-        acc.sources.add(step.walked.mapName);
-        if (step.walked.entry.kind === 'bridge' || step.walked.mapName !== step.from.mapName)
-          acc.bridgesCrossed = true;
+      for (const { mapName, entry } of step.walked?.hops ?? []) {
+        acc.sources.add(mapName);
+        if (entry.kind === 'bridge') acc.bridgesCrossed = true;
       }
       // `filter` and `condition` are both evaluated against the descended target.
       return [...scopes, step.next];
     },
-    [lensRootScope(acc.policy)],
+    [anchorScope(acc.policy)],
   );
 
 /** A rule under a lens, for routing and UX: the maps it reads, whether it crosses a bridge, the

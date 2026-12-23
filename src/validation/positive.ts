@@ -1,7 +1,7 @@
 import { separatedKey } from '@inixiative/field-map';
 import { isPlainObject } from 'es-toolkit';
 import { HOLDS_ON_ABSENT_OPERATORS, NO_VALUE_OPERATORS } from '../operatorCatalog';
-import { fieldScopeRef, pathSegments } from '../scope';
+import { fieldScopeRef, formatPathSegments, pathSegments } from '../scope';
 import { conditionShape, conjuncts, leafSources } from '../traverse';
 import type { Condition } from '../types';
 import { hasPath } from '../valueSource';
@@ -41,14 +41,6 @@ const rowKeyBeside = (field: string, rowKey: string): string => {
   const { depth, path } = fieldScopeRef(field);
   return separatedKey(String(depth), ...pathSegments(path).slice(0, -1), rowKey);
 };
-
-const formatPathSegments = (segments: readonly string[]): string =>
-  segments
-    .map((segment, index) => {
-      if (/[.[\]"]/.test(segment)) return `[${JSON.stringify(segment)}]`;
-      return index === 0 ? segment : `.${segment}`;
-    })
-    .join('');
 
 const rowKeyFieldBeside = (field: string, rowKey: string): string => {
   const { depth, path } = fieldScopeRef(field);

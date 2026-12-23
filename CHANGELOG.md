@@ -1,8 +1,12 @@
-## 4.15.6 — lens fixes: names and keys with a dot
+## 4.15.6 — lens fixes: names with a dot, and bridges
 
 - **A lens narrows a bridge to a model with a dot in its name** (`crm:Event.payload`). The `where`, `picks` and `omits` written under it were dropped, and `validateNarrowing` accepted the lens, so its reader saw every row and column there. `fieldMapFromJsonSchema` names nested objects this way.
 - **A clamp on a bracketed Json key, `settings["billing.closed"]`, is fetched.** `toLensSelect` left its column out, so `projectRows` checked the clamp on a row without it and could keep a row the clamp hides.
-- **A label or axis with a bracketed relation, `org["nope"].name`, is checked.** It passed validation and then selected a relation that isn't there.
+- **Two relation paths that print alike keep their own clamps.** `crm:Event` then `payload`, and `crm:Event.payload`, shared one key, so one visit's `where`, sources and SQL predicate replaced the other's. **For callers:** a relation with a dot in its name is now in brackets in a projection, source or model-visit `path` (`Org.["crm:Event.payload"]`) and in the `columns`, `tables` and `relations` keys of `toLensWhereSql` (`["crm:Event.payload"].kind`). Every other path is spelled as before.
+- **`materializeSources` offers a relation or column with a dot in its name.** It returned no options.
+- **A label written in brackets, `org["name"]`, reads as `org.name` does.** Validation refused it, and a lens run without validating read the related row without its clamps.
+- **`describeRule` sees a path that crosses a bridge and comes back** (`crm:Account.app:User.name`). It reported no bridge, one source, and `toPrisma` and `toSql` as targets.
+- **An axis with a bracketed relation, `org["nope"].name`, is checked.** It passed validation and then selected a relation that isn't there. One that is there, `org["name"]`, is accepted.
 - **`readLensValue` reads a bracketed Json key.** `meta["a.b"]` returned the value at `meta.a.b`.
 - **A lens anchored at a model with a dot in its name offers its sources.** Every one was refused.
 - **`toLensWhereSql` reports each clamp where it was written** when one narrowing object is used as a relation of one model default and as another model's default. It reported both under the model.

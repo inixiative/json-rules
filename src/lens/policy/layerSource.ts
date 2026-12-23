@@ -1,3 +1,4 @@
+import { isEqualValue } from '../../equal.ts';
 import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { SourceEntry } from '../types.ts';
 import { readClamp } from './readClamp.ts';
@@ -11,8 +12,7 @@ const valueInForce = <T>(
   layerIndex: number,
 ): InForce<T> | undefined => {
   if (value === undefined) return above;
-  const restated = above && JSON.stringify(above.value) === JSON.stringify(value);
-  return restated ? above : { value, layerIndex };
+  return above && isEqualValue(above.value, value) ? above : { value, layerIndex };
 };
 
 /** A column's source with one more layer's entry in it: every `where` applies, the last label and

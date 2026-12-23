@@ -56,7 +56,8 @@ Postures may differ in what they see: clamps reason over columns a viewer never 
 `projectRows({ keepClampColumns: true })` output is for an in-memory re-check only.
 
 Each layer works on its parent's projection: it may only mention — pick, omit, restate, clamp
-on — what its parent shows. The base lens is the menu: every column, no relation turned on.
+on — what its parent shows. The base lens is the menu: every column and relation its maps declare;
+a relation stays off until the first narrowing turns it on.
 
 What one layer may do, given the layers above it (layer 1 is the first narrowing over the base):
 

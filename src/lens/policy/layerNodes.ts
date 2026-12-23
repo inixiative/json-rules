@@ -4,8 +4,11 @@ import type { Lens, LensNarrowing, ModelNarrowing } from '../types.ts';
 import { visitsOnPath } from './relationHops.ts';
 
 /** The path of a model read on its own, off every path from the anchor: only its own defaults
- *  narrow it there, and no row is read. */
+ *  narrow it there. */
 export const OFF_PATH: readonly string[] = ['__offpath__'];
+
+/** Whether a visit is off every path: a model read on its own, or one reached from it. */
+export const isOffPath = ({ relPath }: MapVisit): boolean => relPath[0] === OFF_PATH[0];
 
 /** A node a layer narrows a visit with, and where it was written: the model's own default, a
  *  relation object under a default of a model above it on the path, or the path under `root`. */
@@ -29,7 +32,7 @@ export const layerNodes = (lens: Lens, narrowing: LensNarrowing, at: MapVisit): 
   const add = (place: LayerNode['place'], node: ModelNarrowing | undefined): void => {
     if (node) nodes.push({ place, node });
   };
-  if (at.relPath === OFF_PATH) {
+  if (isOffPath(at)) {
     add('default', modelDefault(narrowing, at));
     return nodes;
   }

@@ -1,20 +1,18 @@
 import { type MapVisit, walkMaps } from '../../fieldMap/walk.ts';
-import { modelDefault } from './layerNodes.ts';
+import { OFF_PATH } from './layerNodes.ts';
 import { resolveVisit } from './resolveVisit.ts';
 import type { InForce, Policy } from './types.ts';
 import { isFieldVisible } from './visitEffect.ts';
 
 /** Whether some layer's mapDefaults declares the model's own source for `field` — what a
- *  `from: 'mapDefaults'` path source offers. */
+ *  `from: 'mapDefaults'` path source offers. It offers the model's rows whether or not the path
+ *  reaches them, so the model's clamps are read off every path: one that reads a relation shown
+ *  only along a path is refused. */
 export const declaresModelSource = (
-  { layer }: Policy,
-  model: Omit<MapVisit, 'relPath'>,
+  policy: Policy,
+  { mapName, modelName }: Omit<MapVisit, 'relPath'>,
   field: string,
-): boolean => {
-  if (!layer) return false;
-  const sources = modelDefault(layer.narrowing, model)?.sources ?? {};
-  return Object.hasOwn(sources, field) || declaresModelSource(layer.above, model, field);
-};
+): boolean => resolveVisit(policy, { mapName, modelName, relPath: OFF_PATH }).sources.has(field);
 
 // Whether a path reads something hidden: a relation not shown, or a column a layer other than
 // `exceptLayer` hides. One that doesn't resolve isn't hidden: the compile refuses it.

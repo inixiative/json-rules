@@ -9,6 +9,7 @@ import {
   type ModelNarrowing,
   materializeSources,
   narrowRule,
+  projectLens,
   projectRows,
   toLensSelect,
   toLensWhereSql,
@@ -239,19 +240,46 @@ describe('a layer over one whose model default reads a relation only a path turn
       },
     },
   };
-  it('is checked where that default applies, as the runtime reads it', () => {
+
+  it('is accepted, as it runs', () => {
     expect(validateNarrowing(byAuthor)).toEqual({ ok: true, errors: [] });
     const hidesTitle: LensNarrowing = {
       parent: byAuthor,
       mapDefaults: { app: { models: { Post: { omits: ['title'] } } } },
     };
+    expect(Object.keys(projectLens(hidesTitle)['User.posts'].fields)).not.toContain('title');
     expect(validateNarrowing(hidesTitle)).toEqual({ ok: true, errors: [] });
+  });
+
+  // The model's own source offers every post's title, reached by the path or not, and the parent
+  // shows no author off that path.
+  it("is refused where it offers the model's own source, by validation and the runtime", () => {
     const pointsAtTitle: LensNarrowing = {
       parent: byAuthor,
       root: { relations: { posts: { sources: { title: { from: 'mapDefaults' } } } } },
     };
-    expect(validateNarrowing(pointsAtTitle)).toEqual({ ok: true, errors: [] });
-    expect(toSourceQueries(pointsAtTitle).map(({ path, field }) => [path, field])).toEqual([
+    const refusal = /does not show: 'author.name'/;
+    expect(
+      validateNarrowing(pointsAtTitle)
+        .errors.map(({ message }) => message)
+        .join(),
+    ).toMatch(refusal);
+    expect(() => toSourceQueries(pointsAtTitle)).toThrow(refusal);
+    expect(() => projectLens(pointsAtTitle)).toThrow(refusal);
+  });
+
+  it("offers the model's own source where the model's default turns the relation on", () => {
+    const onEverywhere: LensNarrowing = {
+      parent: {
+        parent: users,
+        root: { relations: { posts: { relations: { author: {} } } } },
+        mapDefaults: { app: { models: { Post: { relations: { author: {} } } } } },
+      },
+      root: { relations: { posts: { sources: { title: { from: 'mapDefaults' } } } } },
+      mapDefaults: byAuthor.mapDefaults,
+    };
+    expect(validateNarrowing(onEverywhere)).toEqual({ ok: true, errors: [] });
+    expect(toSourceQueries(onEverywhere).map(({ path, field }) => [path, field])).toEqual([
       ['User.posts', 'title'],
     ]);
   });

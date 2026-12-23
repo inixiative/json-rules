@@ -7,6 +7,9 @@ import type { Lens, LensNarrowing } from '../types.ts';
 export type Policy = {
   lens: Lens;
   layer: PolicyLayer | null;
+  /** Read for what it shows alone, the clamps, sources and orders of every layer left unread:
+   *  validateNarrowing finds where a layer applies before it checks them. */
+  shapeOnly: boolean;
   /** Each visit resolved so far. A policy lasts one call, so an edited lens reads fresh. */
   visits: Map<string, VisitEffect>;
 };
@@ -16,9 +19,6 @@ export type PolicyLayer = {
   above: Policy;
   /** Its place in the chain, from 0. */
   index: number;
-  /** Read for what it shows alone, its clamps, sources and orders left unread: validateNarrowing
-   *  finds the visits a layer applies at before it checks them. */
-  shapeOnly: boolean;
   /** The first narrowing's default trees, by the path of the spelled node each grows under. */
   trees: Map<string, DefaultTree>;
 };

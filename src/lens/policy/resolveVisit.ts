@@ -3,7 +3,7 @@ import { declaredEnumValues, isRelationEntry } from '../../fieldMap/entry';
 import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { Lens } from '../types.ts';
 import { layeredSource } from './layeredSource.ts';
-import { type LayerNode, layerNodes, OFF_PATH } from './layerNodes.ts';
+import { type LayerNode, layerNodes } from './layerNodes.ts';
 import { layerValues } from './layerValues.ts';
 import { readOrderBy } from './orderBy.ts';
 import { readClamp } from './readClamp.ts';
@@ -13,12 +13,12 @@ import type { Policy, PolicyLayer, VisitEffect } from './types.ts';
 /** What a policy shows of a visit, and what its rows carry there. A clamp or an order
  *  validateNarrowing refuses is refused here too, never applied. */
 export const resolveVisit = (policy: Policy, at: MapVisit): VisitEffect => {
-  const { lens, layer, visits } = policy;
+  const { layer, visits } = policy;
   // The menu shows a model alike wherever it is reached.
   const key = separatedKey(at.mapName, at.modelName, ...(layer ? at.relPath : []));
   const kept = visits.get(key);
   if (kept) return kept;
-  const effect = layer ? layerVisit(lens, layer, at) : menuVisit(lens, at);
+  const effect = layer ? layerVisit(policy, layer, at) : menuVisit(policy.lens, at);
   visits.set(key, effect);
   return effect;
 };
@@ -48,7 +48,7 @@ const menuVisit = (lens: Lens, { mapName, modelName }: MapVisit): VisitEffect =>
 
 // What the policy above shows, less what the layer's nodes there hide. The first narrowing turns
 // relations on; a later one keeps those it inherits.
-const layerVisit = (lens: Lens, layer: PolicyLayer, at: MapVisit): VisitEffect => {
+const layerVisit = ({ lens, shapeOnly }: Policy, layer: PolicyLayer, at: MapVisit): VisitEffect => {
   const above = resolveVisit(layer.above, at);
   const nodes = layerNodes(lens, layer.narrowing, at);
   const omitted = new Set(nodes.flatMap(({ node }) => node.omits ?? []));
@@ -62,8 +62,7 @@ const layerVisit = (lens: Lens, layer: PolicyLayer, at: MapVisit): VisitEffect =
     ],
     values: layerValues(lens, layer.narrowing, at, nodes, above.values),
   };
-  const readsRows = !layer.shapeOnly && at.relPath !== OFF_PATH;
-  return readsRows ? { ...shape, ...layerRows(layer, at, nodes, above) } : shape;
+  return shapeOnly ? shape : { ...shape, ...layerRows(layer, at, nodes, above) };
 };
 
 // What the rows of a visit carry once the layer's nodes there are read, each through the layers

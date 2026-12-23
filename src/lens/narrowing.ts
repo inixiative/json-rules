@@ -48,14 +48,14 @@ import type {
 } from './types.ts';
 import { checkConditionAtVisit } from './validateRuleInLens.ts';
 
-/** The layer being checked, and what it reads: `above`, what its parent shows. */
+/** The layer being checked, what it reads (`above`, what its parent shows) and what a reader of it
+ *  sees (`composed`); the shapes are the same for what they show alone, no clamp read. */
 type LayerCheck = {
   current: LensNarrowing;
   above: Policy;
-  /** The layer over its parent, as a reader of it sees it. */
   composed: Policy;
-  /** The same for what it shows alone: where the layer applies, before its clamps are checked. */
-  shape: Policy;
+  aboveShape: Policy;
+  composedShape: Policy;
 };
 
 // A where filters incoming rows, so its refs must resolve on the parent surface at the visit it
@@ -500,7 +500,7 @@ const validateNode = (
   errors: ValidationIssue[],
   visits: NodeVisits,
 ): void => {
-  const { current, above, composed, shape } = check;
+  const { current, above, composed, aboveShape, composedShape } = check;
   const fieldMap = own(maps, mapName);
   const model = modelOf(fieldMap, modelName);
   if (!model) return;
@@ -536,12 +536,8 @@ const validateNode = (
   validateEnumInheritance(
     narrowing,
     visits.isDefault
-      ? above
-      : layerOver(
-          above,
-          { parent: current.parent, mapDefaults: current.mapDefaults },
-          { shapeOnly: true },
-        ),
+      ? aboveShape
+      : layerOver(aboveShape, { parent: current.parent, mapDefaults: current.mapDefaults }),
     visits.isDefault ? intrinsic : (visits.parent[0] ?? intrinsic),
     model.fields,
     fieldMap?.enums,
@@ -590,7 +586,7 @@ const validateNode = (
     // A path node's relation must be shown at its visit; a model default's at one or more of the
     // model's visits (where the tree doesn't cross it, restating it narrows nothing).
     const shown = (at: MapVisit) => resolveVisit(above, at).relations.has(relField);
-    const shownComposed = (at: MapVisit) => resolveVisit(shape, at).relations.has(relField);
+    const shownComposed = (at: MapVisit) => resolveVisit(composedShape, at).relations.has(relField);
     if (!isFirst && !(visits.isDefault ? visits.parent.some(shown) : visits.parent.every(shown))) {
       errors.push({
         path: `${position}.relations`,
@@ -670,8 +666,9 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
   const ancestors = collectChain(narrowing.parent);
   const above = policyAbove(narrowing);
   const composed = layerOver(above, narrowing);
-  const shape = layerOver(above, narrowing, { shapeOnly: true });
-  const check: LayerCheck = { current: narrowing, above, composed, shape };
+  const aboveShape = policyAbove(narrowing, { shapeOnly: true });
+  const composedShape = layerOver(aboveShape, narrowing);
+  const check: LayerCheck = { current: narrowing, above, composed, aboveShape, composedShape };
   // The menu has no visits of its own: it shows a model alike everywhere.
   const parentVisits = above.layer ? shownVisits(above) : [];
   // A clamp the runtime refuses stops only the part of the check that applies it; the rest runs.
@@ -685,7 +682,7 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
     }
   };
   // The visits this layer's model defaults apply at on the lens it composes.
-  const composedVisits = shownVisits(shape);
+  const composedVisits = shownVisits(composedShape);
 
   for (const [mapName, defaults] of Object.entries(narrowing.mapDefaults ?? {})) {
     const fieldMap = own(set.maps, mapName);

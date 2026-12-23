@@ -1,7 +1,7 @@
 import { modelOf, own, separatedKey } from '@inixiative/field-map';
 import { type MapVisit, relationTargetOf } from '../../fieldMap/walk.ts';
 import type { Lens, LensNarrowing } from '../types.ts';
-import { layerNodes, nodeBelow } from './layerNodes.ts';
+import { isOffPath, layerNodes, modelDefault, nodeBelow } from './layerNodes.ts';
 import { visitsOnPath } from './relationHops.ts';
 import type { DefaultTree, PolicyLayer } from './types.ts';
 
@@ -67,12 +67,14 @@ const treeRelations = (
 };
 
 /** The relations the first narrowing turns on at a visit: those its path spells there, and those
- *  its model defaults turn on below the nearest spelled node. */
+ *  its model defaults turn on below the nearest spelled node. Off every path no tree grows: a
+ *  model's own default turns on the relations it names. */
 export const turnedOnRelations = (
   lens: Lens,
   layer: PolicyLayer,
   at: MapVisit,
 ): readonly string[] => {
+  if (isOffPath(at)) return Object.keys(modelDefault(layer.narrowing, at)?.relations ?? {});
   const { root } = layer.narrowing;
   let depth = at.relPath.length;
   while (depth > 0 && !nodeBelow(root, at.relPath.slice(0, depth))) depth--;

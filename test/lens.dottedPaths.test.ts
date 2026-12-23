@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import {
   type Bridge,
+  type Condition,
   check,
+  conditionForRootRowsWithRelatedRows,
   createLens,
   describeRule,
   type LensFieldMap,
@@ -268,7 +270,7 @@ describe('sources read through names with a dot in them', () => {
   });
 });
 
-describe('a column below a relation with a dot in its name', () => {
+describe('a path through a relation with a dot in its name', () => {
   const homes = createLens({
     maps: {
       app: {
@@ -297,7 +299,21 @@ describe('a column below a relation with a dot in its name', () => {
               },
             },
           },
-          Org: { fields: { id: int, name: string } },
+          Org: {
+            fields: {
+              id: int,
+              name: string,
+              'plan.id': int,
+              plan: {
+                kind: 'object',
+                type: 'Plan',
+                isList: false,
+                fromFields: ['plan.id'],
+                toFields: ['id'],
+              },
+            },
+          },
+          Plan: { fields: { id: int } },
         },
       },
     },
@@ -305,7 +321,7 @@ describe('a column below a relation with a dot in its name', () => {
     model: 'Team',
   });
 
-  it('is asked for by one path, whichever where reads it', () => {
+  it('names a column by one key in SQL, whichever where reads it', () => {
     const isAcme = { operator: 'equals', value: 'Acme' } as const;
     const narrowing: LensNarrowing = {
       parent: homes,
@@ -323,5 +339,21 @@ describe('a column below a relation with a dot in its name', () => {
       columns: { 'lead["home.org"].name': 'h.name' },
     });
     expect([root, ...Object.values(relations)]).toEqual(Array(3).fill("h.name = 'Acme'"));
+  });
+
+  it('selects the root rows that reach a related one', () => {
+    const narrowing: LensNarrowing = {
+      parent: homes,
+      root: { relations: { lead: { relations: { 'home.org': { relations: { plan: {} } } } } } },
+    };
+    const reachesPlan = conditionForRootRowsWithRelatedRows(narrowing, 'lead["home.org"].plan', [
+      { id: 9 },
+    ]) as Condition;
+    const team = (planId: number) => ({
+      id: 1,
+      lead: { id: 1, 'home.org': { 'plan.id': planId } },
+    });
+    expect(check(reachesPlan, team(9))).toBe(true);
+    expect(check(reachesPlan, team(8))).not.toBe(true);
   });
 });

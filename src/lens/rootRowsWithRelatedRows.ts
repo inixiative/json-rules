@@ -2,6 +2,7 @@ import { own } from '@inixiative/field-map';
 import { bridgeJoinKeys } from '../fieldMap/endpointKey.ts';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import { ArrayOperator, Operator } from '../operator.ts';
+import { formatPathSegments } from '../scope.ts';
 import { relationKeys } from '../toPrisma/relationUtils.ts';
 import { allOf, anyOf } from '../traverse.ts';
 import type { Condition, Row } from '../types.ts';
@@ -92,7 +93,7 @@ export const conditionForRootRowsWithRelatedRows = (
     );
     if (values.length === 0) return null;
     condition = {
-      field: here,
+      field: formatPathSegments([here]),
       operator: Operator.in,
       value: values,
       caseInsensitive: false,
@@ -111,7 +112,7 @@ export const conditionForRootRowsWithRelatedRows = (
           keys.map(
             ({ here }, index) =>
               ({
-                field: here,
+                field: formatPathSegments([here]),
                 operator: Operator.equals,
                 value: tuple[index],
                 caseInsensitive: false,
@@ -123,9 +124,10 @@ export const conditionForRootRowsWithRelatedRows = (
   }
 
   for (const hop of [...hops.slice(0, -1)].reverse()) {
+    const field = formatPathSegments([hop.field]);
     condition = hop.entry.isList
-      ? ({ field: hop.field, arrayOperator: ArrayOperator.any, condition } as Condition)
-      : prefixConditionFields(condition, hop.field);
+      ? ({ field, arrayOperator: ArrayOperator.any, condition } as Condition)
+      : prefixConditionFields(condition, field);
   }
   return condition;
 };

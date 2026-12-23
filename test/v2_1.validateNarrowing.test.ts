@@ -340,6 +340,23 @@ describe("validateNarrowing — a model default's relation object hides fields a
   });
 });
 
+describe('validateNarrowing — a model default is held to every path that shows its model', () => {
+  test('it regroups options one of two paths grouped', () => {
+    const sources = (groupBy: string) => ({ sources: { name: { groupBy } } });
+    const parent = withParent(withAuthor, {
+      root: { relations: { posts: { relations: { author: sources('email') } } } },
+    });
+    const later = (groupBy: string): LensNarrowing =>
+      withParent(parent, { mapDefaults: { prisma: { models: { User: sources(groupBy) } } } });
+    const issues = (narrowing: LensNarrowing) =>
+      validateNarrowing(narrowing).errors.map(({ path, code }) => `${code} ${path}`);
+    expect(issues(later('email'))).toEqual([]);
+    expect(issues(later('role'))).toEqual([
+      'not_visible mapDefaults.prisma.models.User.sources.name',
+    ]);
+  });
+});
+
 describe('validateNarrowing — a model default turns a relation on wherever the model is visited', () => {
   test('`relations` inside mapDefaults.models[M] in the first narrowing is accepted', () => {
     // Type system rejects this at compile time, but runtime check is safety net.

@@ -63,6 +63,7 @@ export const validateNode = (
     // The first narrowing's clamps read the menu, which shows a model alike at every visit; a later
     // layer's are checked where they apply: the visits the lens it composes shows.
     isFirst ? [intrinsic] : visits.composed,
+    visits.parent,
     visits.isDefault,
   );
 

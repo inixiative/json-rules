@@ -1,4 +1,5 @@
 import { own } from '@inixiative/field-map';
+import { isEqualValue } from '../../equal.ts';
 import { declaredEnumValues, isRelationEntry } from '../../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../../fieldMap/types';
 import type { MapVisit } from '../../fieldMap/walk.ts';
@@ -9,6 +10,7 @@ import {
   normalizeGroupBy,
   normalizeSource,
   type Policy,
+  resolveVisit,
 } from '../policy';
 import { toOnePathError } from '../sourceOptions.ts';
 import type { ModelDefaultNarrowing, ModelNarrowing, SourceSpec } from '../types.ts';
@@ -29,6 +31,7 @@ export const validateModelNode = (
   errors: ValidationIssue[],
   above: Policy,
   whereVisits: readonly MapVisit[],
+  parentVisits: readonly MapVisit[],
   isDefault = false,
 ): void => {
   // Picks name columns and omits may always name relations: only omitting a column beside picks
@@ -218,21 +221,18 @@ export const validateModelNode = (
             message: `${err}`,
           });
       }
-      // where/sources compose AND-only across layers; divergent axes would
-      // silently re-partition an ancestor's option namespace — fail loud instead.
-      const axesKey = JSON.stringify(axes);
-      for (const anc of ancestorChain) {
-        const ancEntry = own(anc.sources, field);
-        if (ancEntry === undefined) continue;
-        const ancAxes = normalizeGroupBy(normalizeSource(ancEntry).groupBy);
-        if (ancAxes !== undefined && JSON.stringify(ancAxes) !== axesKey) {
-          errors.push({
-            path: `${position}.sources.${field}`,
-            code: 'not_visible',
-            message: `groupBy [${axes}] conflicts with an ancestor layer's groupBy [${ancAxes}]`,
-          });
-        }
-      }
+      // where/sources compose AND-only across layers; divergent axes would silently re-partition
+      // the options the parent shows — fail loud instead.
+      const inForce = parentVisits.map(
+        (at) => resolveVisit(above, at).sources.get(field)?.groupBy?.value,
+      );
+      const conflicting = inForce.find((value) => value && !isEqualValue(value, axes));
+      if (conflicting)
+        errors.push({
+          path: `${position}.sources.${field}`,
+          code: 'not_visible',
+          message: `groupBy [${axes}] conflicts with an ancestor layer's groupBy [${conflicting}]`,
+        });
     }
     validateWhere(spec.where, above, whereVisits, `${position}.sources.${field}`, errors);
   }

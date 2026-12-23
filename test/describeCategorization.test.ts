@@ -186,19 +186,22 @@ describe('the catalog lookups a builder reads', () => {
     expect(aggregateModesForKind('String', { comparable: true })).toEqual(['pick']);
   });
 
-  test('getOperatorsForKind with positive: true offers only what validateRule({ positive }) admits', () => {
-    const { field, date } = getOperatorsForKind('String', undefined, { positive: true });
+  test('getOperatorsForKind with positive offers only what validateRule({ positive }) admits', () => {
+    const { field, date } = getOperatorsForKind('String', undefined, { positive: 'strict' });
     expect(field).not.toContain(Operator.notEquals);
     expect(field).not.toContain(Operator.isEmpty);
     expect(field).toContain(Operator.equals);
     for (const operator of field) {
       const rule = { field: 'tier', operator, value: 'x' };
-      const refusedForPositivity = validateRule(rule, { positive: true }).errors.some(
+      const refusedForPositivity = validateRule(rule, { positive: 'strict' }).errors.some(
         (issue) => issue.code === 'notPositive',
       );
       expect(refusedForPositivity).toBe(false);
     }
     expect(date.length).toBeGreaterThanOrEqual(0);
+    const guarded = getOperatorsForKind('String', undefined, { positive: 'guardedExclusions' });
+    expect(new Set(guarded.field)).toEqual(new Set([...field, Operator.notEquals, Operator.notIn]));
+    expect(guarded.date).toEqual(date);
     expect(getOperatorsForKind('String').field).toContain(Operator.notEquals);
   });
 

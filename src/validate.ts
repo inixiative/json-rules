@@ -48,6 +48,7 @@ import {
   countsInAStep,
   DAY_NAMES,
   EQUALITY_OPERATORS,
+  EXCLUSION_OPERATORS,
   FieldKind,
   getAggregateOperators,
   getValueShape,
@@ -84,10 +85,12 @@ import {
 import { type RawWhereTerminal, rawWhereTerminal } from './toPrisma/rawWhere/terminal';
 import { holdsReservedKey } from './toPrisma/sentinels';
 import {
+  type ConditionNode,
   type ConditionShape,
   conditionShape,
   conjuncts,
   getConditionShapeKeys,
+  isPlainGroup,
   leafSources,
   valueRefs,
   visitCondition,
@@ -98,6 +101,7 @@ import type {
   Condition,
   DateExpr,
   DateRule,
+  Positive,
   Rule,
   ValueAggregateMode,
   WindowFields,
@@ -156,8 +160,9 @@ export type ValidateRuleOptions = {
   /** Override `engineGlobals` `'jsonRules.prismaOptions.datasource.provider'` for `target: 'toPrisma'`. */
   datasource?: { provider?: PrismaProvider };
   /** Refuse every shape that can hold on a value the row doesn't carry: `if`/`then`/`else`,
-   *  array and aggregate rules, and the operators that hold on a missing value. */
-  positive?: boolean;
+   *  array and aggregate rules, and the operators that hold on a missing value, less the
+   *  exclusions `'guardedExclusions'` accepts. */
+  positive?: Positive;
   /** Under `positive`, the column every row carries (`id`): a null check is accepted with an
    *  `exists` on its own row's key beside it in an `all`. Without it every null check is refused. */
   rowKey?: string;
@@ -171,7 +176,13 @@ export const validateRule = (
 ): ValidationResult => {
   const context = newContext(options);
   validateCondition(condition, '$', context, 1);
-  if (options.positive) validatePositive(condition, context);
+  if (options.positive)
+    validatePositive(
+      options.positive === 'guardedExclusions'
+        ? withoutGuardedExclusions(condition as Condition)
+        : condition,
+      context,
+    );
   return validationResult(context.errors);
 };
 
@@ -371,6 +382,43 @@ const validateExistsWithMatches = (
       'nullCheckWithoutRowKey',
       `\`${node.field}\` is checked for null, which also holds where its row is missing: put { field: '${rowKeyFieldBeside(node.field, context.rowKey)}', operator: 'exists' } beside it in an all`,
     );
+};
+
+// Not the simplifier's `literalKindOf`: what a guarded exclusion may name must not grow with what
+// the simplifier can fold.
+const isScalarLiteral = (value: unknown): boolean =>
+  typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
+
+// A column of the row itself: no path into a relation, no bridge, no scope reference.
+const isOwnField = (field: unknown): field is string =>
+  typeof field === 'string' && !/[.:[\]]/.test(field);
+
+const isPlainExists = (node: unknown): node is { field: string; operator: 'exists' } =>
+  isPlainObject(node) &&
+  node.operator === 'exists' &&
+  isOwnField(node.field) &&
+  Object.keys(node).length === 2;
+
+const excludesLiterals = ({ operator, value }: ConditionNode): boolean => {
+  if (!EXCLUSION_OPERATORS.includes(operator as string)) return false;
+  const values = SET_OPERATORS.includes(operator as string) ? value : [value];
+  return Array.isArray(values) && values.length > 0 && Array.from(values).every(isScalarLiteral);
+};
+
+// Each guarded exclusion read as `true`, since its `exists` already fails on a missing value; every
+// other node keeps its index. Only the outer `all` counts: a caller checking literals against its
+// schema reads the rule's own conjuncts, so an exclusion any deeper would pass it unread.
+const withoutGuardedExclusions = (condition: Condition): Condition => {
+  if (!isPlainGroup(condition, 'all')) return condition;
+  const fieldsWithPlainExists = new Set(
+    condition.all.filter(isPlainExists).map(({ field }) => field),
+  );
+  const isGuardedExclusion = (node: unknown): boolean =>
+    isPlainObject(node) &&
+    fieldsWithPlainExists.has(node.field as string) &&
+    Object.keys(node).length === 3 &&
+    excludesLiterals(node);
+  return { all: condition.all.map((node) => (isGuardedExclusion(node) ? true : node)) };
 };
 
 const validatePositive = (condition: unknown, context: ValidationContext): void => {

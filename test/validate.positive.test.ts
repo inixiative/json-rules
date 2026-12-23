@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ArrayOperator, check, DateOperator, Operator, validateRule } from '../index';
 
-const positive = (rule: unknown) => validateRule(rule, { positive: true }).ok;
+const positive = (rule: unknown) => validateRule(rule, { positive: 'strict' }).ok;
 
 describe('validateRule positive: a rule that only holds on what the row carries', () => {
   test('equals and in are positive', () => {
@@ -67,7 +67,7 @@ describe('validateRule positive: a rule that only holds on what the row carries'
 
 describe('validateRule positive with rowKey: a null check beside an exists on its row key', () => {
   const codes = (rule: unknown) =>
-    validateRule(rule, { positive: true, rowKey: 'id' }).errors.map((issue) => issue.code);
+    validateRule(rule, { positive: 'strict', rowKey: 'id' }).errors.map((issue) => issue.code);
   const exists = (field: string) => ({ field, operator: Operator.exists });
   const isNull = (field: string) => ({ field, operator: Operator.equals, value: null });
 
@@ -121,7 +121,7 @@ describe('validateRule positive with rowKey: a null check beside an exists on it
 
   test('separates exists and rowKey by scope depth instead of stripping $ prefixes', () => {
     const issueCodes = (rule: unknown) =>
-      validateRule(rule, { positive: true, rowKey: 'id' }).errors.map((issue) => issue.code);
+      validateRule(rule, { positive: 'strict', rowKey: 'id' }).errors.map((issue) => issue.code);
 
     // Depth-1 `version exists` must NOT satisfy depth-2 `$$.version` match
     expect(
@@ -158,7 +158,7 @@ describe('validateRule positive with rowKey: a null check beside an exists on it
       {
         all: [exists('team.id'), isNull('$$.team.deletedAt')],
       },
-      { positive: true, rowKey: 'id' },
+      { positive: 'strict', rowKey: 'id' },
     ).errors;
     expect(nullErrors).toContainEqual(
       expect.objectContaining({
@@ -172,7 +172,7 @@ describe('validateRule positive with rowKey: a null check beside an exists on it
       {
         all: [exists('meta["a.b"].id'), isNull('$$.meta["a.b"].deletedAt')],
       },
-      { positive: true, rowKey: 'id' },
+      { positive: 'strict', rowKey: 'id' },
     ).errors;
     expect(quotedErrors).toContainEqual(
       expect.objectContaining({

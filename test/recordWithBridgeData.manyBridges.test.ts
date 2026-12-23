@@ -117,7 +117,7 @@ describe('recordWithBridgeData across many bridges, in both directions', () => {
         { field: 'crm:Contact.industry', operator: Operator.equals, value: 'tech' },
       ],
     };
-    expect(validateRule(rule, { positive: true }).ok).toBe(true);
+    expect(validateRule(rule, { positive: 'strict' }).ok).toBe(true);
     expect(check(rule, filled)).toBe(true);
     expect(
       check(
@@ -150,20 +150,20 @@ describe('recordWithBridgeData across many bridges, in both directions', () => {
         },
       ],
     };
-    expect(validateRule(back, { positive: true }).ok).toBe(true);
+    expect(validateRule(back, { positive: 'strict' }).ok).toBe(true);
     expect(check(back, device)).toBe(true);
   });
 
   test('a bridged read against a literal fails on its own when missing; against a path its field needs exists', () => {
     const risky = { field: 'crm:Contact.industry', operator: Operator.equals, value: 'tech' };
-    expect(validateRule(risky, { positive: true }).errors).toEqual([]);
+    expect(validateRule(risky, { positive: 'strict' }).errors).toEqual([]);
     expect(check(risky, recordWithBridgeData(set, 'db:Account', { id: 'a1' }, {}))).not.toBe(true);
     const sameOwner = {
       field: 'crm:Contact.ownerId',
       operator: Operator.equals,
       path: 'actor:User.id',
     };
-    expect(validateRule(sameOwner, { positive: true }).errors.map((e) => e.code)).toEqual([
+    expect(validateRule(sameOwner, { positive: 'strict' }).errors.map((e) => e.code)).toEqual([
       'matchWithoutExists',
     ]);
   });

@@ -1,6 +1,6 @@
 import { unknownOperator } from './errors';
 import { ArrayOperator, DateOperator, Operator } from './operator';
-import type { AggregateMode, CategorizationMatch, ValueAggregateMode } from './types';
+import type { AggregateMode, CategorizationMatch, Positive, ValueAggregateMode } from './types';
 
 export const FieldKind = {
   String: 'String',
@@ -338,7 +338,7 @@ export const isOperatorSupportedForTarget = (
 export const getOperatorsForKind = (
   kind: FieldKind,
   target?: RuleTarget,
-  options: { positive?: boolean } = {},
+  options: { positive?: Positive } = {},
 ): { field: Operator[]; date: DateOperator[] } => {
   const offered = (
     op: string,
@@ -346,7 +346,9 @@ export const getOperatorsForKind = (
   ) =>
     entry.kinds.includes(kind) &&
     (!target || entry.targets.includes(target)) &&
-    (!options.positive || !HOLDS_ON_ABSENT_OPERATORS.includes(op));
+    (!options.positive ||
+      !HOLDS_ON_ABSENT_OPERATORS.includes(op) ||
+      (options.positive === 'guardedExclusions' && EXCLUSION_OPERATORS.includes(op)));
   const field = (Object.keys(FIELD_OPERATOR_CATALOG) as Operator[]).filter((op) =>
     offered(op, FIELD_OPERATOR_CATALOG[op]),
   );
@@ -649,6 +651,8 @@ export const HOLDS_ON_ABSENT_OPERATORS: readonly string[] = [
   Operator.isEmpty,
   Operator.notExists,
 ];
+/** The negations a rule may use beside an `exists` under `positive: 'guardedExclusions'`. */
+export const EXCLUSION_OPERATORS: readonly string[] = [Operator.notEquals, Operator.notIn];
 /** The array operators that can hold on a relation with no rows (`holdsOnNoRows`): `all`, `none`,
  *  `empty` and the counts. Kept apart from `HOLDS_ON_ABSENT_OPERATORS`, which field rules read:
  *  `notEmpty` names a field operator too. */

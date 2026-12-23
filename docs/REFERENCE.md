@@ -844,7 +844,7 @@ null` and `in [null]` included, except the ones that hold on a missing value (`i
 for real rows (a pseudo record a grant is checked against), so a rule passes only on what the row
 pins. `check()` only; the compilers read real columns.
 
-`validateRule(rule, { positive: true })` refuses every shape that can hold on a missing value
+`validateRule(rule, { positive: 'strict' })` refuses every shape that can hold on a missing value
 (`if`/`then`/`else`, array and aggregate rules, the negations, `isEmpty` and `notExists`) and every
 null check (`equals null`, `in` with null among its values), so a rule checked that way passes only
 on what the row carries. A null check holds on every row without a value, which is how a rule ends
@@ -859,7 +859,7 @@ stand in for it, and a null check without it is refused (`nullCheckWithoutRowKey
 ```ts
 validateRule(
   { all: [{ field: 'id', operator: 'exists' }, { field: 'role', operator: 'equals', value: null }] },
-  { positive: true, rowKey: 'id' },
+  { positive: 'strict', rowKey: 'id' },
 );
 ```
 
@@ -876,6 +876,30 @@ field, and counts from any `all` above the comparison, never from an `any`:
   { field: 'ownerId', operator: 'equals', path: 'actor:User.id' },
 ] }
 ```
+
+With `positive: 'guardedExclusions'`, a rule may also exclude values: a literal `notEquals` or
+`notIn` is accepted where a plain `exists` on the same field sits beside it in the rule's outer
+`all`. A missing, undefined or null value fails the `exists`, so the rule still passes only on what
+the row carries:
+
+```ts
+validateRule(
+  { all: [
+    { field: 'branch', operator: 'exists' },
+    { field: 'branch', operator: 'notIn', value: ['main', 'release'] },
+  ] },
+  { positive: 'guardedExclusions' },
+);
+```
+
+The field is a column of the row itself, not a path, a bridge or a `$` reference. The values are
+strings, booleans or finite numbers, and a `notIn` list is never empty. Every other negation stays
+refused.
+
+Both parts sit in the outer `all`; neither counts inside an `any` or a nested `all`. A caller that
+checks the excluded values against its schema can then read them all from the rule's top level. An
+exclusion admits every value it doesn't name, new ones included; list the allowed values when a new
+one should need approval.
 
 ## Engine Globals
 
@@ -1350,7 +1374,8 @@ import {
 
 getOperatorsForKind('Int', 'toPrisma');
 // { field: ['equals', 'notEquals', 'lessThan', …], date: [] }: operators that kind takes on that target
-getOperatorsForKind('String', 'check', { positive: true }); // omits operators that hold on missing values
+getOperatorsForKind('String', 'check', { positive: 'strict' }); // omits operators that hold on missing values
+getOperatorsForKind('String', 'check', { positive: 'guardedExclusions' }); // the same, plus notEquals and notIn, which need an exists beside them
 
 getArrayOperators('toSql'); // ['empty', 'notEmpty']
 getAggregateOperators(); // ['equals', 'notEquals', 'lessThan', …, 'notBetween', 'exists', 'notExists']
@@ -1363,7 +1388,7 @@ getValueShape('between', 'date'); // 'dateRange'
 
 | Function | Purpose |
 | --- | --- |
-| `getOperatorsForKind(kind, target?, options?)` | `{ field, date }`: the field and date operators a `FieldKind` takes, narrowed to one target and/or `{ positive: true }` when given. |
+| `getOperatorsForKind(kind, target?, options?)` | `{ field, date }`: the field and date operators a `FieldKind` takes, narrowed to one target and/or to what `{ positive }` admits when given. |
 | `getArrayOperators(target?)` | The array operators, narrowed to one target when given. |
 | `getAggregateOperators(mode?, options?)` | What an aggregate rule asks of its value: numeric comparisons plus `exists` / `notExists` for `sum`/`avg`, or field/list comparisons for `pick`. |
 | `aggregateModesForKind(kind, options?)` | Aggregate modes that read values of `kind`, optionally filtered by `{ comparable: true }` or `{ compiled: true }`. |

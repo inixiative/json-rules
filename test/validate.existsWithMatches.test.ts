@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { check, Operator, validateRule } from '../index';
 
 const codes = (rule: unknown) =>
-  validateRule(rule, { positive: true }).errors.map((issue) => issue.code);
+  validateRule(rule, { positive: 'strict' }).errors.map((issue) => issue.code);
 const exists = (field: string) => ({ field, operator: Operator.exists });
 
 describe('validateRule positive: a field matched against another read needs exists beside it', () => {

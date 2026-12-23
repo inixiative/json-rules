@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { check, Operator, validateRule } from '../index';
+import { type Condition, check, coerceRule, type Lens, Operator, validateRule } from '../index';
 
 const codes = (rule: unknown) =>
   validateRule(rule, { positive: 'guardedExclusions' }).errors.map((issue) => issue.code);
@@ -37,6 +37,33 @@ describe("validateRule positive: 'guardedExclusions': a literal exclusion beside
       expect(codes({ all: [exists, { ...notIn, value }] })).not.toEqual([]);
   });
 
+  test('is accepted as coerceRule saves it, and a coerceType never lets a missing value through', () => {
+    const lens: Lens = {
+      maps: {
+        app: {
+          models: { Commit: { fields: { branch: { kind: 'scalar', type: 'String' } } } },
+        },
+      },
+      mapName: 'app',
+      model: 'Commit',
+    };
+    for (const exclusion of [notMain, notIn]) {
+      const saved = coerceRule({ all: [exists, exclusion] } as Condition, lens);
+      expect(saved).toEqual({
+        all: [
+          { ...exists, coerceType: 'String' },
+          { ...exclusion, coerceType: 'String' },
+        ],
+      } as Condition);
+      expect(codes(saved)).toEqual([]);
+      expect(check(saved, { branch: 'feature' })).toBe(true);
+      for (const row of [{}, { branch: undefined }, { branch: null }, { branch: 'main' }])
+        expect(check(saved, row)).not.toBe(true);
+    }
+    expect(codes({ all: [{ ...notMain, coerceType: 'String' }] })).toEqual(['notPositive']);
+    expect(codes({ all: [exists, { ...notMain, coerceType: 'Nope' }] })).not.toEqual([]);
+  });
+
   test('is refused without its own plain exists in the outer all', () => {
     for (const rule of [
       notMain,
@@ -67,6 +94,7 @@ describe("validateRule positive: 'guardedExclusions': a literal exclusion beside
       { ...bare, path: 'other' },
       { ...bare, bind: 'other' },
       { ...notMain, caseInsensitive: true },
+      Object.defineProperty({ ...bare }, 'value', { value: 'main' }),
     ])
       expect(codes({ all: [exists, exclusion] })).toContain('notPositive');
   });

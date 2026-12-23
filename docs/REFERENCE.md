@@ -893,8 +893,8 @@ validateRule(
 ```
 
 The field is a column of the row itself, not a path, a bridge or a `$` reference. The values are
-strings, booleans or finite numbers, and a `notIn` list is never empty. Every other negation stays
-refused.
+strings, booleans or finite numbers, and a `notIn` list is never empty. Either part may carry the
+`coerceType` `coerceRule` stamps, and no other key. Every other negation stays refused.
 
 Both parts sit in the outer `all`; neither counts inside an `any` or a nested `all`. A caller that
 checks the excluded values against its schema can then read them all from the rule's top level. An

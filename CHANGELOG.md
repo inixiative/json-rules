@@ -1,3 +1,8 @@
+## 4.15.4 — a guarded exclusion keeps its `coerceType`
+
+- **`positive: 'guardedExclusions'` accepts `coerceType` on the exclusion and on its `exists`.** `coerceRule` stamps it on every field rule it can, so a rule an editor saved was refused although the same rule without the stamp passed. A missing, undefined or null value still fails the `exists`, whatever the stamp.
+- **A caller that reads the excluded values itself must read a stamped exclusion too.**
+
 ## 4.15.3 — malformed rules are reported, not thrown on
 
 - **`validateRule` no longer throws on two kinds of malformed rule when it is given a map and model:** a field or date rule with a `path` and no string `field` (toPrisma and toSql), and an `orderBy` entry that is not an object, with `take: 1` (toPrisma). Each reports its issue.

@@ -12,11 +12,15 @@ const isScalarLiteral = (value: unknown): boolean =>
 const isOwnField = (field: unknown): field is string =>
   typeof field === 'string' && !/[.:[\]]/.test(field);
 
+// `coerceRule` stamps `coerceType` on what an editor saves; no other extra key passes.
+const hasOnlyKeys = (node: ConditionNode, keys: readonly string[]): boolean =>
+  Object.keys(node).every((key) => key === 'coerceType' || keys.includes(key));
+
 const isPlainExists = (node: unknown): node is { field: string; operator: 'exists' } =>
   isPlainObject(node) &&
   node.operator === 'exists' &&
   isOwnField(node.field) &&
-  Object.keys(node).length === 2;
+  hasOnlyKeys(node, ['field', 'operator']);
 
 const excludesLiterals = ({ operator, value }: ConditionNode): boolean => {
   if (!EXCLUSION_OPERATORS.includes(operator as string)) return false;
@@ -35,7 +39,7 @@ export const withoutGuardedExclusions = (condition: Condition): Condition => {
   const isGuardedExclusion = (node: unknown): boolean =>
     isPlainObject(node) &&
     fieldsWithPlainExists.has(node.field as string) &&
-    Object.keys(node).length === 3 &&
+    hasOnlyKeys(node, ['field', 'operator', 'value']) &&
     excludesLiterals(node);
   return { all: condition.all.map((node) => (isGuardedExclusion(node) ? true : node)) };
 };

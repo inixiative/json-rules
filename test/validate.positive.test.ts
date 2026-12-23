@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ArrayOperator, check, DateOperator, Operator, validateRule } from '../index';
 
-const positive = (rule: unknown) => validateRule(rule, { positive: true }).ok;
+const positive = (rule: unknown) => validateRule(rule, { positive: 'strict' }).ok;
 
 describe('validateRule positive: a rule that only holds on what the row carries', () => {
   test('equals and in are positive', () => {
@@ -67,7 +67,7 @@ describe('validateRule positive: a rule that only holds on what the row carries'
 
 describe('validateRule positive with rowKey: a null check beside an exists on its row key', () => {
   const codes = (rule: unknown) =>
-    validateRule(rule, { positive: true, rowKey: 'id' }).errors.map((issue) => issue.code);
+    validateRule(rule, { positive: 'strict', rowKey: 'id' }).errors.map((issue) => issue.code);
   const exists = (field: string) => ({ field, operator: Operator.exists });
   const isNull = (field: string) => ({ field, operator: Operator.equals, value: null });
 
@@ -119,9 +119,29 @@ describe('validateRule positive with rowKey: a null check beside an exists on it
     ]);
   });
 
+  test('an issue is at the rule that can hold, not at the root', () => {
+    const paths = (rule: unknown) =>
+      validateRule(rule, { positive: 'strict' }).errors.map(({ code, path }) => [code, path]);
+    const excludes = { field: 'role', operator: Operator.notEquals, value: 'owner' };
+    expect(paths(excludes)).toEqual([['notPositive', '$']]);
+    expect(paths({ all: [exists('id'), { any: [exists('role'), excludes] }] })).toEqual([
+      ['notPositive', '$.all[1].any[1]'],
+    ]);
+    expect(paths({ any: [isNull('role'), { if: excludes, then: true }] })).toEqual([
+      ['notPositive', '$.any[0]'],
+      ['notPositive', '$.any[1]'],
+    ]);
+  });
+
+  test('a field with an empty name is matched against another read like any other', () => {
+    expect(codes({ field: '', operator: Operator.equals, path: 'nope' })).toEqual([
+      'matchWithoutExists',
+    ]);
+  });
+
   test('separates exists and rowKey by scope depth instead of stripping $ prefixes', () => {
     const issueCodes = (rule: unknown) =>
-      validateRule(rule, { positive: true, rowKey: 'id' }).errors.map((issue) => issue.code);
+      validateRule(rule, { positive: 'strict', rowKey: 'id' }).errors.map((issue) => issue.code);
 
     // Depth-1 `version exists` must NOT satisfy depth-2 `$$.version` match
     expect(
@@ -158,7 +178,7 @@ describe('validateRule positive with rowKey: a null check beside an exists on it
       {
         all: [exists('team.id'), isNull('$$.team.deletedAt')],
       },
-      { positive: true, rowKey: 'id' },
+      { positive: 'strict', rowKey: 'id' },
     ).errors;
     expect(nullErrors).toContainEqual(
       expect.objectContaining({
@@ -172,7 +192,7 @@ describe('validateRule positive with rowKey: a null check beside an exists on it
       {
         all: [exists('meta["a.b"].id'), isNull('$$.meta["a.b"].deletedAt')],
       },
-      { positive: true, rowKey: 'id' },
+      { positive: 'strict', rowKey: 'id' },
     ).errors;
     expect(quotedErrors).toContainEqual(
       expect.objectContaining({

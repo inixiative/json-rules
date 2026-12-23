@@ -28,6 +28,10 @@ export const rangeExprRequired = (operator: string): Error =>
     `${operator} requires a range date expression (a period or rolling window), not a single point`,
   );
 
+/** A period date expression naming no period unit. */
+export const unknownPeriodUnit = (unit: unknown): Error =>
+  new Error(`Unknown period unit '${String(unit)}'`);
+
 /** A counting or element-wise array operator with no condition. */
 export const conditionRequired = (operator: string): Error =>
   new Error(`${operator} requires a condition to check against array elements`);

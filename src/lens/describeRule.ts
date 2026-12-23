@@ -1,7 +1,7 @@
 import { ALL_TARGETS, type RuleTarget } from '../operatorCatalog';
 import { isLogicalNode, visitCondition } from '../traverse';
 import type { Condition } from '../types';
-import { type ValidationIssue, validateRule } from '../validate';
+import { type ValidationIssue, validateRule } from '../validation';
 import { collectModelVisits, type ModelVisit } from './modelVisits';
 import type { Policy } from './policy.ts';
 import { lensRootScope, resolvePolicy, stepIntoField, type VisitScope } from './policy.ts';

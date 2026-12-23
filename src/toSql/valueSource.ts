@@ -1,7 +1,7 @@
 import { resolveDateConfig } from '../date';
 import type { ResolvedDateConfig } from '../dateExpr';
 import type { FieldShape } from '../fieldMap/shape';
-import { checkOnlyScopeRef, parseScopeRef } from '../scope';
+import { checkOnlyScopeRef, fieldScopeRef } from '../scope';
 import type { ValueSourceFields } from '../types';
 import { compileBinding, matchSource, type ReadSource } from '../valueSource';
 import { resolveField } from './join';
@@ -25,7 +25,7 @@ export const isMissing = (rhs: ResolvedRhs): boolean =>
  *  column's tail is a JSON path. The rail compiles no relation arrays, so a bare ref (the root row)
  *  and `$.` read the same row. */
 const resolveRef = (ref: string, state: BuilderState): ResolvedRhs => {
-  const scoped = parseScopeRef(ref) ?? { depth: 1, path: ref };
+  const scoped = fieldScopeRef(ref);
   if (scoped.depth > 1) throw new Error(checkOnlyScopeRef(ref, 'toSql'));
   const column = resolveField(scoped.path, state);
   if (column.shape === 'relation')

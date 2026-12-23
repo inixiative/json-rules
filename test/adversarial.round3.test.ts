@@ -13,7 +13,7 @@ import {
   getValueShape,
   isOperatorSupportedForTarget,
 } from '../src/operatorCatalog';
-import { validateRule } from '../src/validate';
+import { validateRule } from '../src/validation';
 import { at } from './fixtures/helpers';
 
 // Bug #1: prototype keys must not be treated as operators

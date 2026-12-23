@@ -11,6 +11,10 @@ export const parseScopeRef = (ref: string): ScopeRef | null => {
   return match ? { depth: match[1].length, path: match[2] } : null;
 };
 
+/** The scope and path a ref names where a bare one reads the innermost row, as a `field` does. */
+export const fieldScopeRef = (ref: string): ScopeRef =>
+  parseScopeRef(ref) ?? { depth: 1, path: ref };
+
 export const scopeOutOfBounds = (ref: string, depth: number, available: number): string =>
   `Scope ref '${ref}' needs depth ${depth} but only ${available} ${available === 1 ? 'scope is' : 'scopes are'} in reach`;
 

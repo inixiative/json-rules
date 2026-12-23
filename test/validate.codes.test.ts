@@ -112,6 +112,12 @@ const cases: [string, unknown, string[], RuleTarget?][] = [
     { field: 'a', dateOperator: 'within', value: { this: 'decade' } },
     ['invalid_period_unit'],
   ],
+  [
+    'an error that would pass a failing rule',
+    { field: 'role', operator: 'equals', value: 'owner', error: true },
+    ['invalid_error'],
+  ],
+  ['a group whose error is not text', { all: [cond], error: 1 }, ['invalid_error']],
   ['isEmpty with a path', { field: 'a', operator: 'isEmpty', path: 'x' }, ['unexpected_path']],
   [
     'an orderBy field that is not a string',

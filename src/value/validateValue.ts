@@ -13,7 +13,7 @@ import {
   validateValueOffset,
   validateValueSource,
   validationResult,
-} from '../validate';
+} from '../validation';
 import { SOURCE_KEYS } from '../valueSource';
 import { namesComparison } from './namesComparison';
 

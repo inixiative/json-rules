@@ -6,7 +6,7 @@ import { validateRuleInLens } from '../lens/validateRuleInLens';
 import type { ClockUnit } from '../operatorCatalog';
 import { valueReads } from '../traverse';
 import type { ValueExpression, ValueType } from '../types';
-import type { ValidationIssue } from '../validate';
+import type { ValidationIssue } from '../validation';
 import { inferValueType } from './inferValueType';
 import { validateValue } from './validateValue';
 import { valueClockUnit } from './valueClockUnit';

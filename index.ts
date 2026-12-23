@@ -233,6 +233,7 @@ export type {
   OrderedRuleValue,
   PeriodExpr,
   PeriodUnit,
+  Positive,
   RelativeUnits,
   RollingExpr,
   Row,
@@ -279,7 +280,7 @@ export {
   type ValidationIssue,
   type ValidationResult,
   validateRule,
-} from './src/validate';
+} from './src/validation';
 export {
   type AggregateResultTypeOptions,
   aggregateResultType,

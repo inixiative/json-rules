@@ -1,12 +1,6 @@
-import {
-  isJsonTypeName,
-  type JsonType,
-  type JsonTypeName,
-  jsonTagOf,
-  own,
-  parseJsonType,
-} from '@inixiative/field-map';
+import { formatJsonType, isJsonTypeName, own, parseJsonType } from '@inixiative/field-map';
 import { resolveCaseInsensitive } from '../engineGlobals';
+import { jsonTagOfEntry } from '../fieldMap/entry.ts';
 import type { FieldMapEntry, FieldMapSet } from '../fieldMap/types';
 import { type MapStep, type MapVisit, visitBelow, walkMaps } from '../fieldMap/walk.ts';
 import { Operator } from '../operator';
@@ -36,16 +30,16 @@ type TypedScope = { visit: MapVisit; held: HeldValues };
  * sits in. A rule whose key isn't held, or is held to a value with no type listed, is left as it is.
  *
  * check() reads the rule unstamped, so a value is never coerced to make it fit: a rule whose value
- * or operator doesn't fit is reported to `issues`. So is one whose own `coerceType` names a type the
+ * or operator doesn't fit is one of the `issues`. So is one whose own `coerceType` names a type the
  * tag or key doesn't: its rows may hold others, which the rails read apart.
  */
 export const stampJsonTypes = (
   condition: Condition,
   maps: Maps,
   from: MapVisit,
-  issues: ValidationIssue[],
-): Condition =>
-  mapCondition<TypedScope>(
+): { stamped: Condition; issues: ValidationIssue[] } => {
+  const issues: ValidationIssue[] = [];
+  const stamped = mapCondition<TypedScope>(
     condition,
     {
       rewrite: (node, scope) => stampLeaf(node, scope, maps, issues),
@@ -58,6 +52,8 @@ export const stampJsonTypes = (
     },
     { visit: from, held: new Map() },
   );
+  return { stamped, issues };
+};
 
 const stampLeaf = (
   node: ConditionNode,
@@ -67,14 +63,13 @@ const stampLeaf = (
 ): ConditionNode => {
   if (conditionShape(node) !== 'field') return node;
   const step = lastStep(node.field, visit, maps);
-  const tag = step?.entry.kind === 'scalar' ? jsonTagOf(step.entry) : null;
+  const tag = jsonTagOfEntry(step?.entry);
   if (!step || !tag) return node;
   const rule = node as unknown as Rule;
   if ('type' in tag) {
-    if (rule.coerceType !== undefined && rule.coerceType !== jsonTypeName(tag))
-      issues.push(
-        coerceTypeIssue(rule, `'${rule.field}' holds ${jsonTypeName(tag)}, not ${rule.coerceType}`),
-      );
+    const type = formatJsonType(tag);
+    if (rule.coerceType !== undefined && rule.coerceType !== type)
+      issues.push(coerceTypeIssue(rule, `'${rule.field}' holds ${type}, not ${rule.coerceType}`));
     else issues.push(...jsonFitViolations(rule, tag));
     return node;
   }
@@ -88,7 +83,7 @@ const stampLeaf = (
       issues.push(
         coerceTypeIssue(
           rule,
-          `'${key}' decides what '${rule.field}' holds: hold it with equals in the same all, to a value whose type is ${rule.coerceType}`,
+          `'${rule.field}' holds what '${key}' decides: hold '${key}' with equals in the same all, to a value whose type is ${rule.coerceType}`,
         ),
       );
     return node;
@@ -98,8 +93,6 @@ const stampLeaf = (
   issues.push(...misfits);
   return misfits.length ? node : { ...node, coerceType: type };
 };
-
-const jsonTypeName = ({ type, isList }: JsonType): JsonTypeName => (isList ? `${type}[]` : type);
 
 const coerceTypeIssue = ({ field }: Rule, message: string): ValidationIssue => ({
   path: field,

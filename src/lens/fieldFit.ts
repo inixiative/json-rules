@@ -1,8 +1,8 @@
-import { type JsonType, jsonTagOf } from '@inixiative/field-map';
+import type { JsonType } from '@inixiative/field-map';
 import { instantMs } from '../compileLiteral';
 import { listCoerceTypeMisplaced, listNotValue } from '../errors';
 import { applyCoercion } from '../field';
-import { isJsonEntry, isRelationEntry, jsonTypeOf } from '../fieldMap/entry.ts';
+import { isJsonEntry, isRelationEntry, jsonTagOfEntry, jsonTypeOf } from '../fieldMap/entry.ts';
 import { entryKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import {
@@ -196,7 +196,7 @@ export const fieldFitViolations = (
   entry: FieldMapEntry | null,
 ): ValidationIssue[] => {
   const coerceType = 'coerceType' in cond ? cond.coerceType : undefined;
-  if (entry?.kind === 'scalar' && jsonTagOf(entry)) return [];
+  if (jsonTagOfEntry(entry)) return [];
   if (isJsonListKind(coerceType))
     return [
       {

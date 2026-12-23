@@ -2,7 +2,6 @@ import { isPlainObject } from 'es-toolkit';
 import { UsageError } from '../errors';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { CompileOptions, Condition } from '../types.ts';
-import type { ValidationIssue } from '../validation';
 import { getLensRoot } from './chain.ts';
 import { LensRefusal } from './policy';
 import { stampJsonTypes } from './stampJsonTypes.ts';
@@ -22,7 +21,7 @@ export const compileWithLens = <O extends CompileOptions, R>(
   compileTyped: (condition: Condition, options: O | undefined) => R,
 ): R => {
   const compile = (condition: Condition, compileOptions: O | undefined): R =>
-    compileTyped(typeJsonColumns(condition, compileOptions, rail), compileOptions);
+    compileTyped(stampForCompile(condition, compileOptions, rail), compileOptions);
   const under = compileUnderLens(rule, options, rail);
   if (under.options === options) return compile(under.condition, under.options);
   try {
@@ -42,7 +41,7 @@ export const compileWithLens = <O extends CompileOptions, R>(
   }
 };
 
-const typeJsonColumns = (
+const stampForCompile = (
   condition: Condition,
   options: CompileOptions | undefined,
   rail: 'toSql' | 'toPrisma',
@@ -50,11 +49,10 @@ const typeJsonColumns = (
   const map = resolveFieldMap(options?.map, options?.mapName, rail);
   // What isn't a rule is the compiler's to refuse, by name.
   if (!map || !options?.model || !isPlainObject(condition)) return condition;
-  const issues: ValidationIssue[] = [];
   const from = { mapName: '', modelName: options.model, relPath: [] };
-  const typed = stampJsonTypes(condition, { '': map }, from, issues);
+  const { stamped, issues } = stampJsonTypes(condition, { '': map }, from);
   if (issues.length) throw new Error(`${rail}: ${issues.map((e) => e.message).join('; ')}`);
-  return typed;
+  return stamped;
 };
 
 /**

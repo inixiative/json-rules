@@ -1,5 +1,6 @@
 import {
   isJsonTypeName,
+  type JsonTag,
   type JsonType,
   jsonTagOf,
   own,
@@ -16,13 +17,17 @@ import type { FieldMapEntry } from './types';
 export const isJsonEntry = (entry: FieldMapEntry): boolean =>
   entry.kind === 'scalar' && entry.type === 'Json';
 
+/** What an entry's `@json` tag says it holds; null without one. */
+export const jsonTagOfEntry = (entry: FieldMapEntry | null | undefined): JsonTag | null =>
+  entry?.kind === 'scalar' ? jsonTagOf(entry) : null;
+
 /** What a Json column holds in the rows a rule reads: what its `@json(type: ...)` tag says, or, on
  *  one tagged `@json(typeBy: ...)`, what the rule's `coerceType` says. Null when neither does. */
 export const jsonTypeOf = (
   entry: FieldMapEntry | undefined,
   coerceType?: Rule['coerceType'],
 ): JsonType | null => {
-  const tag = entry?.kind === 'scalar' ? jsonTagOf(entry) : null;
+  const tag = jsonTagOfEntry(entry);
   if (!tag) return null;
   if ('type' in tag) return tag;
   return isJsonTypeName(coerceType) ? parseJsonType(coerceType) : null;

@@ -4,6 +4,7 @@ import {
   check,
   coerceRule,
   toPrisma,
+  toSourceQueries,
   toSql,
   validateNarrowing,
   validateRule,
@@ -325,6 +326,22 @@ describe('a Json column another column decides the type of', () => {
       expect(() => toPrisma(rule, { map, model: 'User' })).toThrow('String[]');
       expect(() => toSql(rule, { map, model: 'User' })).toThrow('String[]');
     }
+  });
+
+  test("a later layer's where reads a key held above it", () => {
+    const above = { parent: lens, root: { where: kind('topics') } };
+    const layer = (where: Condition) => validateNarrowing({ parent: above, root: { where } });
+    const notHeld = { ...(answer('notContains', 'HR') as object), coerceType: 'String[]' };
+    expect(layer(notHeld as Condition).errors).toEqual([]);
+    expect(layer(answer('greaterThan', 5)).errors[0]?.code).toBe('operator_kind_mismatch');
+  });
+
+  test("a source's queries both read the held type", () => {
+    const where = { all: [kind('topics'), answer('contains', 'Pay')] };
+    const [query] = toSourceQueries({ parent: lens, root: { sources: { name: where } } });
+    expect(JSON.stringify(query.prisma.where)).not.toContain('string_contains');
+    expect(query.sql.sql).toContain('@>');
+    expect(query.sql.sql).not.toContain('LIKE');
   });
 
   test('coerceRule leaves a Json column as it was', () => {

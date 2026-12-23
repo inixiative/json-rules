@@ -3,6 +3,7 @@ import { declaredEnumValues, isRelationEntry } from '../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { type MapVisit, relationTargetOf } from '../fieldMap/walk.ts';
 import { formatPathSegments } from '../scope';
+import { allOf } from '../traverse';
 import type { Condition } from '../types.ts';
 import {
   throwIfInvalid,
@@ -79,7 +80,9 @@ const validateWhere = (
   const seen = new Set<string>();
   for (const at of visits) {
     const issues = checkConditionAtVisit(condition, above, at);
-    stampJsonTypes(condition, above.lens.maps, at, issues);
+    // Its rows meet the layers above too, and one of theirs may hold the key a Json column's type reads.
+    const clamps = resolveVisit(above, at).clamps.map(({ where }) => where);
+    issues.push(...stampJsonTypes(allOf([...clamps, condition]), above.lens.maps, at).issues);
     for (const v of issues) {
       // The gate's own code carries through: what is wrong, not only that something is.
       const message = v.message.startsWith(`'${v.path}'`) ? v.message : `'${v.path}' ${v.message}`;

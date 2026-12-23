@@ -1,3 +1,8 @@
+## 4.15.5 — es-toolkit replaces lodash-es
+
+- **`isEqualValue(a, b)` is exported:** the equality `check()` uses, so `@inixiative/permissions` and `@inixiative/transitions` can compare values the same way. It compares Prisma `Decimal`s with their own `equals`, and a `Buffer` with a `Uint8Array` by their bytes.
+- `es-toolkit` is bundled where `lodash-es` was. No rule matches or validates differently.
+
 ## 4.15.4 — a guarded exclusion keeps its `coerceType`
 
 - **`positive: 'guardedExclusions'` accepts `coerceType` on the exclusion and on its `exists`.** `coerceRule` stamps it on every field rule it can, so a rule an editor saved was refused although the same rule without the stamp passed. A missing, undefined or null value still fails the `exists`, whatever the stamp.

@@ -1,5 +1,5 @@
 import { separatedKey } from '@inixiative/field-map';
-import { intersectionBy, uniqBy } from 'lodash-es';
+import { intersectionBy, uniqBy } from 'es-toolkit';
 import { Operator } from '../operator';
 import { type FieldKind, isNumericKind, POSITIVE_EXACT_OPERATORS } from '../operatorCatalog';
 import type { Condition } from '../types';

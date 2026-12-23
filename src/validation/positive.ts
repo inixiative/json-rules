@@ -1,11 +1,11 @@
 import { separatedKey } from '@inixiative/field-map';
+import { isPlainObject } from 'es-toolkit';
 import { HOLDS_ON_ABSENT_OPERATORS, NO_VALUE_OPERATORS } from '../operatorCatalog';
 import { fieldScopeRef, pathSegments } from '../scope';
 import { conditionShape, conjuncts, leafSources } from '../traverse';
 import type { Condition } from '../types';
 import { hasPath } from '../valueSource';
 import { pushIssue } from './context';
-import { isPlainObject } from './plainObject';
 import type { ValidationContext } from './types';
 
 // A rule that names a missing value: `equals null`, or `in` with null among its values. It holds on

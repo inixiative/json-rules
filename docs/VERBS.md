@@ -66,6 +66,7 @@ modules allowed to implement it, and every exported function must appear in this
 | read | `declaredEnumValues` | An enum field's values: its own, else the map's for its type. |
 | embed | `recordWithBridgeData` | A record with its bridges filled: every key it carries naming a model of the set's maps dropped, each bridge's far row put under its endpoint key from the one `data` `indexBridges` takes (joined by `on`, supplied as the one row given), far rows without bridge keys of their own; a caller filling many records passes the dictionary it built once. |
 | read | `parseScopeRef`, `readScopeRef`, `pathSegments`, `readOwnPath` | Parse a `$`-prefixed ref; read which scope it names; split a path into the keys `check()` reads; read a path of own properties only, as `check()` reads it. |
+| compare | `isEqualValue` | Deep value equality as `check()` compares values, including Prisma `Decimal` (`[object Decimal]`) and `Buffer`/`Uint8Array` byte equality. |
 | order | `orderRecords` | Records sorted by an `OrderBy` as every rail orders a window: own-property paths (or the caller's key reader), NULLs last, stable. |
 | classify | `isDateExpr`, `isPeriodExpr`, `isEdgeExpr` | Whether a date value is a relative expression rather than an absolute date, and whether it names a period (`{ this/last/next }`) or an edge of one (`{ start/end }`). |
 | classify | `isRelativeUnit`, `isPeriodUnit` | Whether a string is a rolling unit (`days`, `hours`, … — a key of `RELATIVE_UNITS`) or a period unit (`day`, `isoWeek`, … — one of `PERIOD_UNITS`). |
@@ -102,7 +103,7 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | --- | --- | --- |
 | traverse a condition tree / structural key | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`, `canonicalKey`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
-| read a path, a row by key | `src/scope.ts` (`readOwnPath`, `readPath`) | No lodash `get` / `has` / `keyBy` / `groupBy` / `property` anywhere: they read `Object.prototype`. |
+| read a path, a row by key | `src/scope.ts` (`readOwnPath`, `readPath`) | No `get` / `has` / `keyBy` / `groupBy` / `property` from `es-toolkit`, `es-toolkit/compat`, or `lodash-es`: read own properties through `src/scope.ts`. |
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |
 | walk a field path | `src/fieldMap/walk.ts` (`walkMaps`, under `walkFieldPath`, `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |
 | cross a relation under a lens | `src/lens/policy.ts` (`resolveVisit`: the first narrowing turns relations on, every layer's `omits` hides, a model-default relation crosses each edge once per path; read by `resolvePolicyPath`, `hiddenHop` and `shownVisits`) | — (convention; not checked) The exposure is computed in one place; a `clamp` policy (the first narrowing's `where`) is the only reader that crosses a relation that is off. |
@@ -117,6 +118,7 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | format a date | `src/date.ts` | No `formatDateFns` / `ISO_DATE_FORMAT` elsewhere. |
 | shape a rolling expression | `src/dateExpr.ts` (`rollingShift`, `rollingExpr`), `src/types.ts` | No `'ago' in` / `{ ago: … }` elsewhere. |
 | re-export a module | — | No `export * from`: every public name is listed. |
+| compare two values for equality | `src/equal.ts` (`isEqualValue`) | — (convention) Every deep equality check uses `isEqualValue` so `Decimal` and byte-array values match `check()`. |
 | compare (SQL) | `src/toSql/compare.ts` | — |
 | offset | `src/offset.ts`, one module per rail | — |
 | normalize boolean arms | `src/algebra.ts` (`normalizeBooleanArms`) | Shared by `src/traverse.ts`, `src/simplify/`, `src/toPrisma/logical.ts`, `src/toPrisma/foldRelations/`, and `src/toSql/logical.ts`. |

@@ -1,10 +1,10 @@
+import { isPlainObject } from 'es-toolkit';
 import { isDateExpr, rollingShift } from '../dateExpr';
 import { OFFSET_OPERATORS } from '../operatorCatalog';
 import type { RawWhereTerminal } from '../toPrisma/rawWhere/terminal';
 import { rowRef, SOURCE_KEYS } from '../valueSource';
 import { pushIssue, refuseUnknownKeys } from './context';
 import { validateRelativeUnits } from './dateExpr';
-import { isPlainObject } from './plainObject';
 import { canRawWherePath } from './rawWhere';
 import type { ValidationContext } from './types';
 import { validateSource } from './valueSource';

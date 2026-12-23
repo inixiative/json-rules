@@ -1,4 +1,4 @@
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import { UsageError } from './errors';
 import { parseScopeRef, readPath, type ScopeRef, type Scopes } from './scope';
 import type { RuleValue, ValueSourceFields, ValueSourceOf } from './types';

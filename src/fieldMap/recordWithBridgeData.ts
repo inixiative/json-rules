@@ -1,5 +1,5 @@
 import { modelOf, own } from '@inixiative/field-map';
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import type { Row } from '../types';
 import {
   endpointCoversModel,

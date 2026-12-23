@@ -1,4 +1,4 @@
-import { castArray, isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import { edgePeriod, isDateExpr, isEdgeExpr, namedPeriod, rollingShift } from './dateExpr';
 import { clockFloor } from './engineGlobals';
 import {
@@ -28,12 +28,14 @@ const exprClockUnits = (expr: DateExpr<unknown>): ClockUnit[] => {
   return isPeriodUnit(unit) ? [PERIOD_CLOCK_UNITS[unit]] : [];
 };
 
+const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [value]);
+
 // Every unit a comparison names: its relative dates (a range's ends included) and its offset.
 const comparisonUnits = (value: unknown, offset: unknown): ClockUnit[] =>
-  [...castArray(value), offset].filter(isDateExpr).flatMap(exprClockUnits);
+  [...asArray(value), offset].filter(isDateExpr).flatMap(exprClockUnits);
 
 // A comparison reads the clock when its value, or an end of its range, is a relative date.
-const readsClock = (value: unknown): boolean => castArray(value).some(isDateExpr);
+const readsClock = (value: unknown): boolean => asArray(value).some(isDateExpr);
 
 const rank = (unit: ClockUnit): number => CLOCK_UNITS.indexOf(unit);
 

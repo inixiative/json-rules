@@ -1,5 +1,5 @@
 import { engineGlobals, registerEngineGlobals } from '@inixiative/globals';
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import type { FuzzyConfig } from './fuzzy';
 import {
   CLOCK_UNITS,

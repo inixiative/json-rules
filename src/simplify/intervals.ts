@@ -1,5 +1,5 @@
 import { separatedKey } from '@inixiative/field-map';
-import { intersectionBy, uniqBy } from 'lodash-es';
+import { intersectionBy, uniqBy } from 'es-toolkit';
 import { DateOperator, Operator } from '../operator';
 import {
   comparatorOf,

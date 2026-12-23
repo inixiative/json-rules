@@ -1,4 +1,4 @@
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import { resolveFuzzy } from './engineGlobals';
 import type { MapHop } from './fieldMap/walk';
 import type { FuzzyConfig } from './fuzzy';

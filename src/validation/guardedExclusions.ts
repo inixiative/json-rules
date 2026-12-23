@@ -1,7 +1,7 @@
+import { isPlainObject } from 'es-toolkit';
 import { EXCLUSION_OPERATORS, SET_OPERATORS } from '../operatorCatalog';
 import { type ConditionNode, isPlainGroup } from '../traverse';
 import type { Condition } from '../types';
-import { isPlainObject } from './plainObject';
 
 // Not the simplifier's `literalKindOf`: what a guarded exclusion may name must not grow with what
 // the simplifier can fold.

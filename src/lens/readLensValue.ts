@@ -2,7 +2,7 @@ import { own } from '@inixiative/field-map';
 import { type CheckOptions, check } from '../check';
 import { isRelationEntry } from '../fieldMap/entry';
 import { toManyHop } from '../fieldMap/walk';
-import { readOwnPath } from '../scope';
+import { formatPathSegments, readOwnPath } from '../scope';
 import type { Row } from '../types';
 import { clampsOf, lensRootScope, resolvePolicy, resolvePolicyPath } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
@@ -44,7 +44,7 @@ export const readLensValue = (
     if (hop === terminal)
       return {
         ok: true,
-        value: jsonSubPath.length ? readOwnPath(value, jsonSubPath.join('.')) : value,
+        value: jsonSubPath.length ? readOwnPath(value, formatPathSegments(jsonSubPath)) : value,
       };
     at = admits(index + 1, value) ? value : null;
   }

@@ -49,12 +49,14 @@ export const pathSegments = (path: string): string[] => {
   return [...path.matchAll(SEGMENT)].map((m) => m[1] ?? m[3] ?? m[4]);
 };
 
-/** The path that reads these keys: `pathSegments` back again, a key with a dot in it quoted. */
+/** The path that reads these keys: `pathSegments` back again. A key a dotted name can't spell is
+ *  quoted as it stands: `pathSegments` reads no escapes. */
 export const formatPathSegments = (segments: readonly string[]): string =>
   segments
     .map((segment, index) => {
-      if (/[.[\]"]/.test(segment)) return `[${JSON.stringify(segment)}]`;
-      return index === 0 ? segment : `.${segment}`;
+      if (segment !== '' && !/[.[\]"]/.test(segment)) return index === 0 ? segment : `.${segment}`;
+      const quote = segment.includes('"]') ? "'" : '"';
+      return `[${quote}${segment}${quote}]`;
     })
     .join('');
 

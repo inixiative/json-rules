@@ -4,7 +4,7 @@ import { isRelationEntry } from '../fieldMap/entry';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { LensFieldMap, SourceOption } from '../fieldMap/types';
 import { conditionTouchesBridge, hitsBridge, type MapVisit, walkFieldPath } from '../fieldMap/walk';
-import { readOwnPath } from '../scope';
+import { pathSegments, readOwnPath } from '../scope';
 import { inverseRelation } from '../toPrisma/relationUtils';
 import { allOf, conjuncts } from '../traverse';
 import type { Condition, Row } from '../types';
@@ -33,7 +33,7 @@ export const toOnePathError = (
   modelName: string,
   kind: 'groupBy' | 'label',
 ): string | null => {
-  const segments = path.split('.');
+  const segments = pathSegments(path);
   const { hops } = relationHops(maps, { mapName, modelName, relPath: [] }, path);
   const toMany = hops.find((hop, i) => hop.isList && i < segments.length - 1);
   if (toMany) return `${kind} cannot traverse to-many relation '${segments[hops.indexOf(toMany)]}'`;
@@ -75,7 +75,7 @@ const foldPathGuards = (
     { mapName, modelName, relPath: baseRelPath },
     dotted,
   );
-  const crossed = hops.slice(0, dotted.split('.').length - 1);
+  const crossed = hops.slice(0, pathSegments(dotted).length - 1);
   for (const hop of crossed) {
     const hopKey = hop.relPath.join('.');
     if (seen.has(hopKey)) continue;
@@ -198,7 +198,7 @@ const bridgeKey = (
   read: string,
 ): string | null => {
   const { hops } = walkFieldPath(read, map, model);
-  const parts = read.split('.');
+  const parts = pathSegments(read);
   const near = hops.at(-1)?.entry.type ?? model;
   const farKey = parts[hops.length];
   const found = findBridgeBetween(lens.bridges, mapName, near, farKey);

@@ -2,7 +2,7 @@ import { type CheckOptions, check } from '../check.ts';
 import { UsageError } from '../errors';
 import type { SourceOption } from '../fieldMap/types';
 import { type MapVisit, walkMaps } from '../fieldMap/walk';
-import { readOwnPath } from '../scope';
+import { pathSegments, readOwnPath } from '../scope';
 import { allOf } from '../traverse';
 import type { Row } from '../types';
 import { type Policy, relationHops, resolvePolicy, resolveVisit } from './policy';
@@ -42,8 +42,7 @@ export const requireReads = (
     let holders: unknown[] = [row];
     for (const { index, field, entry, next } of walkMaps(policy.lens.maps, at, read)) {
       if (!entry) break;
-      const walked = read
-        .split('.')
+      const walked = pathSegments(read)
         .slice(0, index + 1)
         .join('.');
       const below: unknown[] = [];

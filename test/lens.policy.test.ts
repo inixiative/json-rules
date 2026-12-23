@@ -8,6 +8,8 @@ import {
   type ModelNarrowing,
   materializeSources,
   narrowRule,
+  projectRows,
+  toLensSelect,
   toLensWhereSql,
   toSourceQueries,
   validateNarrowing,
@@ -35,6 +37,7 @@ const app: LensFieldMap = {
         id: { kind: 'scalar', type: 'Int' },
         name: { kind: 'scalar', type: 'String' },
         taxId: { kind: 'scalar', type: 'BigInt' },
+        settings: { kind: 'scalar', type: 'Json' },
         users: { kind: 'object', type: 'User', isList: true, relationName: 'members' },
       },
     },
@@ -123,5 +126,44 @@ describe('a lens anchored at a model whose name has a dot', () => {
     expect(materializeSources(narrowing, rows).map(({ options }) => options)).toEqual([
       [{ value: 'closed' }],
     ]);
+  });
+});
+
+describe('a label or axis written with a bracketed key', () => {
+  it('is checked by the keys it reads, as the option query reads it', () => {
+    const issues = (sources: ModelNarrowing['sources']) =>
+      validateNarrowing({ parent: users, root: { relations: { org: {} }, sources } }).errors.map(
+        ({ message }) => message,
+      );
+    expect(issues({ name: { groupBy: 'org["nope"].name' } })).toContain(
+      "groupBy segment 'nope' not on model 'Org'",
+    );
+    expect(issues({ name: { label: 'org["nope"].name' } })).toContain(
+      "label segment 'nope' not on model 'Org'",
+    );
+    expect(issues({ name: { groupBy: '["org"].name' } })).toEqual([]);
+  });
+});
+
+describe('a clamp on a Json key that has a dot', () => {
+  it('fetches its column, so the re-check hides the row', () => {
+    const narrowing: LensNarrowing = {
+      parent: users,
+      root: {
+        picks: ['id'],
+        relations: {
+          org: {
+            picks: ['name'],
+            where: { field: 'settings["billing.closed"]', operator: 'notEquals', value: true },
+          },
+        },
+      },
+    };
+    expect(toLensSelect(narrowing).select).toEqual({
+      id: true,
+      org: { select: { name: true, settings: true } },
+    });
+    const closed = { name: 'Acme', settings: { 'billing.closed': true } };
+    expect(projectRows(narrowing, [{ id: 1, org: closed }])).toEqual([{ id: 1, org: null }]);
   });
 });

@@ -3,7 +3,7 @@ import { type CheckOptions, check } from '../check';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { fieldEntry, type MapVisit, relationTargetOf } from '../fieldMap/walk.ts';
-import { readOwnPath } from '../scope';
+import { pathSegments, readOwnPath } from '../scope';
 import { toPrisma } from '../toPrisma/index.ts';
 import { inverseRelation } from '../toPrisma/relationUtils';
 import type { PrismaWhere, ToPrismaOptions, WhereStep } from '../toPrisma/types.ts';
@@ -92,7 +92,7 @@ type PathTree = { [segment: string]: PathTree };
 const addPaths = (tree: PathTree, paths: readonly string[]): PathTree => {
   for (const path of paths) {
     let at = tree;
-    for (const segment of path.split('.')) at = ownEntry(at, segment, () => ({}));
+    for (const segment of pathSegments(path)) at = ownEntry(at, segment, () => ({}));
   }
   return tree;
 };

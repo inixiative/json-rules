@@ -1,8 +1,8 @@
 import { isValid } from 'date-fns';
-import { isEqual } from 'es-toolkit';
 import { parseDateValue, resolveDateConfig } from './date';
 import { DEFAULT_ZONE } from './dateExpr';
 import { resolveCaseInsensitive, resolveFuzzy } from './engineGlobals';
+import { isEqualValue } from './equal';
 import { fuzzyContains } from './fuzzy';
 import { bigIntToNumber, isOrderedValue, orderPair, readOrderedPair, readSet } from './number';
 import { addOffset, offsetAmount } from './offset';
@@ -230,15 +230,15 @@ export const checkField = (
     fuzzy && typeof fieldValue === 'string' && typeof value === 'string'
       ? fuzzyContains(fieldValue, value, fuzzy)
       : Array.isArray(fieldValue)
-        ? (lhs as unknown[]).some((item) => isEqual(item, rhs))
+        ? (lhs as unknown[]).some((item) => isEqualValue(item, rhs))
         : containsValue(lhs, rhs);
 
   switch (condition.operator) {
     // Values compare as JSON does: by value (a list or an object deeply), never across types.
     case Operator.equals:
-      return isEqual(lhs, rhs) || getError(`must equal`);
+      return isEqualValue(lhs, rhs) || getError(`must equal`);
     case Operator.notEquals:
-      return !isEqual(lhs, rhs) || getError(`must not equal`);
+      return !isEqualValue(lhs, rhs) || getError(`must not equal`);
     case Operator.lessThan:
       return compareOrderedValues(fieldValue, value, 'lt') || getError(`must be less than`);
     case Operator.lessThanEquals:
@@ -253,9 +253,11 @@ export const checkField = (
         getError(`must be greater than or equal to`)
       );
     case Operator.in:
-      return readSet(rhs).some((item) => isEqual(item, lhs)) || getError(`must be one of`);
+      return readSet(rhs).some((item) => isEqualValue(item, lhs)) || getError(`must be one of`);
     case Operator.notIn:
-      return !readSet(rhs).some((item) => isEqual(item, lhs)) || getError(`must not be one of`);
+      return (
+        !readSet(rhs).some((item) => isEqualValue(item, lhs)) || getError(`must not be one of`)
+      );
     case Operator.contains:
       return containsMatch() || getError(`must contain`);
     case Operator.notContains:

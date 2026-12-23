@@ -102,7 +102,7 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | --- | --- | --- |
 | traverse a condition tree / structural key | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`, `canonicalKey`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
-| read a path, a row by key | `src/scope.ts` (`readOwnPath`, `readPath`) | No lodash `get` / `has` / `keyBy` / `groupBy` / `property` anywhere: they read `Object.prototype`. |
+| read a path, a row by key | `src/scope.ts` (`readOwnPath`, `readPath`) | No `get` / `has` / `keyBy` / `groupBy` / `property` from `es-toolkit`, `es-toolkit/compat`, or `lodash-es`: read own properties through `src/scope.ts`. |
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |
 | walk a field path | `src/fieldMap/walk.ts` (`walkMaps`, under `walkFieldPath`, `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |
 | cross a relation under a lens | `src/lens/policy.ts` (`resolveVisit`: the first narrowing turns relations on, every layer's `omits` hides, a model-default relation crosses each edge once per path; read by `resolvePolicyPath`, `hiddenHop` and `shownVisits`) | — (convention; not checked) The exposure is computed in one place; a `clamp` policy (the first narrowing's `where`) is the only reader that crosses a relation that is off. |

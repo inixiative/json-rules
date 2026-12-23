@@ -1,6 +1,6 @@
 import { separatedKey } from '@inixiative/field-map';
 import { isValid } from 'date-fns';
-import { isPlainObject as isPlainObjectToolkit } from 'es-toolkit';
+import { isPlainObject } from 'es-toolkit';
 import { unitAmountProblem } from './amount';
 import { clockFloorProblem, writtenOffset } from './clock';
 import { columnCompareProblem } from './columnCompare';
@@ -1666,9 +1666,6 @@ const targetSlug = (target: RuleTarget): string => {
   if (target === 'toSql') return 'sql';
   return 'check';
 };
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  isPlainObjectToolkit(value);
 
 const isNumericRange = (value: unknown): value is [number, number] =>
   Array.isArray(value) &&

@@ -219,3 +219,40 @@ describe('a bridge to a model whose name has a dot', () => {
     );
   });
 });
+
+describe('a layer over one whose model default reads a relation only a path turns on', () => {
+  // posts.author is on at that path alone, and the second layer's default reads it there.
+  const byAuthor: LensNarrowing = {
+    parent: {
+      parent: users,
+      root: { relations: { posts: { relations: { author: {} } } } },
+    },
+    mapDefaults: {
+      app: {
+        models: {
+          Post: {
+            where: { field: 'author.name', operator: 'equals', value: 'Ada' },
+            orderBy: [{ field: 'id', dir: 'asc' }],
+            sources: { title: true },
+          },
+        },
+      },
+    },
+  };
+  it('is checked where that default applies, as the runtime reads it', () => {
+    expect(validateNarrowing(byAuthor)).toEqual({ ok: true, errors: [] });
+    const hidesTitle: LensNarrowing = {
+      parent: byAuthor,
+      mapDefaults: { app: { models: { Post: { omits: ['title'] } } } },
+    };
+    expect(validateNarrowing(hidesTitle)).toEqual({ ok: true, errors: [] });
+    const pointsAtTitle: LensNarrowing = {
+      parent: byAuthor,
+      root: { relations: { posts: { sources: { title: { from: 'mapDefaults' } } } } },
+    };
+    expect(validateNarrowing(pointsAtTitle)).toEqual({ ok: true, errors: [] });
+    expect(toSourceQueries(pointsAtTitle).map(({ path, field }) => [path, field])).toEqual([
+      ['User.posts', 'title'],
+    ]);
+  });
+});

@@ -116,7 +116,8 @@ export const resolveVisit = (
       skipHidingOf: undefined,
       chain: policy.chain.slice(0, layer),
     };
-    clamps = narrowing !== policy.skipClampsOf;
+    // No row is read off the anchor's paths, so nothing is clamped or ordered there.
+    clamps = narrowing !== policy.skipClampsOf && trail !== null;
     hiding = narrowing !== policy.skipHidingOf;
     narrow = (condition) =>
       layer === 0 ? condition : narrowAt(condition, parent, { mapName, modelName, relPath });
@@ -161,6 +162,7 @@ export const resolveVisit = (
     // An orderBy refused at construction is refused here too: whether it is well formed (only that
     // one is ever applied), and — vetted — the rest of validateNarrowing's check.
     vetOrderBy = (orderBy) => {
+      if (trail === null) return false;
       const check = (): void => {
         const [issue] = orderByIssues(orderBy, parent, at, 'orderBy');
         if (issue) throw refusedOrderBy(issue);

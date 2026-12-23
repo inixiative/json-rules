@@ -1,4 +1,4 @@
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import type { LensFieldMap } from '../fieldMap/types';
 import { asToOneFilter, conjunctsOf } from './foldRelations/parse';
 import { andWhere, isLogicalKey } from './logical';

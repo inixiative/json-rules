@@ -1,4 +1,3 @@
-import { isObject, some } from 'lodash-es';
 import { checkDate, coercionZone } from './date';
 import { DEFAULT_ZONE } from './dateExpr';
 import {
@@ -312,7 +311,12 @@ const checkArray = (condition: ArrayRule, opts: EvalOptions): boolean | string =
   let failures = 0;
 
   if (elementwise && itemCondition !== undefined) {
-    if (arrayValue.length > 0 && !some(arrayValue, isObject))
+    if (
+      arrayValue.length > 0 &&
+      !arrayValue.some(
+        (item) => item !== null && (typeof item === 'object' || typeof item === 'function'),
+      )
+    )
       return getError(
         `contains only primitive values; use 'in' or 'contains' instead of array operators on primitive arrays`,
       );

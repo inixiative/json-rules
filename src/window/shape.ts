@@ -1,4 +1,4 @@
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import { AGGREGATE_MODE_CATALOG, isValueAggregateMode } from '../operatorCatalog';
 import type { WindowFields } from '../types';
 import { unknownKeyIssues } from '../unknownKeys';

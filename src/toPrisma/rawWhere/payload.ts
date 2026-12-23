@@ -1,5 +1,5 @@
 import { KEY_SEPARATOR } from '@inixiative/field-map';
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import type { LensFieldMap } from '../../fieldMap/types';
 import { escapeIdentifier } from '../../toSql/escape';
 import type { BuilderState } from '../../toSql/types';

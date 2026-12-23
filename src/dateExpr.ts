@@ -1,5 +1,5 @@
 import { isValid } from 'date-fns';
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import { rangeExprRequired, UsageError } from './errors';
 import { isOrderedValue } from './number';
 import {

@@ -1,5 +1,5 @@
 import { isValid } from 'date-fns';
-import { isEqual } from 'lodash-es';
+import { isEqual } from 'es-toolkit';
 import { parseDateValue, resolveDateConfig } from './date';
 import { DEFAULT_ZONE } from './dateExpr';
 import { resolveCaseInsensitive, resolveFuzzy } from './engineGlobals';

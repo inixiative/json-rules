@@ -48,7 +48,7 @@ const RULES: { verb: string; pattern: RegExp; owners: string[] }[] = [
   },
   {
     verb: 'read a path (own-property)',
-    pattern: /import\s*\{[^}]*\bget\b[^}]*\}\s*from\s*'lodash-es'/,
+    pattern: /import\s*\{[^}]*\bget\b[^}]*\}\s*from\s*'(?:lodash-es|es-toolkit(?:\/compat)?)'/,
     owners: [],
   },
   {
@@ -64,8 +64,9 @@ const RULES: { verb: string; pattern: RegExp; owners: string[] }[] = [
     owners: ['src/fieldMap/entry.ts'],
   },
   {
-    verb: 'read a row by key (own-property; lodash reads keys through the prototype)',
-    pattern: /import\s*\{[^}]*\b(groupBy|keyBy|property|get|has)\b[^}]*\}\s*from\s*'lodash-es'/,
+    verb: 'read a row by key (own-property; lodash/es-toolkit key helpers are not own-property safe)',
+    pattern:
+      /import\s*\{[^}]*\b(groupBy|keyBy|property|get|has)\b[^}]*\}\s*from\s*'(?:lodash-es|es-toolkit(?:\/compat)?)'/,
     owners: [],
   },
   {

@@ -1,6 +1,6 @@
 import { separatedKey } from '@inixiative/field-map';
 import { isValid } from 'date-fns';
-import { isPlainObject as isPlainObjectLodash } from 'lodash-es';
+import { isPlainObject as isPlainObjectToolkit } from 'es-toolkit';
 import { unitAmountProblem } from './amount';
 import { clockFloorProblem, writtenOffset } from './clock';
 import { columnCompareProblem } from './columnCompare';
@@ -1668,7 +1668,7 @@ const targetSlug = (target: RuleTarget): string => {
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  isPlainObjectLodash(value);
+  isPlainObjectToolkit(value);
 
 const isNumericRange = (value: unknown): value is [number, number] =>
   Array.isArray(value) &&

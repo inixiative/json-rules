@@ -1,5 +1,5 @@
 import { fieldOf } from '@inixiative/field-map';
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import { normalizeBooleanArms, pruneAbsentArms } from '../../algebra';
 import type { LensFieldMap } from '../../fieldMap/types';
 import { canonicalKey } from '../../traverse';

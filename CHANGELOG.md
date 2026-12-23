@@ -1,3 +1,16 @@
+## 4.15.4 — lens fixes: names and keys with a dot
+
+- **A lens narrows a bridge to a model with a dot in its name** (`crm:Event.payload`). The `where`, `picks` and `omits` written under it were dropped, and `validateNarrowing` accepted the lens, so its reader saw every row and column there. `fieldMapFromJsonSchema` names nested objects this way.
+- **A clamp on a bracketed Json key, `settings["billing.closed"]`, is fetched.** `toLensSelect` left its column out, so `projectRows` checked the clamp on a row without it and could keep a row the clamp hides.
+- **A label or axis with a bracketed relation, `org["nope"].name`, is checked.** It passed validation and then selected a relation that isn't there.
+- **`readLensValue` reads a bracketed Json key.** `meta["a.b"]` returned the value at `meta.a.b`.
+- **A lens anchored at a model with a dot in its name offers its sources.** Every one was refused.
+- **`toLensWhereSql` reports each clamp where it was written** when one narrowing object is used as a relation of one model default and as another model's default. It reported both under the model.
+- **A BigInt in a model default's `where` no longer throws.**
+- **`validateNarrowing` accepts a layer whose parent has a model default reading a relation only a path turns on.** The parent validated and ran, and then every later layer was refused.
+- **A refused layer can list more issues at once.** A malformed clamp or source no longer hides the others.
+- `src/lens/policy.ts` is now the folder `src/lens/policy/`, one file per job. No API change.
+
 ## 4.15.3 — malformed rules are reported, not thrown on
 
 - **`validateRule` no longer throws on two kinds of malformed rule when it is given a map and model:** a field or date rule with a `path` and no string `field` (toPrisma and toSql), and an `orderBy` entry that is not an object, with `take: 1` (toPrisma). Each reports its issue.

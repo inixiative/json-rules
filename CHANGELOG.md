@@ -1,3 +1,10 @@
+## 4.15.2 — `positive` is `'strict'` or `'guardedExclusions'`
+
+- **`validateRule(rule, { positive: 'guardedExclusions' })` accepts a literal `notEquals` or `notIn` with a plain `exists` on the same field beside it in the rule's outer `all`.** The `exists` fails on a missing, undefined or null value, so the rule still can't hold on one. The field is a column of the row itself, and the values are strings, booleans or finite numbers. Every other negation stays refused.
+- **`positive: true` is now `positive: 'strict'`,** the same check under a name; callers rename it. Leave the option out, or pass `false`, for no check.
+- `getOperatorsForKind` takes the same values. Under `'guardedExclusions'` it also offers `notEquals` and `notIn`.
+- `'guardedExclusions'` is the rule `@inixiative/permissions` 1.5.0 applied to permission rules and entitlements, moved here so other packages can use the same check.
+
 ## 4.15.1 — package upgrades
 
 No API changes. `re2js` moves to ^2.11.0.

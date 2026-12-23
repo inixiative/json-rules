@@ -92,6 +92,12 @@ export type TimeZoneConfig = string | ValueSourceOf<string>;
  *  rails), or as unknown, which fails every operator that doesn't hold on a missing value. */
 export type Absent = 'null' | 'unknown';
 
+/** Whether a rule may hold only on values the row carries. `'strict'` refuses every shape that can
+ *  hold on a missing one. `'guardedExclusions'` also accepts a `notEquals` or `notIn` of strings,
+ *  booleans or finite numbers on the row's own field, with a plain `exists` on that field beside it
+ *  in the rule's outer `all`. */
+export type Positive = false | 'strict' | 'guardedExclusions';
+
 export type DateConfig = {
   now?: DateInputValue;
   timeZone?: TimeZoneConfig;

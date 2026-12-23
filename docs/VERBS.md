@@ -72,7 +72,7 @@ modules allowed to implement it, and every exported function must appear in this
 | read | `rollingShift`, `namedPeriod`, `edgePeriod` | A rolling expression's units and direction (`ago` is -1, `ahead` 1; null for any other form); the unit a period expression names; the period an edge expression wraps. |
 | build | `rollingExpr` | A rolling expression from units and a direction: -1 is `{ ago }`, 1 `{ ahead }`. |
 | classify | `picksOne` | Whether a `pick` window returns one value (`take === 1`) rather than a list. |
-| look up | `getOperatorsForKind`, `getArrayOperators`, `getAggregateOperators`, `getValueShape`, `getConditionShapeKeys` | Read the operator and condition-shape catalogs. `getOperatorsForKind(kind, target, { positive: true })` leaves out the operators that hold on a missing value, the ones `validateRule({ positive })` refuses. |
+| look up | `getOperatorsForKind`, `getArrayOperators`, `getAggregateOperators`, `getValueShape`, `getConditionShapeKeys` | Read the operator and condition-shape catalogs. `getOperatorsForKind(kind, target, { positive })` leaves out the operators `validateRule({ positive })` refuses: under `'strict'` the ones that hold on a missing value, under `'guardedExclusions'` the same less `notEquals` and `notIn`, which it still refuses without an `exists` beside them. |
 | look up | `aggregateModesForKind` | The aggregate modes that read values of a kind (`sum` and `avg` read `Json` in memory and SQL, not Prisma); `{ comparable: true }` keeps the ones an aggregate rule compares, `{ compiled: true }` the ones it compiles to SQL and Prisma. |
 | look up | `isCompiledAggregateMode` | Whether an aggregate rule in a mode compiles on `toSql` / `toPrisma` (`sum`, `avg`; `pick` is check() only). |
 

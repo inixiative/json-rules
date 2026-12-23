@@ -132,7 +132,7 @@ const accountSegment = categorize(
 
 ### Positive-rule validation (`validateRule`)
 
-When rules grant access, scope tokens, or gate workflows over partially hydrated records, negated operators and unguarded null checks fail open on missing columns or unloaded relations. Pass `{ positive: true, rowKey: 'id' }` to `validateRule` to refuse negations, `isEmpty` and `notExists`, `if`/`then`/`else`, array/aggregate rules, unguarded `path`/`bind` matches (which need `exists` on the compared field in an enclosing `all`), and null checks lacking an `exists` proof on that row's key:
+When rules grant access, scope tokens, or gate workflows over partially hydrated records, negated operators and unguarded null checks fail open on missing columns or unloaded relations. Pass `{ positive: 'strict', rowKey: 'id' }` to `validateRule` to refuse negations, `isEmpty` and `notExists`, `if`/`then`/`else`, array/aggregate rules, unguarded `path`/`bind` matches (which need `exists` on the compared field in an enclosing `all`), and null checks lacking an `exists` proof on that row's key:
 
 ```ts
 import { Operator, validateRule } from '@inixiative/json-rules';
@@ -140,13 +140,13 @@ import { Operator, validateRule } from '@inixiative/json-rules';
 // Refused: negated operator holds on missing values
 validateRule(
   { field: 'tier', operator: Operator.notEquals, value: 'suspended' },
-  { positive: true, rowKey: 'id' },
+  { positive: 'strict', rowKey: 'id' },
 ).ok; // false
 
 // Refused: bare null check without proving the row exists (`nullCheckWithoutRowKey`)
 validateRule(
   { field: 'deletedAt', operator: Operator.equals, value: null },
-  { positive: true, rowKey: 'id' },
+  { positive: 'strict', rowKey: 'id' },
 ).ok; // false
 
 // Accepted: `id exists` beside the null check proves the row is loaded
@@ -157,7 +157,18 @@ validateRule(
       { field: 'deletedAt', operator: Operator.equals, value: null },
     ],
   },
-  { positive: true, rowKey: 'id' },
+  { positive: 'strict', rowKey: 'id' },
+).ok; // true
+
+// Accepted under `'guardedExclusions'`: `tier exists` fails first on a missing value
+validateRule(
+  {
+    all: [
+      { field: 'tier', operator: Operator.exists },
+      { field: 'tier', operator: Operator.notEquals, value: 'suspended' },
+    ],
+  },
+  { positive: 'guardedExclusions', rowKey: 'id' },
 ).ok; // true
 ```
 
@@ -413,7 +424,7 @@ Use `andCondition` / `orCondition` to compose `Condition` arrays with constant f
 
 - [`@inixiative/field-map`](https://github.com/inixiative/field-map) generates `FieldMap` metadata from Prisma or JSON Schema, feeding `@inixiative/json-rules` lenses, validators, and compilers.
 - [`@inixiative/prisma-raw-where`](https://github.com/inixiative/prisma-raw-where) provides the `RawWhereRuntime` that lets `toPrisma` + `executePrismaPlan` run regex, `dayIn`, and row-offset leaves on PostgreSQL.
-- [`@inixiative/permissions`](https://github.com/inixiative/permissions) builds RBAC, ReBAC, ABAC, and RuBAC authorization plus bidirectional query reflection directly on `Condition`, `validateRule({ positive: true })`, and `recordWithBridgeData`.
+- [`@inixiative/permissions`](https://github.com/inixiative/permissions) builds RBAC, ReBAC, ABAC, and RuBAC authorization plus bidirectional query reflection directly on `Condition`, `validateRule({ positive: 'guardedExclusions' })`, and `recordWithBridgeData`.
 - [`@inixiative/rules-builder`](https://github.com/inixiative/rules-builder) reads `getOperatorsForKind`, `lensVisit`, and `projectLens` to render visual rule editors that offer only what the engine accepts.
 - [`@inixiative/signet`](https://github.com/inixiative/signet) embeds `Lens` narrowings and positive `Condition` grants into scoped tokens and integration contracts.
 - [`@inixiative/globals`](https://github.com/inixiative/globals) holds runtime-wide `jsonRules.*` settings (`string.caseInsensitive`, `string.fuzzy`, `prismaOptions.*`, `sql.dialect`, `clock.finestUnit`).

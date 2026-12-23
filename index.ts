@@ -232,6 +232,7 @@ export type {
   OrderedRuleValue,
   PeriodExpr,
   PeriodUnit,
+  Positive,
   RelativeUnits,
   RollingExpr,
   Row,

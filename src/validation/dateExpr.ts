@@ -1,3 +1,4 @@
+import { isPlainObject } from 'es-toolkit';
 import { unitAmountProblem } from '../amount';
 import { edgePeriod, isPeriodExpr, namedPeriod, rollingShift } from '../dateExpr';
 import { rangeExprRequired, unknownPeriodUnit } from '../errors';
@@ -6,7 +7,6 @@ import type { RawWhereTerminal } from '../toPrisma/rawWhere/terminal';
 import type { DateExpr, EdgeExpr } from '../types';
 import { SOURCE_KEYS } from '../valueSource';
 import { pushIssue, refuseUnknownKeys } from './context';
-import { isPlainObject } from './plainObject';
 import { canRawWherePath } from './rawWhere';
 import type { ValidationContext } from './types';
 import { validateSource } from './valueSource';

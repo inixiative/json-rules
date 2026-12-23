@@ -1,3 +1,4 @@
+import { isPlainObject } from 'es-toolkit';
 import { ambiguousCondition, invalidCondition } from '../errors';
 import { type ConditionShape, conditionShape, getConditionShapeKeys } from '../traverse';
 import { validateAggregateRule } from './aggregate';
@@ -5,7 +6,6 @@ import { validateArrayRule } from './array';
 import { pushIssue, refuseUnknownKeys } from './context';
 import { validateDateRule } from './date';
 import { validateFieldRule } from './field';
-import { isPlainObject } from './plainObject';
 import type { ValidationContext } from './types';
 
 const CONDITION_LABELS: Record<ConditionShape, string> = {

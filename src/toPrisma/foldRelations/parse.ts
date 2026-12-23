@@ -1,5 +1,5 @@
 import { fieldOf } from '@inixiative/field-map';
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import type { LensFieldMap } from '../../fieldMap/types';
 import { isMatchAll, isMatchNothing, matchNothing } from '../logical';
 import type { PrismaWhere } from '../types';

@@ -1,9 +1,9 @@
+import { isPlainObject } from 'es-toolkit';
 import { isPrismaRawWhereEnabled } from '../engineGlobals';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import { relationTarget } from '../fieldMap/walk';
 import type { RuleTarget } from '../operatorCatalog';
 import { unknownKeyIssues } from '../unknownKeys';
-import { isPlainObject } from './plainObject';
 import type { ValidateRuleOptions, ValidationContext } from './types';
 
 export const newContext = (options: ValidateRuleOptions = {}): ValidationContext => ({

@@ -1,7 +1,7 @@
+import { isPlainObject } from 'es-toolkit';
 import { validateCondition } from './condition';
 import { enterScope, pushIssue, refuseUnknownKeys } from './context';
 import { validateAggregateStep } from './groupStep';
-import { isPlainObject } from './plainObject';
 import { validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
 import { validateWindow } from './window';

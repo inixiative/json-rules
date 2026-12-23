@@ -1,5 +1,5 @@
 import { realmSingleton } from '@inixiative/globals';
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import type { PrismaStep, RawWherePayload, RawWhereRef } from './types';
 
 /**

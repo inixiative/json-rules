@@ -165,7 +165,9 @@ const narrowing: LensNarrowing = {
 - **A later layer narrows a source away; the caller never does.** It may AND a `where` onto the
   source, shut it (`sources: { id: false }`, an eligibility no row meets), hide its field, or add
   a source to a field its parent shows and did not source. "Selectable above, not selectable
-  here" is a layer, never a flag or a filter beside the lens.
+  here" is a layer, never a flag or a filter beside the lens. Shutting a source closes the menu,
+  not the field: a rule still reads it, as it reads any shown key with no source. To close the
+  field to rules, hide it (`omits`, on the path or on the model default for every visit).
 - **A stored key is shown back through the same source.** `projectLens(lens, { sourceValues })`
   attaches each sourced field's `{ value, label }` options, so a screen that shows the keys a rule
   or a draft holds reads their labels from the source that offered them, not from a second query.

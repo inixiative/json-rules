@@ -1,4 +1,4 @@
-## 4.15.4 — lens fixes: names and keys with a dot
+## 4.15.6 — lens fixes: names and keys with a dot
 
 - **A lens narrows a bridge to a model with a dot in its name** (`crm:Event.payload`). The `where`, `picks` and `omits` written under it were dropped, and `validateNarrowing` accepted the lens, so its reader saw every row and column there. `fieldMapFromJsonSchema` names nested objects this way.
 - **A clamp on a bracketed Json key, `settings["billing.closed"]`, is fetched.** `toLensSelect` left its column out, so `projectRows` checked the clamp on a row without it and could keep a row the clamp hides.
@@ -10,6 +10,16 @@
 - **`validateNarrowing` accepts a layer whose parent has a model default reading a relation only a path turns on.** The parent validated and ran, and then every later layer was refused.
 - **A refused layer can list more issues at once.** A malformed clamp or source no longer hides the others.
 - `src/lens/policy.ts` is now the folder `src/lens/policy/`, one file per job. No API change.
+
+## 4.15.5 — es-toolkit replaces lodash-es
+
+- **`isEqualValue(a, b)` is exported:** the equality `check()` uses, so `@inixiative/permissions` and `@inixiative/transitions` can compare values the same way. It compares Prisma `Decimal`s with their own `equals`, and a `Buffer` with a `Uint8Array` by their bytes.
+- `es-toolkit` is bundled where `lodash-es` was. No rule matches or validates differently.
+
+## 4.15.4 — a guarded exclusion keeps its `coerceType`
+
+- **`positive: 'guardedExclusions'` accepts `coerceType` on the exclusion and on its `exists`.** `coerceRule` stamps it on every field rule it can, so a rule an editor saved was refused although the same rule without the stamp passed. A missing, undefined or null value still fails the `exists`, whatever the stamp.
+- **A caller that reads the excluded values itself must read a stamped exclusion too.**
 
 ## 4.15.3 — malformed rules are reported, not thrown on
 

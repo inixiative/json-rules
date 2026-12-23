@@ -1,5 +1,5 @@
 import { own } from '@inixiative/field-map';
-import { isPlainObject } from 'lodash-es';
+import { isPlainObject } from 'es-toolkit';
 import { resolveExpr } from './amount';
 import { isDateExpr } from './dateExpr';
 import { invalidCondition } from './errors';

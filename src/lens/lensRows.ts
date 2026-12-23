@@ -221,7 +221,8 @@ const selectAt = (
   for (const [field, entry] of Object.entries(fields)) {
     const visible = mode !== 'paths' && isFieldShown(effect, field);
     const below = own(paths, field);
-    // A relation that is off, and that no clamp reads, is not fetched. A bridge is another source: nothing a Prisma select can open.
+    // A column or relation neither shown nor read (by a clamp, an order or a source) is not fetched.
+    // A bridge is another source: nothing a Prisma select can open.
     if ((!visible && below === undefined) || entry.kind === 'bridge') continue;
     if (entry.kind !== 'object') {
       select[field] = true;

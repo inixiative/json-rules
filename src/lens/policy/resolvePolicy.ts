@@ -1,26 +1,24 @@
 import { collectChain, getLensRoot, isLens } from '../chain.ts';
 import type { Lens, LensNarrowing } from '../types.ts';
-import type { Policy } from './types.ts';
+import type { Policy, PolicyLayer } from './types.ts';
 
-const menuOf = (lens: Lens): Policy => ({
+const policyOf = (lens: Lens, layer: PolicyLayer | null): Policy => ({
   lens,
-  layer: null,
+  layer,
   surfaces: new Map(),
   effects: new Map(),
 });
 
+const menuOf = (lens: Lens): Policy => policyOf(lens, null);
+
 /** The policy one more layer down: a narrowing, reading what the policy above it shows. */
-export const policyBelow = (above: Policy, narrowing: LensNarrowing): Policy => ({
-  lens: above.lens,
-  layer: {
+export const policyBelow = (above: Policy, narrowing: LensNarrowing): Policy =>
+  policyOf(above.lens, {
     narrowing,
     above,
     index: above.layer ? above.layer.index + 1 : 0,
     trees: new Map(),
-  },
-  surfaces: new Map(),
-  effects: new Map(),
-});
+  });
 
 /** What a narrowing reads: what its parent shows, or the menu for the first one. */
 export const policyAbove = ({ parent }: LensNarrowing): Policy =>
@@ -32,8 +30,5 @@ export const resolvePolicy = (lensOrNarrowing: Lens | LensNarrowing): Policy => 
   const layers = isLens(lensOrNarrowing)
     ? [{ parent: lensOrNarrowing }]
     : collectChain(lensOrNarrowing);
-  return layers.reduce<Policy>(
-    (above, narrowing) => policyBelow(above, narrowing),
-    menuOf(getLensRoot(lensOrNarrowing)),
-  );
+  return layers.reduce(policyBelow, menuOf(getLensRoot(lensOrNarrowing)));
 };

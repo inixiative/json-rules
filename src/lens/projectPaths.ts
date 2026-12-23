@@ -10,10 +10,10 @@ import {
   modelSourceRefusal,
   type Policy,
   relationHops,
+  resolvedVisits,
   resolvePolicy,
   resolveVisit,
   shownLabelOrGroupBy,
-  shownVisits,
   type VisitEffect,
   visitPath,
 } from './policy';
@@ -154,7 +154,7 @@ export const projectPaths = (
 export const projectPathsWith = (policy: Policy, opts: ProjectLensOptions = {}): PathProjection => {
   const fetched = fetchedBy(opts);
   const out: PathProjection = {};
-  for (const { path, at, effect } of shownVisits(policy))
+  for (const { path, at, effect } of resolvedVisits(policy))
     out[path] = projectVisit(policy, at, effect, fetched);
   return out;
 };

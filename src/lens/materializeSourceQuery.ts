@@ -83,7 +83,7 @@ export const materializeSourceQuery = (
     const needs =
       'materializeSourceQuery needs candidate rows holding the far side of each bridge the source reads';
     admit = (row) => {
-      requireReads(policy, visit, row, query.path, reads, needs);
+      requireReads(policy, visit, row, reads, needs);
       return check(recheck, row, checkOptions) === true;
     };
   }

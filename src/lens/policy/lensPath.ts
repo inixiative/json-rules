@@ -5,7 +5,7 @@ import { type MapVisit, toManyHop, walkMaps } from '../../fieldMap/walk.ts';
 import { formatPathSegments, pathSegments } from '../../scope';
 import { resolveVisit } from './resolveVisit.ts';
 import type { Policy, VisitEffect } from './types.ts';
-import { isFieldShown, isOmitted } from './visitEffect.ts';
+import { isFieldShown } from './visitEffect.ts';
 
 /** The first relation a path crosses from a visit that is not shown there (off, or omitted), as
  *  its dotted prefix; null when every relation it crosses is shown. Columns are not its concern. */
@@ -101,9 +101,10 @@ export const readLensPath = (
   }
   if (resolution.outcome !== 'hidden') return refuse(message);
   const { index } = resolution;
+  const { declaredRelations, hiding } = effects[index];
   const isOff =
-    effects[index].declaredRelations.has(segments[index]) &&
-    !isOmitted(effects[index], segments[index]);
+    declaredRelations.has(segments[index]) &&
+    !hiding.some(({ omits }) => omits?.includes(segments[index]));
   return refuse(
     isOff
       ? `'${upTo(index)}' is a relation the lens does not turn on (turn it on with \`relations\`)`

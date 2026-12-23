@@ -138,7 +138,7 @@ const sourceReads = (policy: Policy, plans: readonly SourcePlan[]): SourceReads 
       ...(out.get(key) ?? []),
       ...(plan.bridged === undefined
         ? reads
-        : localReads(policy.lens, plan.visit.mapName, plan.visit.model, reads)),
+        : localReads(policy.lens, plan.at.mapName, plan.at.modelName, reads)),
     ]);
   }
   return out;
@@ -162,7 +162,7 @@ type CompileClamps = (
   on: string,
 ) => PrismaWhere | undefined;
 
-const compileClampsWith =
+const makeClampCompiler =
   (options: LensSelectOptions): CompileClamps =>
   (policy, at, clamps, on) => {
     const plan = compileOrRefuse(on, () =>
@@ -281,7 +281,7 @@ const selectAt = (
 export const toLensSelect = (
   lensOrNarrowing: Lens | LensNarrowing,
   options: LensSelectOptions = {},
-): LensQuery => toLensSelectWith(resolvePolicy(lensOrNarrowing), compileClampsWith(options));
+): LensQuery => toLensSelectWith(resolvePolicy(lensOrNarrowing), makeClampCompiler(options));
 
 export const toLensSelectWith = (
   policy: Policy,

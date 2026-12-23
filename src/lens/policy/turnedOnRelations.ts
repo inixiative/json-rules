@@ -2,7 +2,6 @@ import { modelOf, own, separatedKey } from '@inixiative/field-map';
 import { type MapVisit, visitBelow } from '../../fieldMap/walk.ts';
 import type { Lens, LensNarrowing } from '../types.ts';
 import { layerNodes, modelDefault, nodeOnPath } from './layerNodes.ts';
-import { isOffPath } from './offPath.ts';
 import { visitsOnPath } from './relationHops.ts';
 import type { DefaultTree, PolicyLayer } from './types.ts';
 
@@ -18,12 +17,13 @@ export const turnedOnRelations = (
   { narrowing, trees }: PolicyLayer,
   at: MapVisit,
 ): readonly string[] => {
-  if (isOffPath(lens, at)) return Object.keys(modelDefault(narrowing, at)?.relations ?? {});
+  const visits = visitsOnPath(lens, at.relPath);
+  const isOffPath = visits.length <= at.relPath.length;
+  if (isOffPath) return Object.keys(modelDefault(narrowing, at)?.relations ?? {});
   let depth = at.relPath.length;
   while (depth > 0 && !nodeOnPath(narrowing.root, at.relPath.slice(0, depth))) depth--;
-  const spelledPath = at.relPath.slice(0, depth);
-  const treeKey = separatedKey(...spelledPath);
-  const tree = trees.get(treeKey) ?? plantTree(visitsOnPath(lens, spelledPath));
+  const treeKey = separatedKey(...at.relPath.slice(0, depth));
+  const tree = trees.get(treeKey) ?? plantTree(visits.slice(0, depth + 1));
   trees.set(treeKey, tree);
   return [...spelledRelations(narrowing, at), ...treeRelations(lens, narrowing, tree, at)];
 };

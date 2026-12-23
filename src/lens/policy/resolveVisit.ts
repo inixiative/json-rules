@@ -4,7 +4,7 @@ import { layerNodes } from './layerNodes.ts';
 import { layerSource } from './layerSource.ts';
 import { readOrderBy } from './orderBy.ts';
 import { readClamp } from './readClamp.ts';
-import type { Policy, VisitEffect, VisitRules } from './types.ts';
+import type { Policy, VisitDataNarrowing, VisitEffect } from './types.ts';
 import { visitSurface } from './visitSurface.ts';
 
 /** What a policy shows of a visit, and what it says of its rows. A clamp, source or order
@@ -12,12 +12,12 @@ import { visitSurface } from './visitSurface.ts';
 export const resolveVisit = (policy: Policy, at: MapVisit): VisitEffect =>
   keptForVisit(policy, policy.effects, at, () => ({
     ...visitSurface(policy, at),
-    ...visitRules(policy, at),
+    ...visitDataNarrowing(policy, at),
   }));
 
 // What the policy above says of a visit's rows, and then the layer's nodes there, each read through
 // the layers above.
-const visitRules = ({ lens, layer }: Policy, at: MapVisit): VisitRules => {
+const visitDataNarrowing = ({ lens, layer }: Policy, at: MapVisit): VisitDataNarrowing => {
   if (!layer) return { clamps: [], sources: new Map(), orderBy: null };
   const above = resolveVisit(layer.above, at);
   const clamps = [...above.clamps];

@@ -146,6 +146,14 @@ describe('a label or axis written with a bracketed key', () => {
     );
     expect(issues({ name: { groupBy: '["org"].name' } })).toEqual([]);
   });
+
+  it('is refused, by validation and the runtime, where it names no column', () => {
+    const labelled: LensNarrowing = { parent: users, root: { sources: { name: { label: '.' } } } };
+    expect(validateNarrowing(labelled).errors.map(({ message }) => message)).toContain(
+      "label '.' names no column",
+    );
+    expect(() => toSourceQueries(labelled)).toThrow(/names no column/);
+  });
 });
 
 describe('a clamp on a Json key that has a dot', () => {

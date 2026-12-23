@@ -13,7 +13,7 @@ import type { Condition, DateConfig } from '../types.ts';
 import { labelColumn, resolvePolicy } from './policy';
 import { compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
-import { localReads, sourcePlans } from './sourceOptions.ts';
+import { localReads, sourcePlansWith } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /** Prisma `select` shape — nested for a grouped source's relation path. */
@@ -222,34 +222,31 @@ export const toSourceQueries = (
   lensOrNarrowing: Lens | LensNarrowing,
   options: SourceQueryOptions = {},
 ): SourceQuery[] => {
-  const { lens } = resolvePolicy(lensOrNarrowing);
-  return sourcePlans(lensOrNarrowing).map(
-    ({ path, visit, field, label, groupBy, where, recheck }) => {
-      const composedWhere = where;
-      const { prisma, sql } = compileOne(
-        lens,
-        path,
-        visit.mapName,
-        visit.model,
-        field,
-        label,
-        groupBy,
-        composedWhere,
-        options,
-        recheck,
-      );
-      return {
-        path,
-        mapName: visit.mapName,
-        model: visit.model,
-        field,
-        ...(label !== undefined ? { label } : {}),
-        ...(groupBy !== undefined ? { groupBy } : {}),
-        composedWhere,
-        prisma,
-        sql,
-        ...(recheck !== undefined ? { recheck } : {}),
-      };
-    },
-  );
+  const policy = resolvePolicy(lensOrNarrowing);
+  return sourcePlansWith(policy).map(({ path, at, field, label, groupBy, where, recheck }) => {
+    const { mapName, modelName: model } = at;
+    const compiled = compileOne(
+      policy.lens,
+      path,
+      mapName,
+      model,
+      field,
+      label,
+      groupBy,
+      where,
+      options,
+      recheck,
+    );
+    return {
+      path,
+      mapName,
+      model,
+      field,
+      ...(label !== undefined ? { label } : {}),
+      ...(groupBy !== undefined ? { groupBy } : {}),
+      composedWhere: where,
+      ...compiled,
+      ...(recheck !== undefined ? { recheck } : {}),
+    };
+  });
 };

@@ -44,15 +44,15 @@ export type VisitSurface = {
   allowedValues: ReadonlyMap<string, readonly string[]>;
 };
 
-/** What the layers say of a visit's rows. */
-export type VisitRules = {
+/** Which of a visit's rows are in scope, the options their columns offer, and their order. */
+export type VisitDataNarrowing = {
   clamps: readonly VisitClamp[];
   sources: ReadonlyMap<string, VisitSource>;
   /** The order its rows come back in, where it is read as many: the last one declared. */
   orderBy: OrderBy | null;
 };
 
-export type VisitEffect = VisitSurface & VisitRules;
+export type VisitEffect = VisitSurface & VisitDataNarrowing;
 
 /** One node's picks and omits. */
 type Hiding = { picks?: readonly string[]; omits?: readonly string[]; layerIndex: number };

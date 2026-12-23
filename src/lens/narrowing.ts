@@ -31,11 +31,11 @@ import {
   type Policy,
   policyAbove,
   policyBelow,
+  resolvedVisits,
   resolveVisit,
   shownLabelOrGroupBy,
-  shownVisits,
-  surfaceVisits,
   visitSurface,
+  visitsOnSurface,
 } from './policy';
 import { projectModelsWith } from './projectModels.ts';
 import { lensVisitWith } from './projectPaths.ts';
@@ -663,7 +663,7 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
   const composed = policyBelow(above, narrowing);
   const layer: CheckedLayer = { current: narrowing, above, composed };
   // The menu has no visits of its own: it shows a model alike everywhere.
-  const parentVisits = above.layer ? shownVisits(above).map(({ at }) => at) : [];
+  const parentVisits = above.layer ? resolvedVisits(above).map(({ at }) => at) : [];
   // A clamp the runtime refuses stops only the part of the check that applies it; the rest runs.
   const refusals: LensRefusal[] = [];
   const guarded = (part: () => void): void => {
@@ -675,7 +675,7 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
     }
   };
   // The visits this layer's model defaults apply at on the lens it composes.
-  const composedVisits = surfaceVisits(composed);
+  const composedVisits = visitsOnSurface(composed);
 
   for (const [mapName, defaults] of Object.entries(narrowing.mapDefaults ?? {})) {
     const fieldMap = own(set.maps, mapName);

@@ -42,10 +42,12 @@ export const requireReads = (
   policy: Policy,
   at: MapVisit,
   row: Row,
-  path: string,
   reads: readonly string[],
   needs: string = FETCHED_ROWS,
 ): void => {
+  const refuse = (problem: string): never => {
+    throw usage(needs, visitPath(policy.lens, at.relPath), problem);
+  };
   for (const read of reads) {
     let holders: unknown[] = [row];
     for (const { index, field, entry, next } of walkMaps(policy.lens.maps, at, read)) {
@@ -54,8 +56,7 @@ export const requireReads = (
       const below: unknown[] = [];
       for (const holder of holders) {
         if (holder === null || typeof holder !== 'object') continue;
-        if (!Object.hasOwn(holder, field))
-          throw usage(needs, path, `lacks '${walked}', which a read needs`);
+        if (!Object.hasOwn(holder, field)) refuse(`lacks '${walked}', which a read needs`);
         const value = (holder as Row)[field];
         // A to-one row is null with its key set only where a viewer's projection hid it.
         if (
@@ -66,16 +67,10 @@ export const requireReads = (
             return fk !== null && fk !== undefined;
           })
         )
-          throw usage(
-            needs,
-            path,
-            `'${walked}' is null while its key is set — a projection hid the row`,
-          );
+          refuse(`'${walked}' is null while its key is set — a projection hid the row`);
         if (!next || value === null || value === undefined) continue;
         if (Array.isArray(value) !== (entry.isList === true))
-          throw usage(
-            needs,
-            path,
+          refuse(
             `'${walked}' holds ${Array.isArray(value) ? 'a list where it names one row' : 'one row where it names a list'}`,
           );
         below.push(...(Array.isArray(value) ? value : [value]));
@@ -101,19 +96,17 @@ const rowsAtPath = (
     const clamps = clampConditions(resolveVisit(policy, visit));
     const where = allOf(clamps);
     const reads = clamps.flatMap(readPaths);
-    const at = visitPath(policy.lens, visit.relPath);
     return candidates.filter((row) => {
-      requireReads(policy, visit, row, at, reads);
+      requireReads(policy, visit, row, reads);
       return check(where, row, options) === true;
     });
   };
   let current = admitted(0, rows);
   for (const [level, segment] of relPath.entries()) {
     const next: Row[] = [];
-    const at = visitPath(policy.lens, levels[level].relPath);
     for (const row of current) {
       // The path's own relation is a read too: present, and one row or a list as declared.
-      requireReads(policy, levels[level], row, at, [formatPathSegments([segment])]);
+      requireReads(policy, levels[level], row, [formatPathSegments([segment])]);
       const value = own(row, segment);
       if (Array.isArray(value)) next.push(...(value as Row[]));
       else if (value != null) next.push(value as Row);
@@ -160,7 +153,7 @@ export const materializeSources = (
     ];
     const byKey = new Map<string, SourceOption>();
     for (const row of rowsAtPath(policy, rows, at, options)) {
-      requireReads(policy, at, row, path, reads);
+      requireReads(policy, at, row, reads);
       if (check(rowWhere, row, options) !== true) continue;
       // A dotted label reads through the same nested rows a groupBy axis does; an
       // unreachable axis (null hop) leaves the option ungrouped, never partial.

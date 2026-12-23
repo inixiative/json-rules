@@ -9,8 +9,8 @@ export const normalizeGroupBy = (groupBy: string | string[] | undefined): string
 
 /** The sibling column a label names; null for a label read through a relation, as an axis is. */
 export const labelColumn = (label: string): string | null => {
-  const [column, ...below] = pathSegments(label);
-  return below.length ? null : column;
+  const segments = pathSegments(label);
+  return segments.length === 1 ? segments[0] : null;
 };
 
 /** A `sources` entry is a `SourceSpec` when it carries `where`, `label`, `groupBy` or `from`; else

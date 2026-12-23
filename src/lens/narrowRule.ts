@@ -156,7 +156,8 @@ const hopClamps = (policy: Policy, hops: RelationHop[]): HopClamp[] =>
     return [{ prefix: hop.prefix, clamps }];
   });
 
-const collectHopWheres = (policy: Policy, hops: RelationHop[]): Condition[] =>
+/** Every clamp on the relations a path crosses, re-rooted at the path's start. */
+export const collectHopWheres = (policy: Policy, hops: RelationHop[]): Condition[] =>
   hopClamps(policy, hops).flatMap((hop) => hop.clamps);
 
 // A scope is a visit the walk reached, or null inside a Json value (undeclared: nothing to clamp).

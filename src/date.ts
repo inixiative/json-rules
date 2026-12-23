@@ -27,7 +27,7 @@ import {
 } from './operatorCatalog';
 import { readField, type Scopes } from './scope';
 import type { DateConfig, DateExpr, DateInputValue, DateRule, RuleValue } from './types';
-import { type ValidationResult, validationResult } from './validate';
+import { type ValidationResult, validationResult } from './validation';
 import { type ReadSource, readValueSource, rowRef } from './valueSource';
 
 export { parseDateValue };

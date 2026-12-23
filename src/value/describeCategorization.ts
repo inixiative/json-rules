@@ -7,7 +7,7 @@ import { validateRuleInLens } from '../lens/validateRuleInLens';
 import type { ClockUnit } from '../operatorCatalog';
 import { allOf, valueReads } from '../traverse';
 import type { Categorization, ValueExpression, ValueType } from '../types';
-import type { ValidationIssue } from '../validate';
+import type { ValidationIssue } from '../validation';
 import { describeValueWith, type ValueDescription } from './describeValue';
 import { listType, NULL_TYPE, unify } from './unifyValueTypes';
 import { validateCategorization } from './validateCategorization';

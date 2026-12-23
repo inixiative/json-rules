@@ -8,7 +8,7 @@ import {
   NUMERIC_KINDS,
 } from '../operatorCatalog';
 import type { AggregateValue, ValueAggregateMode, ValueType } from '../types';
-import type { ValidationIssue } from '../validate';
+import type { ValidationIssue } from '../validation';
 import { isNullOverNoValues, picksOne } from '../window';
 import { columnKind, needLens, resolveValuePath, rowPath } from './resolveValuePath';
 import { refuse } from './valueTypeIssue';

@@ -2,7 +2,7 @@ import { isPlainObject } from 'lodash-es';
 import { AGGREGATE_MODE_CATALOG, isValueAggregateMode } from '../operatorCatalog';
 import type { WindowFields } from '../types';
 import { unknownKeyIssues } from '../unknownKeys';
-import type { ValidationIssue } from '../validate';
+import type { ValidationIssue } from '../validation';
 
 const ORDER_BY_KEYS = ['field', 'dir'];
 

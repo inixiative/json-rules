@@ -10,7 +10,7 @@ import {
   SINGLE_VALUE_SHAPES,
 } from '../operatorCatalog';
 import type { DateRule, Rule } from '../types';
-import type { ValidationIssue } from '../validate';
+import type { ValidationIssue } from '../validation';
 
 const flatten = (value: unknown): unknown[] =>
   Array.isArray(value) ? value.flatMap(flatten) : [value];

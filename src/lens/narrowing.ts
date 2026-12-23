@@ -9,7 +9,7 @@ import {
   type ValidationResult,
   validateRule,
   validationResult,
-} from '../validate';
+} from '../validation';
 import { validateBindNames } from './bindings.ts';
 import { collectChain, getLensRoot } from './chain.ts';
 import { toLensSelectWith } from './lensRows.ts';

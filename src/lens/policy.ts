@@ -8,7 +8,7 @@ import { ORDERED_VALUE_KINDS } from '../operatorCatalog';
 import { parseScopeRef, pathSegments, readScopeRef } from '../scope';
 import { isLogicalNode, isRelationNode, valueRefs, visitCondition } from '../traverse';
 import type { Condition, OrderBy } from '../types.ts';
-import type { ValidationIssue } from '../validate';
+import type { ValidationIssue } from '../validation';
 import { orderByShapeIssues } from '../window';
 import { collectChain, getLensRoot, isLens } from './chain.ts';
 import { narrowAt } from './narrowRule.ts';

@@ -279,7 +279,7 @@ export {
   type ValidationIssue,
   type ValidationResult,
   validateRule,
-} from './src/validate';
+} from './src/validation';
 export {
   type AggregateResultTypeOptions,
   aggregateResultType,

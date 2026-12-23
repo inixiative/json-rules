@@ -50,18 +50,18 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.2",
-    "@electric-sql/pglite": "^0.4.1",
-    "@electric-sql/pglite-socket": "0.1.1",
+    "@electric-sql/pglite": "^0.6.0",
+    "@electric-sql/pglite-socket": "0.3.4",
     "@inixiative/config": "^0.5.305",
     "@inixiative/globals": "^0.1.0",
-    "@prisma/adapter-pg": "7.8.0",
-    "@prisma/client": "7.8.0",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@types/bun": "1.4.4",
     "@types/lodash-es": "^4.17.12",
     "lefthook": "2.1.9",
-    "lodash-es": "^4.17.21",
-    "mysql-memory-server": "1.17.0",
-    "prisma": "7.8.0",
+    "lodash-es": "^4.18.1",
+    "mysql-memory-server": "1.18.0",
+    "prisma": "7.10.1",
     "tsup": "8.5.1",
     "typescript": "6.0.3"
   },
@@ -83,7 +83,7 @@
     "@inixiative/field-map": "^0.3.0",
     "date-fns": "^4.4.0",
     "fastest-levenshtein": "^1.0.16",
-    "re2js": "^2.8.6"
+    "re2js": "^2.11.0"
   },
   "exports": {
     ".": {

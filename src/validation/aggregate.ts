@@ -26,9 +26,10 @@ import { validateCondition } from './condition';
 import { enterScope, pushIssue, refuseUnknownKeys, targetSlug } from './context';
 import { validateGroupStep } from './groupStep';
 import { isPlainObject } from './plainObject';
+import { validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
 import { validateValueShape } from './valueShape';
-import { forbidValueAndPath, validateField, validateSource } from './valueSource';
+import { refuseValueSource, validateSource } from './valueSource';
 import { validateWindow } from './window';
 
 const AGGREGATE_KEYS = ['mode', 'field'];
@@ -45,7 +46,7 @@ export const validateAggregateReads = (
   validateGroupStep(rule, path, context, depth, 'Aggregate rules');
   validateWindow(rule, path, context, depth);
 
-  validateField(rule, 'Aggregate rule requires a string field', path, context, depth);
+  validateFieldRef(rule, 'Aggregate rule requires a string field', path, context, depth);
 
   if (!isPlainObject(rule.aggregate)) {
     pushIssue(context, `${path}.aggregate`, 'invalid_aggregate', 'aggregate must be an object');
@@ -80,7 +81,7 @@ export const validateAggregateReads = (
 // A numeric aggregate's column and coerceType (shared by aggregate rules and value expressions):
 // sum / avg read numeric columns (and Json on check() / toSql()), or parse items through a numeric
 // coerceType that can read what the map says they hold (`coerces`).
-export const validateAggregateKind = (
+export const validateNumericAggregateKind = (
   rule: Record<string, unknown>,
   path: string,
   context: ValidationContext,
@@ -194,7 +195,7 @@ export const validateAggregateRule = (
   // A pick reads each picked value as its coerceType: any kind.
   if (pick) validateCoerceTypeName(rule, path, context);
   else if (isNumericAggregateMode(agg.mode))
-    validateAggregateKind(rule, path, context, depth, agg.mode);
+    validateNumericAggregateKind(rule, path, context, depth, agg.mode);
 
   const operator = rule.operator as Operator;
   const list = pick && !picksOne(rule as WindowFields);
@@ -211,7 +212,7 @@ export const validateAggregateRule = (
     return;
   }
   if (NO_VALUE_OPERATORS.includes(operator)) {
-    forbidValueAndPath(rule, path, context);
+    refuseValueSource(rule, path, context);
     return;
   }
   // toPrisma refuses a pick by its mode.

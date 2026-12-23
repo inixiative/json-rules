@@ -1,62 +1,9 @@
 import { RANGE_OPERATORS } from '../operatorCatalog';
-import { parseScopeRef, scopeOutOfBounds } from '../scope';
 import { holdsReservedKey } from '../toPrisma/sentinels';
 import { rowRef, SOURCE_FORMS } from '../valueSource';
 import { pushIssue } from './context';
+import { validateRef } from './ref';
 import type { ValidationContext } from './types';
-
-// `missing` is the message for a rule with no field, or null where one may be left out.
-export const validateField = (
-  rule: Record<string, unknown>,
-  missing: string | null,
-  path: string,
-  context: ValidationContext,
-  depth: number,
-): void => {
-  if (typeof rule.field === 'string')
-    validateRef(rule.field, 'field', `${path}.field`, context, depth);
-  else if (missing) pushIssue(context, `${path}.field`, 'field_required', missing);
-};
-
-const validateRef = (
-  ref: string,
-  key: 'field' | 'path',
-  issuePath: string,
-  context: ValidationContext,
-  depth: number,
-  columnCompare = false,
-): void => {
-  // A bare value path reads the root row: the scope `depth` levels out.
-  const parsed = parseScopeRef(ref) ?? (key === 'path' ? { depth, path: ref } : null);
-  if (!parsed) return;
-  const label = key === 'field' ? 'Field' : 'Path';
-  if (parsed.depth > depth) {
-    pushIssue(
-      context,
-      issuePath,
-      'scope_out_of_bounds',
-      scopeOutOfBounds(ref, parsed.depth, depth),
-    );
-  }
-  // A field rule's comparison column is the Prisma rail's to judge (validateFieldRule).
-  if (context.target === 'toPrisma' && !columnCompare) {
-    pushIssue(
-      context,
-      issuePath,
-      `unsupported_prisma_${key}`,
-      key === 'path'
-        ? `Path '${ref}' compares to a column, which isn't supported on the Prisma rail; use toSql() or check()`
-        : `${label} '${ref}' is not supported by toPrisma()`,
-    );
-  } else if (context.target === 'toSql' && (key === 'field' || parsed.depth > 1)) {
-    pushIssue(
-      context,
-      issuePath,
-      `unsupported_sql_${key}`,
-      `${label} '${ref}' is not supported by toSql()`,
-    );
-  }
-};
 
 type SourceForm = (typeof SOURCE_FORMS)[number];
 
@@ -108,7 +55,7 @@ export const validateSource = (
 };
 
 // A range read from a row column is a scalar, not a pair: toSql has no form for it.
-export const rejectSqlRowRange = (
+export const refuseSqlRowRange = (
   rule: Record<string, unknown>,
   operator: string,
   path: string,
@@ -123,12 +70,12 @@ export const rejectSqlRowRange = (
   );
 };
 
-export const forbidValueAndPath = (
+export const refuseValueSource = (
   rule: Record<string, unknown>,
   path: string,
   context: ValidationContext,
 ): void => {
-  for (const form of ['value', 'path', 'bind'])
+  for (const form of SOURCE_FORMS)
     if (rule[form] !== undefined)
       pushIssue(context, `${path}.${form}`, `unexpected_${form}`, `Rule does not accept ${form}`);
 };

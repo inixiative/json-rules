@@ -67,9 +67,8 @@ export const validateOffsetSource = (
     );
     return;
   }
-  const [units, direction] = rolling;
-  const unitsAt = `${at}.value.${direction === -1 ? 'ago' : 'ahead'}`;
-  validateRelativeUnits(units, unitsAt, context, depth, terminal);
+  const [direction] = Object.keys(value as object);
+  validateRelativeUnits(rolling[0], `${at}.value.${direction}`, context, depth, terminal);
 };
 
 export const validateOffset = (

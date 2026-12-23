@@ -4,13 +4,7 @@ import { noCompiledForm, unknownOperator } from '../errors';
 import { isJsonEntry } from '../fieldMap/entry';
 import { comparesText } from '../fieldMap/shape';
 import { fieldEntry } from '../fieldMap/walk';
-import {
-  CONTAINS_OPERATORS,
-  catalogEntry,
-  getValueShape,
-  isOperatorSupportedForTarget,
-  SET_OPERATORS,
-} from '../operatorCatalog';
+import { CONTAINS_OPERATORS, catalogEntry, getValueShape, SET_OPERATORS } from '../operatorCatalog';
 import { fieldScopeRef } from '../scope';
 import { columnCompare, columnCompareError } from '../toPrisma/columnRef';
 import {
@@ -22,15 +16,11 @@ import type { Rule } from '../types';
 import { validateCoerceTypeName } from './coerceType';
 import { pushIssue, targetSlug } from './context';
 import { validateOffset } from './offset';
-import { rawWhereTerminalFor } from './rawWhere';
+import { operatorCompiles, rawWhereTerminalFor } from './rawWhere';
+import { validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
 import { validateValueShape } from './valueShape';
-import {
-  forbidValueAndPath,
-  rejectSqlRowRange,
-  validateField,
-  validateSource,
-} from './valueSource';
+import { refuseSqlRowRange, refuseValueSource, validateSource } from './valueSource';
 
 export const validateFieldRule = (
   rule: Record<string, unknown>,
@@ -38,7 +28,7 @@ export const validateFieldRule = (
   context: ValidationContext,
   depth: number,
 ): void => {
-  validateField(rule, 'Field rule requires a string field', path, context, depth);
+  validateFieldRef(rule, 'Field rule requires a string field', path, context, depth);
 
   if (typeof rule.operator !== 'string' || !catalogEntry(rule.operator, 'field')) {
     pushIssue(
@@ -54,9 +44,7 @@ export const validateFieldRule = (
   const terminal = rawWhereTerminalFor(rule, context, depth);
   validateOffset(rule, 'field', operator, path, context, depth, terminal);
 
-  // A rawWhere leaf compiles as SQL.
-  const target = terminal ? 'toSql' : context.target;
-  if (!isOperatorSupportedForTarget(operator, 'field', target))
+  if (!operatorCompiles(operator, 'field', terminal, context))
     pushIssue(
       context,
       `${path}.operator`,
@@ -69,13 +57,13 @@ export const validateFieldRule = (
   const shape = getValueShape(operator, 'field');
 
   if (shape === 'none') {
-    forbidValueAndPath(rule, path, context);
+    refuseValueSource(rule, path, context);
     return;
   }
 
   const form = validateSource(rule, path, context, depth, true);
   if (form === null) return;
-  rejectSqlRowRange(rule, operator, path, context);
+  refuseSqlRowRange(rule, operator, path, context);
   const model = context.scopeModels[depth - 1];
   const hasField = typeof rule.field === 'string';
   if (context.target === 'toPrisma' && hasField && typeof rule.path === 'string') {
@@ -117,6 +105,8 @@ export const validateFieldRule = (
   if (form !== 'value') return;
   validatePrismaLiteral(rule, operator, path, context, depth, terminal);
 
+  // A rawWhere leaf compiles as SQL.
+  const target = terminal ? 'toSql' : context.target;
   validateValueShape(shape, rule.value, operator, `${path}.value`, context, target);
 };
 

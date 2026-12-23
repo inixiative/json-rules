@@ -133,6 +133,12 @@ describe('validateRule positive with rowKey: a null check beside an exists on it
     ]);
   });
 
+  test('a field with an empty name is matched against another read like any other', () => {
+    expect(codes({ field: '', operator: Operator.equals, path: 'nope' })).toEqual([
+      'matchWithoutExists',
+    ]);
+  });
+
   test('separates exists and rowKey by scope depth instead of stripping $ prefixes', () => {
     const issueCodes = (rule: unknown) =>
       validateRule(rule, { positive: 'strict', rowKey: 'id' }).errors.map((issue) => issue.code);

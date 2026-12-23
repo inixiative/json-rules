@@ -8,8 +8,6 @@ import { pushIssue } from './context';
 import { isPlainObject } from './plainObject';
 import type { ValidationContext } from './types';
 
-const NOT_POSITIVE_SHAPES = ['if', 'array', 'aggregate'];
-
 // A rule that names a missing value: `equals null`, or `in` with null among its values. It holds on
 // every row without one, so it is not positive (Aron 2026-11-19: "If you have a null check,
 // everything that matches that null check matches").
@@ -88,18 +86,19 @@ export const validatePositive = (
     return;
   }
   const shape = conditionShape(node);
-  if (shape && NOT_POSITIVE_SHAPES.includes(shape)) {
+  // Malformed, which validateCondition reports.
+  if (!shape || shape === 'all' || shape === 'any') return;
+  if (shape !== 'field' && shape !== 'date') {
     pushIssue(context, at, 'notPositive', `${shape} can hold on a missing value`);
     return;
   }
-  if (shape !== 'field' && shape !== 'date') return;
   const operator = node.operator ?? node.dateOperator;
   if (typeof operator === 'string' && HOLDS_ON_ABSENT_OPERATORS.includes(operator)) {
     pushIssue(context, at, 'notPositive', `${operator} can hold on a missing value`);
     return;
   }
   const field = matchedField(node);
-  if (field && !exists.has(readKey(field)))
+  if (field !== null && !exists.has(readKey(field)))
     pushIssue(
       context,
       at,

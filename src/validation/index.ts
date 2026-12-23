@@ -14,7 +14,7 @@ export {
   validateDateExprValue,
   validateValueOffset,
   validateValueSource,
-} from './valueParts';
+} from './valueExpression';
 
 /** A rule's shape checked without data: every node well formed, and runnable on `target`
  *  (operators, windows, scope refs, patterns). */

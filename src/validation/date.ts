@@ -10,7 +10,6 @@ import {
   DAY_NAMES,
   getValueShape,
   isDayName,
-  isOperatorSupportedForTarget,
 } from '../operatorCatalog';
 import { columnCompareError, dateColumnCompare } from '../toPrisma/columnRef';
 import {
@@ -22,9 +21,10 @@ import type { DateRule } from '../types';
 import { pushIssue, targetSlug } from './context';
 import { validateDateExpr } from './dateExpr';
 import { validateOffset } from './offset';
-import { rawWhereTerminalFor } from './rawWhere';
+import { operatorCompiles, rawWhereTerminalFor } from './rawWhere';
+import { validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
-import { rejectSqlRowRange, validateField, validateSource } from './valueSource';
+import { refuseSqlRowRange, validateSource } from './valueSource';
 
 export const validateDateRule = (
   rule: Record<string, unknown>,
@@ -32,7 +32,7 @@ export const validateDateRule = (
   context: ValidationContext,
   depth: number,
 ): void => {
-  validateField(rule, 'Date rule requires a string field', path, context, depth);
+  validateFieldRef(rule, 'Date rule requires a string field', path, context, depth);
 
   if (typeof rule.dateOperator !== 'string' || !catalogEntry(rule.dateOperator, 'date')) {
     pushIssue(
@@ -51,8 +51,7 @@ export const validateDateRule = (
   const clockProblem = clockFloorProblem(rule.value, writtenOffset(rule.offset));
   if (clockProblem) pushIssue(context, path, 'clock_unit_below_floor', clockProblem);
 
-  // A rawWhere leaf compiles as SQL.
-  if (!isOperatorSupportedForTarget(operator, 'date', terminal ? 'toSql' : context.target))
+  if (!operatorCompiles(operator, 'date', terminal, context))
     pushIssue(
       context,
       `${path}.dateOperator`,
@@ -63,7 +62,7 @@ export const validateDateRule = (
   const comparesColumn = comparatorOf(operator, 'date') !== undefined;
   const form = validateSource(rule, path, context, depth, comparesColumn);
   if (form === null) return;
-  rejectSqlRowRange(rule, operator, path, context);
+  refuseSqlRowRange(rule, operator, path, context);
   if (
     context.target === 'toPrisma' &&
     typeof rule.field === 'string' &&

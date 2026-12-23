@@ -6,7 +6,7 @@ import {
   VALUE_READING_AGGREGATE_MODES,
 } from '../operatorCatalog';
 import type { DateExpr, ValueAggregateMode } from '../types';
-import { validateAggregateKind, validateAggregateReads } from './aggregate';
+import { validateAggregateReads, validateNumericAggregateKind } from './aggregate';
 import { validateCoerceTypeName } from './coerceType';
 import { newContext, pushIssue } from './context';
 import { validateDateExpr } from './dateExpr';
@@ -30,7 +30,7 @@ export const validateAggregateValue = (node: Record<string, unknown>): Validatio
       unknownValueAggregateMode(mode).message,
     );
   // sum / avg parse each item as their aggregate rule does.
-  if (isNumericAggregateMode(mode)) validateAggregateKind(node, '$', context, 1, mode);
+  if (isNumericAggregateMode(mode)) validateNumericAggregateKind(node, '$', context, 1, mode);
   else if (
     node.coerceType !== undefined &&
     validateCoerceTypeName(node, '$', context) &&

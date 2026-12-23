@@ -41,6 +41,10 @@ export const validateCondition = (
   const { required, optional } = getConditionShapeKeys(shape);
   refuseUnknownKeys(condition, [...required, ...optional], CONDITION_LABELS[shape], path, context);
 
+  // `check()` returns `error` where the rule fails, so `true` there would pass it.
+  if (condition.error !== undefined && typeof condition.error !== 'string')
+    pushIssue(context, `${path}.error`, 'invalid_error', 'error must be a string');
+
   switch (shape) {
     case 'all':
     case 'any':

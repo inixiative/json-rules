@@ -5,8 +5,9 @@ import { catalogEntry, getValueShape, isOperatorSupportedForTarget } from '../op
 import { validateCondition } from './condition';
 import { enterScope, pushIssue, targetSlug } from './context';
 import { validateGroupStep } from './groupStep';
+import { validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
-import { validateField } from './valueSource';
+
 import { arrayCountsInAStep, validateWindow } from './window';
 
 export const validateArrayRule = (
@@ -16,9 +17,9 @@ export const validateArrayRule = (
   depth: number,
 ): void => {
   // A root array has no field; only check() reads one.
-  const missing =
+  const missingMessage =
     context.target === 'check' ? null : 'Array rule requires a string field for this target';
-  validateField(rule, missing, path, context, depth);
+  validateFieldRef(rule, missingMessage, path, context, depth);
   validateWindow(rule, path, context, depth);
 
   if (typeof rule.arrayOperator !== 'string' || !catalogEntry(rule.arrayOperator, 'array')) {
@@ -60,7 +61,7 @@ export const validateArrayRule = (
     );
   }
 
-  // Every rail requires both (check, and toPrisma's count step; toSql refuses the operator).
+  // Every rail requires a count and a condition (check, and toPrisma's count step; toSql refuses the operator).
   if (shape === 'count') {
     if (typeof rule.count !== 'number')
       pushIssue(context, `${path}.count`, 'missing_count', countRequired(operator).message);

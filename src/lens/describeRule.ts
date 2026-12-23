@@ -35,10 +35,9 @@ const visit = (rule: Condition, acc: Acc): void =>
       if (typeof node.field !== 'string' || node.field === '') return;
       const step = stepIntoField(acc.policy, scopes, node.field);
       if ('issue' in step) return false;
-      if (step.walked) {
-        acc.sources.add(step.walked.mapName);
-        if (step.walked.entry.kind === 'bridge' || step.walked.mapName !== step.from.mapName)
-          acc.bridgesCrossed = true;
+      for (const { mapName, entry } of step.walked?.hops ?? []) {
+        acc.sources.add(mapName);
+        if (entry.kind === 'bridge') acc.bridgesCrossed = true;
       }
       // `filter` and `condition` are both evaluated against the descended target.
       return [...scopes, step.next];

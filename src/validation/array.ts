@@ -37,7 +37,7 @@ export const validateArrayRule = (
   // the elements that match.
   const shape = getValueShape(operator, 'array');
   const inStep = arrayCountsInAStep(rule, context.target);
-  if (inStep) validateGroupStep(rule, path, context, depth, 'Count operators');
+  if (inStep) validateGroupStep(rule, 'Count operators', path, context, depth);
   // An array a column holds (a scalar list, a Json array) has no Prisma filter over its elements:
   // only its unfiltered emptiness compiles.
   const held =

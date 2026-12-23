@@ -6,7 +6,7 @@ import { formatPathSegments, pathSegments } from '../scope';
 import { someCondition } from '../traverse';
 import type { Condition, Rule } from '../types';
 import { parseEndpointKey } from './endpointKey.ts';
-import { isJsonEntry, isRelationEntry } from './entry';
+import { isJsonEntry, isOpenJsonEntry, isRelationEntry } from './entry';
 import type { FieldMapEntry, LensFieldMap } from './types';
 
 /** A model a walk stands on, and the relation path that reached it. */
@@ -119,7 +119,7 @@ export const walkFieldPath = (
       continue;
     }
     if (last) return { kind: 'direct', hops, entry, model, column };
-    if (isJsonEntry(entry))
+    if (isOpenJsonEntry(entry))
       return {
         kind: 'json-path',
         hops,

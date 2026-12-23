@@ -90,12 +90,7 @@ export const comparisonFilterWithValue = (
   const ci = (v: unknown) => queryMode(rule, options, shape, v);
   // String matching on Json is `string_*`; containment on a list is `has`.
   const match = (op: 'contains' | 'startsWith' | 'endsWith') => {
-    if (shape === 'list') {
-      if (op !== 'contains') {
-        throw new Error(`Operator '${op}' does not apply to the list '${rule.field}'.`);
-      }
-      return { has: value };
-    }
+    if (shape === 'list') return { has: value };
     const key = isJsonShape(shape) ? JSON_MATCH[op] : op;
     // Prisma matches with LIKE and passes % and _ through: escape them, as toSql does.
     const literal = typeof value === 'string' ? escapeLikePattern(value) : value;

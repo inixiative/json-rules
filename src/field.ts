@@ -12,6 +12,8 @@ import {
   EQUALITY_OPERATORS,
   type FieldKind,
   HOLDS_ON_ABSENT_OPERATORS,
+  isListKind,
+  memberKind,
   NEGATED_OPERATORS,
   NO_VALUE_OPERATORS,
   NUMERIC_KINDS,
@@ -186,9 +188,10 @@ export const checkField = (
     (read === undefined || (hasPath(condition) && readPath(condition.path, scopes) === undefined))
   )
     return condition.error || `${condition.field} is unknown`;
-  const raw = read ?? null;
+  const isMisread = isListKind(condition.coerceType) && !Array.isArray(read);
+  const raw = isMisread ? null : (read ?? null);
   // A Date compares as DateTime even unstamped, as the compilers read a DateTime column.
-  const kind = condition.coerceType ?? (raw instanceof Date ? 'DateTime' : undefined);
+  const kind = memberKind(condition.coerceType) ?? (raw instanceof Date ? 'DateTime' : undefined);
   // Only a DateTime coercion reads the zone.
   const zone =
     kind === 'DateTime'

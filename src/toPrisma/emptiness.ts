@@ -6,6 +6,7 @@ import type { PrismaWhere, ToPrismaOptions } from './types';
 /** The non-null values that read as empty, as filters: `''`, and `[]` on a list or Json. */
 const emptyValues = (shape: FieldShape, emptyString: boolean): Record<string, unknown>[] => {
   if (shape === 'list') return [{ isEmpty: true }];
+  if (shape === 'json-list') return [{ equals: [] }];
   const values: Record<string, unknown>[] = emptyString ? [{ equals: '' }] : [];
   return isJsonShape(shape) ? [...values, { equals: [] }] : values;
 };

@@ -1,6 +1,7 @@
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { assertOrderableOperand, noCompiledForm } from '../errors';
 import { hasNoOperand, lowerStrings } from '../field';
+import type { FieldShape } from '../fieldMap/shape';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
@@ -20,11 +21,12 @@ export const holdsObject = (v: unknown): boolean =>
 
 /**
  * `rule` against the Json value `jsonb` (a column, or a path read with `->`), its operand known
- * now: `value`, or a range's two ends.
+ * now: `value`, or a range's two ends. A `shape` the map declares fixes what `contains` reads.
  */
 export const buildJsonComparison = (
   rule: Rule,
   jsonb: string,
+  shape: FieldShape,
   value: unknown,
   state: BuilderState,
 ): string => {
@@ -84,8 +86,12 @@ export const buildJsonComparison = (
       : `(${type} = 'array' AND ${jsonb} @> ${json([v])})`;
   };
   // A string holds a string; an array holds any member.
-  const contains = (v: unknown): string =>
-    typeof v === 'string' ? `(${like(`%${escapeLikePattern(v)}%`)} OR ${member(v)})` : member(v);
+  const contains = (v: unknown): string => {
+    if (shape === 'json-list') return member(v);
+    const substring = () => like(`%${escapeLikePattern(String(v))}%`);
+    if (shape === 'json-value') return substring();
+    return typeof v === 'string' ? `(${substring()} OR ${member(v)})` : member(v);
+  };
 
   switch (rule.operator) {
     case Operator.equals:

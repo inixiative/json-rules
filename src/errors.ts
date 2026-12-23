@@ -5,6 +5,7 @@ import type { FuzzyConfig } from './fuzzy';
 import {
   AGGREGATE_MODES,
   CONTAINS_OPERATORS,
+  LIST_OPERATORS,
   ORDERED_OPERATORS,
   RANGE_OPERATORS,
   VALUE_AGGREGATE_MODES,
@@ -47,6 +48,21 @@ export const relationsNotValue = (field: string): Error =>
   new Error(
     `'${field}' is a list of rows: compare it with an arrayOperator (any / all / none / empty / atLeast …).`,
   );
+
+/** An operator that reads one value, on a list of them. */
+export const listNotValue = (operator: string, field: string): Error =>
+  new Error(
+    `'${operator}' does not apply to the list '${field}': it compares whole, or test a member with 'contains'.`,
+  );
+
+/** A list `coerceType` on anything but a Json column whose type it can name. */
+export const listCoerceTypeMisplaced = (coerceType: string): Error =>
+  new Error(`coerceType '${coerceType}' reads a Json column tagged @json.`);
+
+/** The operators a list of plain values has no answer for, on every compiler. */
+export const assertListOperator = (operator: string, field: string): void => {
+  if (!LIST_OPERATORS.includes(operator)) throw listNotValue(operator, field);
+};
 
 /** Fuzzy matching (a rule's `fuzzy`, or the engine-global default) on a compiler: it has no
  *  compiled form, so the compilers refuse what check() would match fuzzily. */

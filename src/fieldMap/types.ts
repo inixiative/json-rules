@@ -1,4 +1,4 @@
-import type { FieldEntry, ModelEntry } from '@inixiative/field-map';
+import type { FieldEntry, JsonTypeName, ModelEntry } from '@inixiative/field-map';
 
 /** A selectable option — the standard `<select>` shape: a value with an optional display
  * label, plus the partition keys (index-aligned with the source's `groupBy` axes)
@@ -57,6 +57,13 @@ export type LensModelEntry = Omit<ModelEntry, 'fields'> & {
 export type LensFieldMap = {
   readonly models: { readonly [model: string]: LensModelEntry };
   readonly enums?: { readonly [enumName: string]: readonly string[] };
+  /** What a Json column tagged `@json(typeBy: key)` holds for each value of `key`, by model and
+   *  column: `{ Setting: { value: { topics: 'String[]' } } }`. The app's own rows say it. */
+  readonly jsonTypes?: {
+    readonly [model: string]: {
+      readonly [column: string]: { readonly [keyValue: string]: JsonTypeName };
+    };
+  };
 };
 
 /** One end of a bridge: a model of a map, named `map:Model` (`endpointKey`). */

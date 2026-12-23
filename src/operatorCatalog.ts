@@ -1,3 +1,4 @@
+import { JSON_VALUE_TYPES, type JsonTypeName, type JsonValueType } from '@inixiative/field-map';
 import { unknownOperator } from './errors';
 import { ArrayOperator, DateOperator, Operator } from './operator';
 import type { AggregateMode, CategorizationMatch, Positive, ValueAggregateMode } from './types';
@@ -49,6 +50,21 @@ export type RuleTarget = (typeof RuleTarget)[keyof typeof RuleTarget];
 /** Whether a name is a FieldKind (own-property: `toString` is not). */
 export const isFieldKind = (name: unknown): name is FieldKind =>
   typeof name === 'string' && Object.hasOwn(FieldKind, name);
+
+/** A list of one kind of plain value, as a Json column holds one: `String[]`. */
+export type ListKind = Extract<JsonTypeName, `${string}[]`>;
+
+const LIST_KINDS: readonly string[] = JSON_VALUE_TYPES.map((type) => `${type}[]`);
+
+export const isListKind = (name: unknown): name is ListKind => LIST_KINDS.includes(name as string);
+
+/** Whether a name is a type a value in JSON has: `Int`, or `Int[]`. */
+export const isJsonTypeName = (name: unknown): name is JsonTypeName =>
+  isListKind(name) || JSON_VALUE_TYPES.includes(name as JsonValueType);
+
+/** The kind a `coerceType` reads each value as: a list's is its members'. */
+export const memberKind = (coerceType: FieldKind | ListKind | undefined): FieldKind | undefined =>
+  isListKind(coerceType) ? (coerceType.slice(0, -2) as JsonValueType) : coerceType;
 
 export const ALL_TARGETS: readonly RuleTarget[] = ['check', 'toPrisma', 'toSql'];
 const NON_SQL_TARGETS: readonly RuleTarget[] = ['check', 'toPrisma'];
@@ -547,6 +563,14 @@ export const VALUE_READING_AGGREGATE_MODES = VALUE_AGGREGATE_MODES.filter(
 export const EQUALITY_OPERATORS = withShape('scalar');
 /** Membership in a list: `in` / `notIn`. */
 export const SET_OPERATORS = withShape('array');
+/** What a list of plain values answers: the whole list compared, a member looked for, or whether it
+ *  holds anything. It has no order, no prefix and no pattern. */
+export const LIST_OPERATORS: readonly string[] = [
+  ...EQUALITY_OPERATORS,
+  ...SET_OPERATORS,
+  ...CONTAINS_OPERATORS,
+  ...NO_VALUE_OPERATORS,
+];
 /** Whether an array rule holds over an empty array (one shared definition across check/simplify/toPrisma). */
 export const holdsForEmpty = (rule: { arrayOperator: ArrayOperator; count?: unknown }): boolean => {
   const entry = catalogEntry(rule.arrayOperator, 'array') as ArrayCatalogEntry | undefined;

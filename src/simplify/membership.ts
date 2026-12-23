@@ -1,8 +1,8 @@
 import { separatedKey } from '@inixiative/field-map';
 import { intersectionBy, uniqBy } from 'es-toolkit';
 import { Operator } from '../operator';
-import { type FieldKind, isNumericKind, POSITIVE_EXACT_OPERATORS } from '../operatorCatalog';
-import type { Condition } from '../types';
+import { isNumericKind, POSITIVE_EXACT_OPERATORS } from '../operatorCatalog';
+import type { Condition, Rule } from '../types';
 import { applyArmEdits, collapseGroup, emptyArmEdits, groupArms } from './edits';
 import {
   asPlainFieldRule,
@@ -16,7 +16,7 @@ type Literal = string | number | boolean;
 type MembershipLeaf = {
   field: string;
   caseInsensitive: boolean | undefined;
-  coerceType: FieldKind | undefined;
+  coerceType: Rule['coerceType'];
   kind: 'string' | 'number' | 'boolean';
   values: Literal[];
   bucket: string;

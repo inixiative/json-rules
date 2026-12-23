@@ -133,6 +133,7 @@ export {
   isCompiledAggregateMode,
   isPeriodUnit,
   isRelativeUnit,
+  type ListKind,
   NUMERIC_KINDS,
   type OperatorFamily,
   ORDERED_VALUE_KINDS,

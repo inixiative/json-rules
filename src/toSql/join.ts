@@ -1,6 +1,6 @@
 import { modelOf } from '@inixiative/field-map';
 import { pastScalarError, toManyHopError } from '../errors';
-import { type FieldShape, fieldShape } from '../fieldMap/shape';
+import { type FieldShape, fieldShape, isJsonShape } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { forwardFkColumns, type MapHop, toManyHop } from '../fieldMap/walk';
 import { relationKeys } from '../toPrisma/relationUtils';
@@ -76,7 +76,13 @@ export const resolveField = (
   const column = walk.kind === 'json-path' ? [walk.column, ...walk.jsonPath] : [walk.column];
   const sql = quoteField(column.join('.'), alias, jsonb);
   // A JSON null in a Json column is null, as check() reads it.
-  return { sql: shape === 'json' && !jsonb ? `NULLIF(${sql}, 'null'::jsonb)` : sql, shape };
+  return {
+    sql:
+      isJsonShape(shape) && walk.kind === 'direct' && !jsonb
+        ? `NULLIF(${sql}, 'null'::jsonb)`
+        : sql,
+    shape,
+  };
 };
 
 export const resolveFieldSql = (

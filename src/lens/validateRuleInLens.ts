@@ -17,7 +17,12 @@ import type { Condition, DateRule, Rule, WindowFields } from '../types';
 import { type ValidationIssue, type ValidationResult, validationResult } from '../validation';
 import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
-import { arrayFitViolation, leafFitViolations, ruleLiterals } from './fieldFit.ts';
+import {
+  arrayFitViolation,
+  fieldFitViolations,
+  leafFitViolations,
+  ruleLiterals,
+} from './fieldFit.ts';
 import { narrowRuleWithPolicy } from './narrowRule.ts';
 import type { Policy } from './policy';
 import {
@@ -30,6 +35,7 @@ import {
   stepIntoField,
   type VisitScope,
 } from './policy';
+import { stampJsonTypes } from './stampJsonTypes.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 const visit = (
@@ -178,15 +184,8 @@ const visit = (
 
       // Operator and literal against the field's kind (an aggregate's operator compares the
       // aggregate, not the field).
-      // A scalar list's elements carry the kind (a stamp names it), but its operators test the list.
-      if (!terminalEntry?.isList && (kind === 'field' || kind === 'date')) {
-        issues.push(
-          ...leafFitViolations(
-            cond as Rule | DateRule,
-            terminalEntry ? entryKind(terminalEntry) : undefined,
-          ),
-        );
-      }
+      if (kind === 'field' || kind === 'date')
+        issues.push(...fieldFitViolations(cond as Rule | DateRule, terminalEntry));
 
       if (pickedColumn !== null && compared && !isRelationEntry(compared.entry))
         issues.push(
@@ -302,10 +301,16 @@ export const validateAndNarrowRule = (
 ): { gate: ValidationResult; narrowed?: Condition } => {
   const policy = resolvePolicy(lensOrNarrowing);
   try {
-    const issues = checkConditionAtVisit(rule, policy, anchorScope(policy));
+    const issues: ValidationIssue[] = [];
+    const typed = stampJsonTypes(rule, policy.lens, issues);
+    issues.push(...checkConditionAtVisit(typed, policy, anchorScope(policy)));
     // What the gate admits, narrowRule must be able to narrow: a clamp it can't re-root under a
     // hop the rule crosses is refused here, with its message.
-    const narrowed = issues.length === 0 ? narrowRuleWithPolicy(rule, policy) : undefined;
+    // A clamp may hold a key too, so the types are read again once it is in the rule.
+    const narrowed =
+      issues.length === 0
+        ? stampJsonTypes(narrowRuleWithPolicy(typed, policy), policy.lens)
+        : undefined;
     return { gate: validationResult(issues), narrowed };
   } catch (error) {
     // A clamp the lens refuses to apply on this rule's visits is the rule's refusal too.

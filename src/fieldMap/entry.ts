@@ -1,4 +1,6 @@
-import { own } from '@inixiative/field-map';
+import { type JsonType, jsonTagOf, own, parseJsonType } from '@inixiative/field-map';
+import { isJsonTypeName } from '../operatorCatalog';
+import type { Rule } from '../types';
 import type { FieldMapEntry } from './types';
 
 /**
@@ -8,6 +10,22 @@ import type { FieldMapEntry } from './types';
  */
 export const isJsonEntry = (entry: FieldMapEntry): boolean =>
   entry.kind === 'scalar' && entry.type === 'Json';
+
+/** What a Json column holds in the rows a rule reads: what its `@json(type: ...)` tag says, or, on
+ *  one tagged `@json(typeBy: ...)`, what the rule's `coerceType` says. Null when neither does. */
+export const jsonTypeOf = (
+  entry: FieldMapEntry | undefined,
+  coerceType?: Rule['coerceType'],
+): JsonType | null => {
+  const tag = entry?.kind === 'scalar' ? jsonTagOf(entry) : null;
+  if (!tag) return null;
+  if ('type' in tag) return tag;
+  return isJsonTypeName(coerceType) ? parseJsonType(coerceType) : null;
+};
+
+/** Whether a path may continue into a field: a Json column not declared to hold plain values. */
+export const isOpenJsonEntry = (entry: FieldMapEntry): boolean =>
+  isJsonEntry(entry) && jsonTypeOf(entry) === null;
 
 /** A relation to another model, in this source or across a bridge. */
 export const isRelationEntry = (entry: FieldMapEntry): boolean =>

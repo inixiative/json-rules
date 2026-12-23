@@ -1,6 +1,6 @@
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
-import { noCompiledForm } from '../errors';
+import { assertListOperator, noCompiledForm } from '../errors';
 import {
   hasNoOperand,
   isExistenceTest,
@@ -11,7 +11,9 @@ import {
   acceptsEmptyString,
   comparesText,
   type FieldShape,
+  isDeclaredJsonShape,
   isJsonShape,
+  isListShape,
   ruleShapeOfWalk,
 } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
@@ -146,6 +148,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   const fkRule = rewriteForwardFkRule(rule, walk, map, (path) => walkField(path, options));
   if (fkRule) return buildFieldRule(fkRule, options);
   if (shape === 'relation') return buildRelationRule(rule, options);
+  if (isListShape(shape)) assertListOperator(rule.operator, rule.field);
 
   // A required column (not Json, which can hold JSON null) is null only where the row it sits on
   // is missing, and Prisma takes no `null` on it: an existence test asks whether that row is there.
@@ -267,15 +270,16 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     return orWhere([listed, ...arms()]);
   }
 
-  // A string operator's positive form; a Json value contains a string's substring, or a
-  // member of an array.
+  // A string operator's positive form. A Json value contains a string's substring or a member of an
+  // array; one declared a list, or one value, only its own.
   const positive = (operator: string): PrismaWhere => {
     const targetRule =
       operator === rule.operator ? rule : { ...rule, operator: operator as Operator };
-    const leafFilter = at(comparisonFilterWithValue(targetRule, options, shape, value));
-    if (!isJsonShape(shape) || operator !== Operator.contains) return leafFilter;
+    const text = () => at(comparisonFilterWithValue(targetRule, options, shape, value));
+    const readsMember = isJsonShape(shape) && shape !== 'json-value';
+    if (!readsMember || operator !== Operator.contains) return text();
     const member = at({ array_contains: [jsonMember(rule, value, options, shape)] });
-    return typeof value === 'string' ? orWhere([leafFilter, member]) : member;
+    return shape !== 'json-list' && typeof value === 'string' ? orWhere([text(), member]) : member;
   };
   if (rule.operator === Operator.contains) return positive(Operator.contains);
 
@@ -288,7 +292,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     complemented = Operator.between;
   }
   if (complemented) {
-    if (isJsonShape(shape)) {
+    if (isJsonShape(shape) && !isDeclaredJsonShape(shape)) {
       const raw = tryRawWhereFieldRule(rule, options);
       if (raw) return raw;
       throw noCompiledForm(

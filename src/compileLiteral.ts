@@ -1,7 +1,8 @@
 import { applyCoercion } from './field';
+import { jsonTypeOf } from './fieldMap/entry';
 import { entryKind } from './fieldMap/shape';
 import type { MapWalkResult } from './fieldMap/walk';
-import { COMPILE_COERCED_KINDS, FieldKind, NUMERIC_KINDS } from './operatorCatalog';
+import { COMPILE_COERCED_KINDS, FieldKind, memberKind, NUMERIC_KINDS } from './operatorCatalog';
 import type { Rule } from './types';
 
 /** Epoch ms of a DateTime literal through check()'s own DateTime coercion (Date, ISO with or
@@ -44,21 +45,24 @@ export const compileFieldLiteral = (
   if (value === null || value === undefined || walk?.kind === 'json-path') return value;
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   if (entry?.isList) return value;
-  const declared = entry ? entryKind(entry) : undefined;
-  if (rule.coerceType !== undefined && declared !== undefined && rule.coerceType !== declared)
+  const json = jsonTypeOf(entry, rule.coerceType);
+  const declared = json?.type ?? (entry ? entryKind(entry) : undefined);
+  const coerceKind = memberKind(rule.coerceType);
+  if (coerceKind !== undefined && declared !== undefined && coerceKind !== declared)
     throw new Error(
       `coerceType '${rule.coerceType}' overrides ${declared} field '${rule.field}', but ${target} compares the column as stored — evaluate it in memory with check(), or drop the override.`,
     );
-  const kind = declared ?? rule.coerceType;
+  const kind = declared ?? coerceKind;
   if (kind === FieldKind.DateTime) {
     const instant = toInstant(rule.field, target, zone());
     return Array.isArray(value) ? value.map(instant) : instant(value);
   }
   // Unstamped, check() compares the literal as written, so a string never equals a number or a
   // boolean column, nor a number or boolean a String one; the compilers would cast it. Refuse it —
-  // stamp `coerceType` to compare it.
+  // stamp `coerceType` to compare it. A Json value compares by its type on every rail.
   if (
-    rule.coerceType === undefined &&
+    coerceKind === undefined &&
+    !json &&
     declared === FieldKind.String &&
     (Array.isArray(value) ? value : [value]).some(
       (item) => typeof item === 'number' || typeof item === 'boolean',
@@ -68,7 +72,8 @@ export const compileFieldLiteral = (
       `'${rule.field}' is String but the literal is not a string; pass a string, or stamp coerceType: 'String'.`,
     );
   if (
-    rule.coerceType === undefined &&
+    coerceKind === undefined &&
+    !json &&
     declared !== undefined &&
     (NUMERIC_KINDS.includes(declared) || declared === FieldKind.Boolean) &&
     (Array.isArray(value) ? value : [value]).some((item) => typeof item === 'string')
@@ -76,11 +81,7 @@ export const compileFieldLiteral = (
     throw new Error(
       `'${rule.field}' is ${declared} but the literal is a string; pass a ${declared === FieldKind.Boolean ? 'boolean' : 'number'}, or stamp coerceType: '${declared}'.`,
     );
-  return rule.coerceType !== undefined && COMPILE_COERCED_KINDS.includes(rule.coerceType)
-    ? applyCoercion(
-        value,
-        rule.coerceType,
-        rule.coerceType === FieldKind.DateTime ? zone() : undefined,
-      )
+  return coerceKind !== undefined && COMPILE_COERCED_KINDS.includes(coerceKind)
+    ? applyCoercion(value, coerceKind)
     : value;
 };

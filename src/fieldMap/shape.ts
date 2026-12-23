@@ -1,13 +1,14 @@
-import { relationsNotValue } from '../errors';
-import { FieldKind, isFieldKind } from '../operatorCatalog';
+import { listCoerceTypeMisplaced, relationsNotValue } from '../errors';
+import { FieldKind, isFieldKind, isListKind } from '../operatorCatalog';
 import type { Rule } from '../types';
-import { isJsonEntry } from './entry';
+import { isJsonEntry, jsonTypeOf } from './entry';
 import type { FieldMapEntry } from './types';
 import type { MapWalkResult } from './walk';
 
 /**
  * What a field reads, for the operators whose form depends on it: `text` (a String column),
- * `json` (a whole Json column), `json-path` (inside one), `list` (a scalar list), `relation` (a
+ * `json` (a whole Json column), `json-list` / `json-value` (one whose type is known: a list, or
+ * one value), `json-path` (inside one), `list` (a scalar list), `relation` (a
  * to-one relation, which exists or not), `relations` (a to-many one, which only array operators
  * read), `instant` (a DateTime column), `scalar` (any other column), or `unknown` (no map, or a
  * path the map doesn't declare).
@@ -17,6 +18,8 @@ export type FieldShape =
   | 'enum'
   | 'text'
   | 'json'
+  | 'json-list'
+  | 'json-value'
   | 'json-path'
   | 'list'
   | 'relation'
@@ -24,12 +27,17 @@ export type FieldShape =
   | 'scalar'
   | 'unknown';
 
-export const fieldShape = (walk: MapWalkResult | undefined): FieldShape => {
+export const fieldShape = (
+  walk: MapWalkResult | undefined,
+  coerceType?: Rule['coerceType'],
+): FieldShape => {
   if (walk?.kind === 'json-path') return 'json-path';
   if (walk?.kind !== 'direct') return 'unknown';
   if (walk.entry.kind === 'object') return walk.entry.isList ? 'relations' : 'relation';
   if (walk.entry.isList) return 'list';
   if (walk.entry.kind === 'enum') return 'enum';
+  const json = jsonTypeOf(walk.entry, coerceType);
+  if (json) return json.isList ? 'json-list' : 'json-value';
   return kindShape(walk.entry.type);
 };
 
@@ -55,7 +63,15 @@ export const acceptsEmptyString = (
 };
 
 export const isJsonShape = (shape: FieldShape | undefined): boolean =>
-  shape === 'json' || shape === 'json-path';
+  shape === 'json' || shape === 'json-path' || isDeclaredJsonShape(shape);
+
+/** A Json column that holds one known type, so a negation keeps no value of another. */
+export const isDeclaredJsonShape = (shape: FieldShape | undefined): boolean =>
+  shape === 'json-list' || shape === 'json-value';
+
+/** A list of plain values, in a list column or a Json one. */
+export const isListShape = (shape: FieldShape | undefined): boolean =>
+  shape === 'list' || shape === 'json-list';
 
 /** Whether a walk lands directly on a NOT NULL column of the root model (zero relation hops). */
 export const isRootRequiredColumn = (walk: MapWalkResult | undefined): boolean =>
@@ -84,12 +100,17 @@ export const comparesText = (shape: FieldShape | undefined, operand: unknown): b
 const holdsString = (v: unknown): boolean =>
   typeof v === 'string' || (Array.isArray(v) && v.some(holdsString));
 
-/** A rule's field shape from an already-computed walk. */
+/** A rule's field shape from an already-computed walk. A list `coerceType` names what a Json column
+ *  holds: anywhere else no rail could honor it. */
 export const ruleShapeOfWalk = (
   walk: MapWalkResult | undefined,
   coerceType: Rule['coerceType'],
 ): FieldShape => {
-  const shape = fieldShape(walk);
+  const shape = fieldShape(walk, coerceType);
+  if (isListKind(coerceType)) {
+    if (shape !== 'json-list') throw listCoerceTypeMisplaced(coerceType);
+    return shape;
+  }
   return shape === 'unknown' && coerceType !== undefined ? kindShape(coerceType) : shape;
 };
 

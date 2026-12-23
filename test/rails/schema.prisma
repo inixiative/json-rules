@@ -17,6 +17,13 @@ model User {
   orgId     Int?
   org       Org?      @relation(fields: [orgId], references: [id])
   posts     Post[]
+  /// @json(type: "String[]")
+  topics    Json?
+  /// @json(type: Int)
+  level     Json?
+  kind      String?
+  /// @json(typeBy: kind)
+  answer    Json?
   @@map("users")
 }
 enum Role {

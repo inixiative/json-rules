@@ -1,5 +1,5 @@
 import { toManyHopError } from '../../errors';
-import { isJsonEntry } from '../../fieldMap/entry';
+import { isOpenJsonEntry } from '../../fieldMap/entry';
 import type { FieldMapEntry } from '../../fieldMap/types';
 import { type MapVisit, toManyHop, walkMaps } from '../../fieldMap/walk.ts';
 import { formatPathSegments, pathSegments } from '../../scope';
@@ -63,7 +63,7 @@ export const resolvePolicyPath = (
     hops.push(hop);
     // A Json column declares no sub-fields: the path resolves at the column, and the evaluators
     // read the rest against its value.
-    if (index === segments.length - 1 || isJsonEntry(entry)) {
+    if (index === segments.length - 1 || isOpenJsonEntry(entry)) {
       const jsonSubPath = segments.slice(index + 1);
       return { resolution: { outcome: 'resolved', hops, terminal: hop, jsonSubPath }, effects };
     }

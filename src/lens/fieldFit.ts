@@ -1,12 +1,19 @@
+import { type JsonType, type JsonTypeName, parseJsonType } from '@inixiative/field-map';
 import { instantMs } from '../compileLiteral';
+import { listCoerceTypeMisplaced, listNotValue } from '../errors';
 import { applyCoercion } from '../field';
-import { isJsonEntry, isRelationEntry } from '../fieldMap/entry.ts';
+import { isJsonEntry, isRelationEntry, jsonTypeOf } from '../fieldMap/entry.ts';
 import { entryKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import {
+  CONTAINS_OPERATORS,
   FieldKind,
+  isListKind,
+  LIST_OPERATORS,
   leafCatalogEntry,
+  memberKind,
   NUMERIC_KINDS,
+  SET_OPERATORS,
   SINGLE_VALUE_SHAPES,
 } from '../operatorCatalog';
 import type { DateRule, Rule } from '../types';
@@ -65,7 +72,7 @@ export const leafFitViolations = (
   cond: Rule | DateRule,
   declared: FieldKind | undefined,
 ): ValidationIssue[] => {
-  const coerceType = 'coerceType' in cond ? cond.coerceType : undefined;
+  const coerceType = 'coerceType' in cond ? memberKind(cond.coerceType) : undefined;
   const kind = coerceType ?? declared;
   if (kind === undefined || kind === FieldKind.Json) return [];
 
@@ -138,16 +145,88 @@ export const leafFitViolations = (
     }));
 };
 
+/** Operator ⇄ list: a list of plain values has no order, prefix or pattern. */
+const listOperatorViolations = ({ field, operator }: Rule): ValidationIssue[] =>
+  LIST_OPERATORS.includes(operator)
+    ? []
+    : [
+        {
+          path: field,
+          code: 'operator_kind_mismatch',
+          message: listNotValue(operator, field).message,
+        },
+      ];
+
+/** Literal ⇄ a Json column's declared list: `contains` takes a member, a whole comparison a list
+ *  (or null). `kind` is the members' kind. */
+const listLiteralViolations = (cond: Rule, kind: FieldKind): ValidationIssue[] => {
+  const { field, operator } = cond;
+  const { value } = cond as { value?: unknown };
+  if (value === undefined) return [];
+  const { expected, fits: fitsKind } = LITERAL_FIT[kind];
+  // As written, or read as the rule's own coerceType reads it.
+  const fits = (v: unknown) =>
+    fitsKind(v) || (cond.coerceType !== undefined && fitsKind(applyCoercion(v, kind)));
+  const isMember = CONTAINS_OPERATORS.includes(operator);
+  const fitsList = (v: unknown) => v === null || (Array.isArray(v) && v.every(fits));
+  const operands = SET_OPERATORS.includes(operator) && Array.isArray(value) ? value : [value];
+  return operands
+    .filter((v) => !(isMember ? v === null || fits(v) : fitsList(v)))
+    .map((v) => ({
+      path: field,
+      code: 'invalid_value',
+      message: isMember
+        ? `value ${show(v)} does not fit a member of the list '${field}' (expected ${expected})`
+        : `'${operator}' compares the whole list '${field}', but was given ${show(v)}; test a member with 'contains'`,
+    }));
+};
+
+/** Operator and literal ⇄ the type a Json column holds in the rows a rule reads. */
+const jsonTypeViolations = (
+  cond: Rule | DateRule,
+  { type, isList }: JsonType,
+): ValidationIssue[] => {
+  if (!isList || !('operator' in cond)) return leafFitViolations(cond, type);
+  const misfits = listOperatorViolations(cond);
+  return misfits.length ? misfits : listLiteralViolations(cond, type);
+};
+
+/** The same, for a type by its name. */
+export const jsonFitViolations = (rule: Rule, type: JsonTypeName): ValidationIssue[] =>
+  jsonTypeViolations(rule, parseJsonType(type));
+
+/** Operator and literal against what a field rule's column holds: one value, or a list of them. An
+ *  undeclared field gates nothing. */
+export const fieldFitViolations = (
+  cond: Rule | DateRule,
+  entry: FieldMapEntry | null,
+): ValidationIssue[] => {
+  const coerceType = 'coerceType' in cond ? cond.coerceType : undefined;
+  const json = jsonTypeOf(entry ?? undefined, coerceType);
+  if (isListKind(coerceType) && !json?.isList)
+    return [
+      {
+        path: cond.field,
+        code: 'invalid_coerce_type',
+        message: listCoerceTypeMisplaced(coerceType).message,
+      },
+    ];
+  if (json) return jsonTypeViolations(cond, json);
+  if (!entry?.isList) return leafFitViolations(cond, entry ? entryKind(entry) : undefined);
+  return 'operator' in cond && !isRelationEntry(entry) ? listOperatorViolations(cond) : [];
+};
+
 /** An array operator iterates its field, so the field must be a list: a to-many relation or
- *  bridge, a scalar list, or a Json column (elements undeclared). */
+ *  bridge, a scalar list, or a Json column not declared to hold one value. */
 export const arrayFitViolation = (
   field: string,
   arrayOperator: string,
   entry: FieldMapEntry,
 ): ValidationIssue | null => {
-  if (entry.isList === true || isJsonEntry(entry)) return null;
+  const json = jsonTypeOf(entry);
+  if (json ? json.isList : entry.isList === true || isJsonEntry(entry)) return null;
   const message = isRelationEntry(entry)
     ? `arrayOperator '${arrayOperator}' needs a list, but '${field}' is a to-one relation — a single related record; address its fields directly (e.g. '${field}.<field>')`
-    : `arrayOperator '${arrayOperator}' needs a list, but '${field}' is a single ${entryKind(entry) ?? entry.type} value`;
+    : `arrayOperator '${arrayOperator}' needs a list, but '${field}' is a single ${json?.type ?? entryKind(entry) ?? entry.type} value`;
   return { path: field, code: 'invalid_array_operator', message };
 };

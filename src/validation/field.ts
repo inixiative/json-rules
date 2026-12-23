@@ -52,7 +52,7 @@ export const validateFieldRule = (
       `Operator '${operator}' is not supported by ${context.target}()`,
     );
 
-  validateCoerceTypeName(rule, path, context);
+  validateCoerceTypeName(rule, path, context, { lists: true });
 
   const shape = getValueShape(operator, 'field');
 

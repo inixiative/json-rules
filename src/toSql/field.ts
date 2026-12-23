@@ -2,14 +2,17 @@ import { columnCompareProblem } from '../columnCompare';
 import { compileFieldLiteral } from '../compileLiteral';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
-import { assertNotFuzzy, noCompiledForm } from '../errors';
+import { assertListOperator, assertNotFuzzy, noCompiledForm } from '../errors';
 import { hasNoOperand, listMembership, lowerStrings } from '../field';
 import {
   acceptsEmptyString,
   comparesText,
+  isDeclaredJsonShape,
   isJsonShape,
+  isListShape,
   isRootRequiredColumn,
   readsText,
+  ruleShapeOfWalk,
 } from '../fieldMap/shape';
 import { rewriteForwardFkRule } from '../fieldMap/walk';
 import { isOrderedValue, orderPair, readOrderedPair, readPair, splitNull } from '../number';
@@ -59,9 +62,12 @@ export const buildFieldRule = (
     if (fkRule) return buildFieldRule(fkRule, state);
   }
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
+  const ruleShape = ruleShapeOfWalk(walk, rule.coerceType);
+  const jsonShape = isDeclaredJsonShape(ruleShape) ? { shape: ruleShape } : {};
   const resolved: FieldSql = computed
     ? { sql: computed.lhs, shape: 'scalar' }
-    : resolveField(rule.field, state);
+    : { ...resolveField(rule.field, state), ...jsonShape };
+  if (isListShape(resolved.shape)) assertListOperator(rule.operator, rule.field);
   // A column can be NULL unless the map declares a non-Json root column NOT NULL; a computed
   // left-hand side is nullable only when its computation says so (a sum coalesces to 0, an
   // average over no values is NULL).
@@ -115,6 +121,7 @@ export const buildFieldRule = (
     return buildJsonComparison(
       rule,
       resolveFieldSql(rule.field, state, { jsonb: true }),
+      resolved.shape,
       operand,
       state,
     );
@@ -219,10 +226,6 @@ export const buildFieldRule = (
     }
     if (SET_OPERATORS.includes(rule.operator) && Array.isArray(rhs.value))
       return buildCondition(listMembership(rule, rhs.value), state);
-    if (withShapeString(rule.operator))
-      throw new Error(
-        `'${rule.operator}' does not apply to the list '${rule.field}'; test its members with contains.`,
-      );
     if (listLower && EQUALITY_OPERATORS.includes(rule.operator) && Array.isArray(rhs.value)) {
       const loweredList = nextParam(state, lowerStrings(rhs.value));
       const same = `(${field} IS NOT NULL AND ARRAY(SELECT LOWER(e) FROM unnest(${field}) AS e) = ${loweredList})`;
@@ -394,7 +397,3 @@ const knownOperand = (rule: Rule, state: BuilderState): unknown => {
   const rhs = resolveComparison(rule, state);
   return rhs.type === 'value' ? rhs.value : NOT_KNOWN;
 };
-
-/** A string operator other than containment: a list has no prefix or suffix. */
-const withShapeString = (operator: string): boolean =>
-  getValueShape(operator, 'field') === 'string' && !CONTAINS_OPERATORS.includes(operator);

@@ -2,7 +2,7 @@ import type { FieldMapSet, LensFieldMap } from './fieldMap/types.ts';
 import type { FuzzyConfig } from './fuzzy.ts';
 import type { Lens, LensNarrowing } from './lens/types.ts';
 import type { ArrayOperator, DateOperator, Operator } from './operator.ts';
-import type { FieldKind } from './operatorCatalog.ts';
+import type { FieldKind, ListKind } from './operatorCatalog.ts';
 
 type OperatorValues = typeof import('./operator.ts').Operator;
 type ArrayOperatorValues = typeof import('./operator.ts').ArrayOperator;
@@ -327,8 +327,9 @@ export type Rule<TValue = RuleValue> = ValueSourceFields<TValue> & {
   caseInsensitive?: boolean;
   fuzzy?: boolean | FuzzyConfig;
   // Declared kind both sides coerce to before comparing — never inferred from the
-  // values. Stamp mechanically from a lens via coerceRule().
-  coerceType?: FieldKind;
+  // values. Stamp mechanically from a lens via coerceRule(). A list (`'String[]'`) says what a
+  // Json column holds, each member read as that kind; a value that isn't a list reads as null.
+  coerceType?: FieldKind | ListKind;
 };
 
 export type ArrayRule<TRuleValue = RuleValue, TDateValue = DateRuleValue> = WindowFields & {

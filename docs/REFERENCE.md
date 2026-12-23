@@ -834,6 +834,56 @@ becomes one `equals` per value (`notContains`, `notStartsWith`, `notEndsWith` an
 undeclared field, on a provider that takes it (PostgreSQL, CockroachDB, MongoDB; MySQL and
 SQLite are case-insensitive by collation).
 
+### A Json column whose type is known
+
+`Json` allows anything, so `contains` on one looks for text and for a list member at once, which no
+index serves, and Prisma has no form for `notContains`. A tag in the Prisma schema, read by
+`@inixiative/field-map`, says what the column holds:
+
+```prisma
+model Setting {
+  key    String
+  /// @json(type: "String[]")
+  topics Json?
+  /// @json(typeBy: key)
+  value  Json?
+}
+```
+
+- **`type`** (`String`, `Boolean`, `Int`, `Float`, or a list: `"String[]"`): `contains` looks for a
+  member of a list, or for text in a `String`, never both, and its negations compile.
+  `validateRuleInLens` checks operators and values against the type. A list takes `equals`,
+  `notEquals`, `in` and `notIn` (the whole list compared), `contains` and `notContains` (one
+  member), and the emptiness and existence operators. It has no sub-paths.
+- **`typeBy`** names the column that decides the type of each row. The app says what each of its
+  values means, on the map:
+
+```typescript
+const lens = createLens({
+  maps: { app: { ...prismaMap, jsonTypes: { Setting: { value: { topics: 'String[]', seats: 'Int' } } } } },
+  mapName: 'app',
+  model: 'Setting',
+});
+
+toPrisma(
+  { all: [
+    { field: 'key', operator: 'equals', value: 'topics' },
+    { field: 'value', operator: 'contains', value: 'Payroll' },
+  ] },
+  { lens },
+); // value: { array_contains: ['Payroll'] }
+```
+
+The key is held by an exact `equals` in the same `all`, in one around it, or in a lens's `where`.
+Without one, or for a key with no type listed, the column compiles as an untagged one: the answer is
+the same, without the index.
+
+"Has any of" is an `any` of `contains` rules, and "has all of" an `all` of them.
+
+A rule may name the type itself with `coerceType: 'String[]'`. Under a lens it has to agree with the
+tag or the held key. Compiled with a bare `map` nothing checks that: a row holding another type is
+then kept by `notContains` in `check()` and `toSql`, and dropped by Prisma.
+
 ### A value the row doesn't carry
 
 By default `check()` reads an absent path as null, as a column is on the compiled rails.
@@ -1733,7 +1783,7 @@ Composition across chained narrowings is pure intersection: relations are turned
 | `orderRecords(items, orderBy)` | Records sorted by an `OrderBy` exactly as a window orders them on every rail: each key in turn, own-property path reads, `dir` order, NULL or absent last in either direction, ties in input order. Returns a new array. Strings sort in JavaScript code-unit order, which can differ from a database's collation (see [Where the Rails Differ](#where-the-rails-differ)). |
 | `narrowRule(rule, narrowing)` | Composes the user rule with the lens's `where` clauses, injecting each at its anchor in the rule tree. Under an `all`, the clamp goes into the rule's window `filter`, which `check()` evaluates and `toPrisma` folds into the rule (`toSql` compiles no relation arrays). Other rules pass to `check` / `toPrisma` / `toSql`. |
 | `coerceValue(expression, lens)` | Stamps each `distinct` / `min` / `max` / `pick` over a DateTime column with `coerceType: 'DateTime'`, so rows that carry dates as ISO strings (plain JSON) read them as dates. Leaves other kinds (a Decimal `min` / `max` still returns the value as stored), an aggregate that names its own `coerceType`, and one the lens can't type. |
-| `coerceRule(rule, lens)` | Stamps each field rule with its field's `coerceType` from the lens (`Int`, `Float`, `Decimal`, `BigInt`, `DateTime`, `Boolean`, `String`). Leaves date rules, aggregate comparisons, rules that already carry a `coerceType`, and anything below a Json column alone. |
+| `coerceRule(rule, lens)` | Stamps each field rule with its field's `coerceType` from the lens (`Int`, `Float`, `Decimal`, `BigInt`, `DateTime`, `Boolean`, `String`). Leaves date rules, aggregate comparisons, rules that already carry a `coerceType`, and Json columns alone. |
 
 ```ts
 import { coerceRule, Operator } from '@inixiative/json-rules';

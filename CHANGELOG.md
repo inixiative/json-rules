@@ -1,3 +1,11 @@
+## 4.16.0 — a Json column whose type is known
+
+- **`contains` on a Json column tagged `/// @json(type: "String[]")` looks for the list member alone.** Without the tag it looks for text and for a member at once, which no index serves. `notContains`, `notStartsWith`, `notEndsWith` and `notBetween` compile to Prisma on a tagged column; on an untagged one they still throw. Needs `@inixiative/field-map` 0.4.0, which reads the tag.
+- **`/// @json(typeBy: key)` covers a column whose type differs by row.** The map's new `jsonTypes` says what each value of `key` holds: `{ Setting: { value: { topics: 'String[]' } } }`. Under a lens, a rule beside `key equals 'topics'` in the same `all` (or one a clamp holds to it) compiles and is checked as that type. Beside no such `equals`, or for a value with no type listed, the rule compiles as on an untagged column.
+- **A field rule's `coerceType` may name a list, `'String[]'`,** for a tagged Json column. `check()` reads a value that isn't a list as null. Under a lens it must say what the column or its key says.
+- **`validateRuleInLens` refuses an operator a list has no answer for** (`startsWith`, `matches`, `greaterThan`, `between`), on a list column too. It passed the gate and then threw while compiling.
+- New type: `ListKind`.
+
 ## 4.15.6 — lens fixes: names with a dot, and bridges
 
 - **A lens narrows a relation or bridge with a dot in its name** (`crm:Event.payload`). The `where`, `picks` and `omits` written under it were dropped, and `validateNarrowing` accepted the lens, so its reader saw every row and column there. `fieldMapFromJsonSchema` names nested objects this way, so a bridge to one is named so.

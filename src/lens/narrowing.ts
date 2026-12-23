@@ -17,13 +17,13 @@ import { toLensSelectWith } from './lensRows.ts';
 import { narrowAt } from './narrowRule.ts';
 import {
   anchorVisit,
-  clampRefusal,
+  clampIssue,
   hiddenRelationPrefix,
   isSourceSpec,
   LensRefusal,
   labelColumn,
   modelDefault,
-  modelSourceRefusal,
+  modelSourceIssue,
   normalizeGroupBy,
   normalizeSource,
   offPathVisit,
@@ -70,9 +70,9 @@ const validateWhere = (
     if (code === 'unknown_key')
       errors.push({ path: position, code, message: `'${path}' ${message}` });
   // Only the root's own where stands on the root row.
-  const refusal = clampRefusal(condition, position === 'root.where');
-  if (refusal) {
-    errors.push({ path: position, code: refusal.code, message: refusal.message });
+  const issue = clampIssue(condition, position === 'root.where');
+  if (issue) {
+    errors.push({ path: position, ...issue });
     return;
   }
   const seen = new Set<string>();
@@ -549,13 +549,8 @@ const validateNode = (
   if (!visits.isDefault)
     for (const [field, entry] of Object.entries(narrowing.sources ?? {})) {
       if (!isSourceSpec(entry) || entry.from !== 'mapDefaults') continue;
-      const refusal = modelSourceRefusal(composed, visits.parent[0], field);
-      if (refusal)
-        errors.push({
-          path: `${position}.sources.${field}`,
-          code: refusal.code,
-          message: refusal.message,
-        });
+      const issue = modelSourceIssue(composed, visits.parent[0], field);
+      if (issue) errors.push({ path: `${position}.sources.${field}`, ...issue });
     }
 
   for (const [relField, sub] of Object.entries(narrowing.relations ?? {})) {

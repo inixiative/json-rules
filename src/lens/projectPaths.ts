@@ -7,7 +7,8 @@ import {
   clampConditions,
   hiddenRelationPrefix,
   isFieldShown,
-  modelSourceRefusal,
+  LensRefusal,
+  modelSourceIssue,
   type Policy,
   relationHops,
   resolvedVisits,
@@ -117,8 +118,8 @@ const projectVisit = (
   const sourceFrom: ProjectedVisit['sourceFrom'] = {};
   for (const [field, source] of effect.sources) {
     const isPointer = source.pointerLayerIndex !== undefined;
-    const refusal = isPointer ? modelSourceRefusal(policy, at, field) : null;
-    if (refusal) throw refusal;
+    const issue = isPointer ? modelSourceIssue(policy, at, field) : null;
+    if (issue) throw new LensRefusal(issue.message, issue.code);
     if (!isFieldShown(effect, field)) continue;
     sources[field] = source.wheres.map(({ narrowed }) => narrowed);
     const label = shownLabelOrGroupBy(policy, at, source.label);

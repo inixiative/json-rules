@@ -2,7 +2,7 @@ import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { Condition } from '../../types.ts';
 import { narrowAt } from '../narrowRule.ts';
 import { checkConditionAtVisit } from '../validateRuleInLens.ts';
-import { clampRefusal } from './clampRefs.ts';
+import { clampIssue } from './clampRefs.ts';
 import { LensRefusal } from './lensRefusal.ts';
 import type { LayeredWhere, PolicyLayer } from './types.ts';
 
@@ -17,8 +17,8 @@ export const readClamp = (
   at: MapVisit,
   onRootRow = false,
 ): LayeredWhere => {
-  const refusal = clampRefusal(where, onRootRow);
-  if (refusal) throw refusal;
+  const issue = clampIssue(where, onRootRow);
+  if (issue) throw new LensRefusal(issue.message, issue.code);
   if (index === 0) return { where, narrowed: where, layerIndex: index };
   const [unshown] = checkConditionAtVisit(where, above, at);
   if (unshown)

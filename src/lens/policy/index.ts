@@ -1,4 +1,4 @@
-export { clampRefs, clampRefusal } from './clampRefs.ts';
+export { clampIssue, clampRefs } from './clampRefs.ts';
 export { modelDefault } from './layerNodes.ts';
 export {
   hiddenRelationPrefix,
@@ -10,7 +10,7 @@ export {
   resolvePolicyPath,
 } from './lensPath.ts';
 export { LensRefusal } from './lensRefusal.ts';
-export { modelSourceRefusal } from './modelSource.ts';
+export { modelSourceIssue } from './modelSource.ts';
 export { offPathVisit } from './offPath.ts';
 export { orderByIssues } from './orderBy.ts';
 export { anchorVisit, type RelationHop, relationHops, visitsOnPath } from './relationHops.ts';

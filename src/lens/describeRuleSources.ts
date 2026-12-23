@@ -104,18 +104,18 @@ export const describeRuleSources = (
 
   const record = (walked: LensWalk, node: ConditionNode): void => {
     if (walked.jsonSubPath.length > 0) return;
-    const { mapName, modelName, relPath, terminalEffect, terminalFieldName } = walked;
-    if (!terminalEffect.sources.has(terminalFieldName)) return;
+    const { mapName, modelName, relPath, effect, field } = walked;
+    if (!effect.sources.has(field)) return;
 
     const path = [root, ...relPath].join('.');
-    const key = `${path}|${terminalFieldName}`;
+    const key = `${path}|${field}`;
     let entry = out.get(key);
     if (!entry) {
       entry = {
         path,
         mapName,
         model: modelName,
-        field: terminalFieldName,
+        field,
         values: [],
         dynamic: false,
       };

@@ -13,6 +13,8 @@ import type { OrderBy, Row, SortDir } from '../types';
 import { orderRecords } from '../window';
 import { decimalValue } from './decimalValue.ts';
 import {
+  anchorVisit,
+  clampsOf,
   isFieldVisible,
   type Policy,
   resolvePolicy,
@@ -50,7 +52,7 @@ const orderKeyEntry = (policy: Policy, at: MapVisit, field: string): FieldMapEnt
 // A visit's rows in its order, as the database returns them under `toLensSelect`: a Decimal key
 // orders as its number.
 const inVisitOrder = <T>(policy: Policy, at: MapVisit, rows: readonly T[]): readonly T[] => {
-  const order = resolveVisit(policy, at.mapName, at.modelName, at.relPath).orderBy;
+  const order = resolveVisit(policy, at).orderBy;
   if (!order) return rows;
   return orderRecords(rows, order, (row, key) =>
     decimalValue(orderKeyEntry(policy, at, key), readOwnPath(row, key)),
@@ -111,7 +113,7 @@ const mergeTrees = (into: PathTree, from: PathTree): PathTree => {
 };
 
 // The columns a visit's clamps read, relative to its model.
-const clampPaths = (effect: VisitEffect): string[] => effect.whereClauses.flatMap(readPaths);
+const clampPaths = (effect: VisitEffect): string[] => clampsOf(effect).flatMap(readPaths);
 
 // What each visit's sources read, by relation path: the value, its label and axes, and their
 // condition at the visit — below it only: the fetched tree is the path above. A bridged source's
@@ -146,17 +148,11 @@ const readsAt = (reads: SourceReads, at: MapVisit): readonly string[] =>
 
 // The columns a visit's clamps read, with any already asked for below it.
 const clampTree = (policy: Policy, at: MapVisit, below: PathTree | undefined): PathTree =>
-  withPaths(below ?? {}, clampPaths(resolveVisit(policy, at.mapName, at.modelName, at.relPath)));
+  withPaths(below ?? {}, clampPaths(resolveVisit(policy, at)));
 
 // A visit the lens shows (`declared`: its visible columns, the relations turned on), or one only a
 // clamp reads (`paths`: the columns the clamp reads).
 type Mode = 'declared' | 'paths';
-
-const rootVisit = (policy: Policy): MapVisit => ({
-  mapName: policy.lens.mapName,
-  modelName: policy.lens.model,
-  relPath: [],
-});
 
 const childVisit = (
   at: MapVisit,
@@ -171,20 +167,15 @@ const clampWhere = (
   policy: Policy,
   at: MapVisit,
   effect: VisitEffect,
-  options: LensSelectOptions,
+  options: LensSelectOptions | null,
 ): PrismaWhere | undefined => {
-  if (!effect.whereClauses.length) return undefined;
-  const clamp = allOf(effect.whereClauses);
-  assertPrismaCompilable(
-    policy,
-    effect.whereClauses,
-    at,
-    `toLensSelect: the clamp on '${at.relPath.join('.')}'`,
-    false,
-  );
-  if (policy.inspect) return undefined;
-  const plan = compileOrRefuse(`toLensSelect: the clamp on '${at.relPath.join('.')}'`, () =>
-    toPrisma(clamp, {
+  const clamps = clampsOf(effect);
+  if (!clamps.length) return undefined;
+  const on = `toLensSelect: the clamp on '${at.relPath.join('.')}'`;
+  assertPrismaCompilable(policy.lens, clamps, at, on, false);
+  if (!options) return undefined;
+  const plan = compileOrRefuse(on, () =>
+    toPrisma(allOf(clamps), {
       ...options,
       map: policy.lens,
       mapName: at.mapName,
@@ -220,11 +211,11 @@ const selectAt = (
   at: MapVisit,
   mode: Mode,
   extra: PathTree,
-  options: LensSelectOptions,
+  options: LensSelectOptions | null,
   reads: SourceReads,
 ): LensSelect => {
   const fields = modelOf(own(policy.lens.maps, at.mapName), at.modelName)?.fields ?? {};
-  const effect = resolveVisit(policy, at.mapName, at.modelName, at.relPath);
+  const effect = resolveVisit(policy, at);
   const paths =
     mode === 'paths' ? extra : withPaths(extra, [...clampPaths(effect), ...readsAt(reads, at)]);
   const select: LensSelect = {};
@@ -242,10 +233,7 @@ const selectAt = (
     // A relation that is off, and that no clamp reads, is not fetched.
     if (childMode === 'paths' && below === undefined) continue;
     const child = childVisit(at, field, { mapName: at.mapName, modelName: entry.type });
-    const shownList =
-      entry.isList && childMode !== 'paths'
-        ? resolveVisit(policy, child.mapName, child.modelName, child.relPath)
-        : null;
+    const shownList = entry.isList && childMode !== 'paths' ? resolveVisit(policy, child) : null;
     const orderBy = shownList?.orderBy;
     const childSelect = selectAt(
       policy,
@@ -289,13 +277,14 @@ export const toLensSelect = (
   options: LensSelectOptions = {},
 ): LensQuery => toLensSelectWith(resolvePolicy(lensOrNarrowing), options);
 
+/** `options` null: every clamp is checked and none compiles, so no bind, clock or literal is read. */
 export const toLensSelectWith = (
   policy: Policy,
-  options: LensSelectOptions = {},
+  options: LensSelectOptions | null,
   plans: readonly SourcePlan[] = sourcePlansWith(policy),
 ): LensQuery => {
-  const root = rootVisit(policy);
-  const order = resolveVisit(policy, root.mapName, root.modelName, root.relPath).orderBy;
+  const root = anchorVisit(policy.lens);
+  const order = resolveVisit(policy, root).orderBy;
   const select = selectAt(
     policy,
     root,
@@ -352,8 +341,8 @@ const cutRow = (
   options: CheckOptions,
   reads: SourceReads,
 ): Row | null => {
-  const effect = resolveVisit(policy, at.mapName, at.modelName, at.relPath);
-  if (!effect.whereClauses.every((where) => check(where, row, options) === true)) return null;
+  const effect = resolveVisit(policy, at);
+  if (!clampsOf(effect).every((where) => check(where, row, options) === true)) return null;
   const fields = modelOf(own(policy.lens.maps, at.mapName), at.modelName)?.fields ?? {};
   const keep = keepClamps ? withPaths(extra, [...clampPaths(effect), ...readsAt(reads, at)]) : {};
   const out: Row = {};
@@ -405,7 +394,7 @@ export const projectRows = (
   { keepClampColumns = false, ...options }: ProjectRowsOptions = {},
 ): Row[] => {
   const policy = resolvePolicy(lensOrNarrowing);
-  const root = rootVisit(policy);
+  const root = anchorVisit(policy.lens);
   // A viewer's rows carry nothing a source reads.
   const reads = keepClampColumns
     ? sourceReads(policy, sourcePlansWith(policy))

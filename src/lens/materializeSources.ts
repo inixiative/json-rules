@@ -5,7 +5,7 @@ import { type MapVisit, walkMaps } from '../fieldMap/walk';
 import { pathSegments, readOwnPath } from '../scope';
 import { allOf } from '../traverse';
 import type { Row } from '../types';
-import { type Policy, relationHops, resolvePolicy, resolveVisit } from './policy';
+import { clampsOf, type Policy, resolvePolicy, resolveVisit, visitsOnPath } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import {
@@ -80,22 +80,6 @@ export const requireReads = (
   }
 };
 
-/** The visits down a relation path from the lens's anchor, the anchor first. */
-export const visitsOnPath = (
-  policy: Policy,
-  relationPath: string | readonly string[],
-): MapVisit[] => {
-  const anchor = { mapName: policy.lens.mapName, modelName: policy.lens.model, relPath: [] };
-  return [
-    anchor,
-    ...relationHops(policy.lens.maps, anchor, relationPath).hops.map((hop) => ({
-      mapName: hop.map,
-      modelName: hop.model,
-      relPath: hop.relPath,
-    })),
-  ];
-};
-
 // The rows a source's path reaches in a fetched tree, each level's clamps met on the way down —
 // the tree is the path's link, so a hidden row (a to-one one Prisma can't filter, a list one a
 // clamp reads whole) and everything under it drops out here.
@@ -105,10 +89,10 @@ const rowsAtPath = (
   { relPath }: MapVisit,
   options: CheckOptions | undefined,
 ): Row[] => {
-  const levels = visitsOnPath(policy, relPath);
+  const levels = visitsOnPath(policy.lens, relPath);
   const admitted = (level: number, candidates: readonly Row[]): Row[] => {
     const visit = levels[level];
-    const clamps = resolveVisit(policy, visit.mapName, visit.modelName, visit.relPath).whereClauses;
+    const clamps = clampsOf(resolveVisit(policy, visit));
     const where = allOf(clamps);
     const reads = clamps.flatMap(readPaths);
     const at = [policy.lens.model, ...relPath.slice(0, level)].join('.');

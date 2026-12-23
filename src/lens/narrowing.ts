@@ -1,7 +1,7 @@
 import { fieldOf, modelOf, own } from '@inixiative/field-map';
 import { declaredEnumValues, isRelationEntry } from '../fieldMap/entry';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { relationTargetOf } from '../fieldMap/walk.ts';
+import { type MapVisit, relationTargetOf } from '../fieldMap/walk.ts';
 import { formatPathSegments } from '../scope';
 import type { Condition } from '../types.ts';
 import {
@@ -16,29 +16,28 @@ import { collectChain, getLensRoot } from './chain.ts';
 import { toLensSelectWith } from './lensRows.ts';
 import { narrowAt } from './narrowRule.ts';
 import {
-  allowedEnumValues,
-  clampRefs,
+  anchorVisit,
+  clampRefusal,
   declaresModelSource,
-  escapingClampRef,
   hiddenHop,
-  intersectStringSet,
   isSourceSpec,
   LensRefusal,
-  misanchoredPath,
+  layerOver,
+  modelDefault,
   normalizeGroupBy,
   normalizeSource,
   OFF_PATH,
   orderByIssues,
   type Policy,
-  resolvePolicy,
+  policyAbove,
   resolveVisit,
   type ShownVisit,
+  shownSourceRead,
   shownVisits,
-  sourceReadsVisible,
   undeclaredModelSource,
 } from './policy';
 import { projectModelsWith } from './projectModels.ts';
-import { lensVisitWith, projectPathsWith } from './projectPaths.ts';
+import { lensVisitWith } from './projectPaths.ts';
 import { type SourcePlan, sourcePlansWith, toOnePathError } from './sourceOptions.ts';
 import type {
   EnumNarrowing,
@@ -49,10 +48,15 @@ import type {
 } from './types.ts';
 import { checkConditionAtVisit } from './validateRuleInLens.ts';
 
-/** A visit of the PARENT surface a `where` is validated at: the where's own model, reached
- * at `relPath` (a declared path, `[]` for the anchor, or `OFF_PATH` for the model-intrinsic
- * visit a model default gets everywhere else). */
-type WhereVisit = { mapName: string; modelName: string; relPath: readonly string[] };
+/** The layer being checked, and what it reads: `above`, what its parent shows. */
+type LayerCheck = {
+  current: LensNarrowing;
+  above: Policy;
+  /** The layer over its parent, as a reader of it sees it. */
+  composed: Policy;
+  /** The same for what it shows alone: where the layer applies, before its clamps are checked. */
+  shape: Policy;
+};
 
 // A where filters incoming rows, so its refs must resolve on the parent surface at the visit it
 // is anchored to — never against this layer's own picks/omits, and never against a re-anchored
@@ -61,8 +65,8 @@ type WhereVisit = { mapName: string; modelName: string; relPath: readonly string
 // may cross any relation; in a later layer only what the parent exposes.
 const validateWhere = (
   condition: Condition | undefined,
-  parentPolicy: Policy,
-  visits: readonly WhereVisit[],
+  above: Policy,
+  visits: readonly MapVisit[],
   position: string,
   errors: ValidationIssue[],
 ): void => {
@@ -70,32 +74,15 @@ const validateWhere = (
   for (const { path, code, message } of validateRule(condition).errors)
     if (code === 'unknown_key')
       errors.push({ path: position, code, message: `'${path}' ${message}` });
-  // A bare value path reads the root row: only the root clamp stands on it.
-  const refs = clampRefs(condition);
-  const bare = position === 'root.where' ? null : refs.bare;
-  if (bare !== null) {
-    errors.push({
-      path: position,
-      code: 'invalid_value_source',
-      message: misanchoredPath(bare).message,
-    });
-    return;
-  }
-  const { escaping } = refs;
-  if (escaping !== null) {
-    errors.push({
-      path: position,
-      code: 'scope_out_of_bounds',
-      message: escapingClampRef(escaping).message,
-    });
+  // Only the root's own where stands on the root row.
+  const refusal = clampRefusal(condition, position === 'root.where');
+  if (refusal) {
+    errors.push({ path: position, code: refusal.code, message: refusal.message });
     return;
   }
   const seen = new Set<string>();
-  // The first narrowing's clamps read the menu — any relation; a later layer's read only what its
-  // parent exposes, or a delegate's `where` would probe what it can't see.
-  const clamp: Policy = { ...parentPolicy, clamp: parentPolicy.chain.length === 0 };
-  for (const { mapName, modelName, relPath } of visits) {
-    for (const v of checkConditionAtVisit(condition, clamp, mapName, modelName, relPath)) {
+  for (const at of visits) {
+    for (const v of checkConditionAtVisit(condition, above, at)) {
       // The gate's own code carries through: what is wrong, not only that something is.
       const message = v.message.startsWith(`'${v.path}'`) ? v.message : `'${v.path}' ${v.message}`;
       if (seen.has(message)) continue;
@@ -106,31 +93,28 @@ const validateWhere = (
 };
 
 // A label or axis is client-visible option data: at every visit the node applies to, it may cross
-// only relations the lens declares there, and read only what the layers after its earliest
-// declaration show (`sourceReadsVisible`, the rule projectLens enforces). The declaring layer
-// itself stays free to source a column it hides — visibility ≠ materialization within one layer.
+// only relations the lens shows there, and read only what every layer but the one that set it shows
+// (`shownSourceRead`, the rule projectLens enforces). That layer stays free to source a column it
+// hides — visibility ≠ materialization within one layer.
 const validateSourceTargetVisibility = (
   narrowing: ModelNarrowing | ModelDefaultNarrowing,
-  current: LensNarrowing,
-  parentPolicy: Policy,
-  visits: readonly WhereVisit[],
+  policy: Policy,
+  visits: readonly MapVisit[],
   position: string,
   errors: ValidationIssue[],
 ): void => {
-  const policy: Policy = { ...parentPolicy, chain: [...parentPolicy.chain, current] };
   const reported = new Set<string>();
   for (const at of visits) {
-    const effect = resolveVisit(policy, at.mapName, at.modelName, at.relPath);
+    const effect = resolveVisit(policy, at);
     for (const [field, entry] of Object.entries(narrowing.sources ?? {})) {
       const spec = normalizeSource(entry);
       for (const kind of ['label', 'groupBy'] as const) {
         if (spec[kind] === undefined || reported.has(`${field}|${kind}`)) continue;
         // The value in force is what's checked; only the node that set it is at fault.
         const declared = kind === 'label' ? spec.label : normalizeGroupBy(spec.groupBy);
-        const inForce =
-          kind === 'label' ? effect.sourceLabels.get(field) : effect.sourceGroupBys.get(field);
-        if (JSON.stringify(declared) !== JSON.stringify(inForce)) continue;
-        const paths = typeof inForce === 'string' ? [inForce] : (inForce ?? []);
+        const inForce = effect.sources.get(field)?.[kind];
+        if (JSON.stringify(declared) !== JSON.stringify(inForce?.value)) continue;
+        const paths = [declared ?? []].flat();
         const off = paths.map((path) => hiddenHop(policy, at, path)).find((hop) => hop !== null);
         if (off) {
           reported.add(`${field}|${kind}`);
@@ -141,7 +125,7 @@ const validateSourceTargetVisibility = (
           });
           continue;
         }
-        if (sourceReadsVisible(policy, effect, at, field, kind)) continue;
+        if (shownSourceRead<string | string[]>(policy, at, inForce) !== undefined) continue;
         reported.add(`${field}|${kind}`);
         errors.push({
           path: `${position}.sources.${field}`,
@@ -175,15 +159,15 @@ const hiddenBy = (
 // `where`'s rule: never this layer's own picks / omits).
 const validateOrderBy = (
   orderBy: unknown,
-  parentPolicy: Policy,
-  visits: readonly WhereVisit[],
+  above: Policy,
+  visits: readonly MapVisit[],
   position: string,
   errors: ValidationIssue[],
 ): void => {
   if (orderBy === undefined) return;
   const seen = new Set<string>();
   for (const visit of visits)
-    for (const issue of orderByIssues(orderBy, parentPolicy, visit, `${position}.orderBy`)) {
+    for (const issue of orderByIssues(orderBy, above, visit, `${position}.orderBy`)) {
       const key = `${issue.path}|${issue.code}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -202,8 +186,8 @@ const validateModelNode = (
   enumRegistry: Record<string, readonly string[]> | undefined,
   position: string,
   errors: ValidationIssue[],
-  parentPolicy: Policy,
-  whereVisits: readonly WhereVisit[],
+  above: Policy,
+  whereVisits: readonly MapVisit[],
   isDefault = false,
 ): void => {
   // Picks name columns and omits may always name relations: only omitting a column beside picks
@@ -289,8 +273,8 @@ const validateModelNode = (
     validateEnumOp('enumOmits', field, vals);
   }
 
-  validateWhere(narrowing.where, parentPolicy, whereVisits, `${position}.where`, errors);
-  validateOrderBy(narrowing.orderBy, parentPolicy, whereVisits, position, errors);
+  validateWhere(narrowing.where, above, whereVisits, `${position}.where`, errors);
+  validateOrderBy(narrowing.orderBy, above, whereVisits, position, errors);
 
   for (const [field, entry] of Object.entries(narrowing.sources ?? {})) {
     const sourced = own(modelFields, field);
@@ -346,7 +330,7 @@ const validateModelNode = (
     const dottedLabel = spec.label?.includes('.') ? spec.label : undefined;
     if (spec.label !== undefined) {
       if (dottedLabel) {
-        const err = toOnePathError(dottedLabel, maps, mapName, modelName, 'label');
+        const err = toOnePathError(dottedLabel, maps, { mapName, modelName }, 'label');
         if (err)
           errors.push({
             path: `${position}.sources.${field}`,
@@ -384,7 +368,7 @@ const validateModelNode = (
     }
     if (axes !== undefined) {
       for (const axis of axes) {
-        const err = toOnePathError(axis, maps, mapName, modelName, 'groupBy');
+        const err = toOnePathError(axis, maps, { mapName, modelName }, 'groupBy');
         if (err)
           errors.push({
             path: `${position}.sources.${field}`,
@@ -408,7 +392,7 @@ const validateModelNode = (
         }
       }
     }
-    validateWhere(spec.where, parentPolicy, whereVisits, `${position}.sources.${field}`, errors);
+    validateWhere(spec.where, above, whereVisits, `${position}.sources.${field}`, errors);
   }
 };
 
@@ -429,19 +413,11 @@ const validateDefaultsEnums = (
       });
       continue;
     }
-    let inheritedPicks: Set<string> | null = null;
-    const inheritedOmits = new Set<string>();
-    for (const anc of ancestorEnumNarrowings) {
-      const a = anc[enumName];
-      if (!a) continue;
-      if (a.picks) inheritedPicks = intersectStringSet(inheritedPicks, a.picks);
-      if (a.omits) for (const v of a.omits) inheritedOmits.add(v);
-    }
-    const isInheritedVisible = (v: string): boolean => {
-      if (inheritedOmits.has(v)) return false;
-      if (inheritedPicks && !inheritedPicks.has(v)) return false;
-      return true;
-    };
+    const isInheritedVisible = (v: string): boolean =>
+      ancestorEnumNarrowings.every((ancestor) => {
+        const { picks, omits } = ancestor[enumName] ?? {};
+        return (!picks || picks.includes(v)) && !omits?.includes(v);
+      });
     for (const v of enumN.picks ?? []) {
       if (!registryVals.includes(v)) {
         errors.push({
@@ -481,20 +457,20 @@ const validateDefaultsEnums = (
 const validateEnumInheritance = (
   narrowing: ModelDefaultNarrowing | ModelNarrowing,
   inherited: Policy,
-  at: WhereVisit,
+  at: MapVisit,
   modelFields: Record<string, FieldMapEntry>,
   enumRegistry: Record<string, readonly string[]> | undefined,
   position: string,
   errors: ValidationIssue[],
 ): void => {
-  const effect = resolveVisit(inherited, at.mapName, at.modelName, at.relPath);
+  const { values } = resolveVisit(inherited, at);
   for (const op of ['enumPicks', 'enumOmits'] as const)
-    for (const [field, values] of Object.entries(narrowing[op] ?? {})) {
+    for (const [field, named] of Object.entries(narrowing[op] ?? {})) {
       const entry = own(modelFields, field);
       if (entry?.kind !== 'enum') continue;
       const declared = declaredEnumValues(entry, enumRegistry) ?? [];
-      const allowed = allowedEnumValues(effect, field) ?? declared;
-      for (const v of values)
+      const allowed = values.get(field) ?? declared;
+      for (const v of named)
         if (declared.includes(v) && !allowed.includes(v))
           errors.push({
             path: `${position}.${op}.${field}`,
@@ -507,40 +483,34 @@ const validateEnumInheritance = (
 // Where a node applies: the parent's visits it narrows (its `where` resolves there, and a relation it
 // names must be shown there), the composed lens's visits (where its labels and axes are shown), and
 // whether it is a model default (its `where` resolves at the model-intrinsic visit too).
-type NodeVisits = { parent: WhereVisit[]; composed: WhereVisit[]; isDefault: boolean };
+type NodeVisits = { parent: MapVisit[]; composed: MapVisit[]; isDefault: boolean };
 
-const across = (visits: readonly WhereVisit[], relation: string, target: string, map: string) =>
+const across = (visits: readonly MapVisit[], relation: string, target: string, map: string) =>
   visits.map((v) => ({ mapName: map, modelName: target, relPath: [...v.relPath, relation] }));
 
 const validateNode = (
   narrowing: ModelNarrowing,
   ancestorChain: ModelNarrowing[],
-  current: LensNarrowing,
+  check: LayerCheck,
   chain: LensNarrowing[],
   maps: Record<string, LensFieldMap>,
   mapName: string,
   modelName: string,
   position: string,
   errors: ValidationIssue[],
-  parentPolicy: Policy,
   visits: NodeVisits,
 ): void => {
+  const { current, above, composed, shape } = check;
   const fieldMap = own(maps, mapName);
   const model = modelOf(fieldMap, modelName);
   if (!model) return;
   const isFirst = chain.length === 0;
-  // The lens this layer composes, its clamps not yet vetted: where they apply.
-  const unvetted: Policy = {
-    ...parentPolicy,
-    chain: [...parentPolicy.chain, current],
-    unvetted: true,
-  };
 
   const sameLayerDefaultsForModel = visits.isDefault
     ? undefined
-    : own(own(current.mapDefaults, mapName)?.models, modelName);
+    : modelDefault(current, { mapName, modelName });
   const ancestorDefaultsForModel = chain
-    .map((a) => own(own(a.mapDefaults, mapName)?.models, modelName))
+    .map((a) => modelDefault(a, { mapName, modelName }))
     .filter((x): x is ModelDefaultNarrowing => x !== undefined);
   const synthAncestors = [...ancestorDefaultsForModel, ...ancestorChain];
   const intrinsic = { mapName, modelName, relPath: OFF_PATH };
@@ -556,25 +526,22 @@ const validateNode = (
     fieldMap?.enums,
     position,
     errors,
-    parentPolicy,
-    // The first narrowing's clamps read the menu, at every visit including the model's own; a
-    // later layer's are checked where they apply — the visits the lens it composes shows.
-    isFirst ? (visits.isDefault ? [intrinsic, ...visits.parent] : visits.parent) : visits.composed,
+    above,
+    // The first narrowing's clamps read the menu, which shows a model alike at every visit; a later
+    // layer's are checked where they apply: the visits the lens it composes shows.
+    isFirst ? [intrinsic] : visits.composed,
     visits.isDefault,
   );
 
   validateEnumInheritance(
     narrowing,
     visits.isDefault
-      ? parentPolicy
-      : {
-          ...parentPolicy,
-          chain: [
-            ...parentPolicy.chain,
-            { parent: current.parent, mapDefaults: current.mapDefaults },
-          ],
-          unvetted: true,
-        },
+      ? above
+      : layerOver(
+          above,
+          { parent: current.parent, mapDefaults: current.mapDefaults },
+          { shapeOnly: true },
+        ),
     visits.isDefault ? intrinsic : (visits.parent[0] ?? intrinsic),
     model.fields,
     fieldMap?.enums,
@@ -582,28 +549,19 @@ const validateNode = (
     errors,
   );
 
-  validateSourceTargetVisibility(
-    narrowing,
-    current,
-    parentPolicy,
-    visits.composed,
-    position,
-    errors,
-  );
+  validateSourceTargetVisibility(narrowing, composed, visits.composed, position, errors);
 
   // A path source that offers its model's own source needs one declared in some layer.
-  const composed: Policy = { ...parentPolicy, chain: [...parentPolicy.chain, current] };
   if (!visits.isDefault)
     for (const [field, entry] of Object.entries(narrowing.sources ?? {})) {
       if (!isSourceSpec(entry) || entry.from !== 'mapDefaults') continue;
-      if (!declaresModelSource(composed, mapName, modelName, field))
+      if (!declaresModelSource(composed, { mapName, modelName }, field))
         errors.push({
           path: `${position}.sources.${field}`,
           code: 'invalid_source',
           message: undeclaredModelSource(
-            [getLensRoot(current).model, ...(visits.parent[0]?.relPath ?? [])].join('.'),
-            mapName,
-            modelName,
+            [above.lens.model, ...(visits.parent[0]?.relPath ?? [])].join('.'),
+            { mapName, modelName },
             field,
           ).message,
         });
@@ -631,10 +589,8 @@ const validateNode = (
     // narrows only what its parent shows — on a model default, wherever the parent visits it.
     // A path node's relation must be shown at its visit; a model default's at one or more of the
     // model's visits (where the tree doesn't cross it, restating it narrows nothing).
-    const shown = (v: WhereVisit) =>
-      resolveVisit(parentPolicy, v.mapName, v.modelName, v.relPath).relations.has(relField);
-    const shownComposed = (v: WhereVisit) =>
-      resolveVisit(unvetted, v.mapName, v.modelName, v.relPath).relations.has(relField);
+    const shown = (at: MapVisit) => resolveVisit(above, at).relations.has(relField);
+    const shownComposed = (at: MapVisit) => resolveVisit(shape, at).relations.has(relField);
     if (!isFirst && !(visits.isDefault ? visits.parent.some(shown) : visits.parent.every(shown))) {
       errors.push({
         path: `${position}.relations`,
@@ -665,14 +621,13 @@ const validateNode = (
     validateNode(
       sub,
       childAncestorChain,
-      current,
+      check,
       chain,
       maps,
       target.mapName,
       target.modelName,
       `${position}.relations.${relField}`,
       errors,
-      parentPolicy,
       {
         parent: across(
           visits.isDefault ? visits.parent.filter(shown) : visits.parent,
@@ -713,9 +668,12 @@ export const validateNarrowing = (narrowing: LensNarrowing): ValidationResult =>
 const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssue[]): void => {
   const set = getLensRoot(narrowing);
   const ancestors = collectChain(narrowing.parent);
-  const parentPolicy = resolvePolicy(narrowing.parent);
-  const parentVisits = shownVisits(parentPolicy);
-  // The visits this layer's model defaults apply at on the lens it composes.
+  const above = policyAbove(narrowing);
+  const composed = layerOver(above, narrowing);
+  const shape = layerOver(above, narrowing, { shapeOnly: true });
+  const check: LayerCheck = { current: narrowing, above, composed, shape };
+  // The menu has no visits of its own: it shows a model alike everywhere.
+  const parentVisits = above.layer ? shownVisits(above) : [];
   // A clamp the runtime refuses stops only the part of the check that applies it; the rest runs.
   const refusals: LensRefusal[] = [];
   const guarded = (check: () => void): void => {
@@ -726,15 +684,8 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
       refusals.push(error);
     }
   };
-  let composed: ShownVisit[] | null = null;
-  const composedVisits = (): ShownVisit[] => {
-    composed ??= shownVisits({
-      ...parentPolicy,
-      chain: [...parentPolicy.chain, narrowing],
-      unvetted: true,
-    });
-    return composed;
-  };
+  // The visits this layer's model defaults apply at on the lens it composes.
+  const composedVisits = shownVisits(shape);
 
   for (const [mapName, defaults] of Object.entries(narrowing.mapDefaults ?? {})) {
     const fieldMap = own(set.maps, mapName);
@@ -758,7 +709,7 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
         continue;
       }
       const ancestorDefaultsForModel = ancestors
-        .map((anc) => own(own(anc.mapDefaults, mapName)?.models, modelName))
+        .map((anc) => modelDefault(anc, { mapName, modelName }))
         .filter((x): x is ModelDefaultNarrowing => x !== undefined);
       // A model default applies at EVERY visit of the model: the model-intrinsic (off-path)
       // visit plus each visit of it the parent shows; its labels show at the composed lens's.
@@ -766,23 +717,18 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
         visits
           .map(({ at }) => at)
           .filter((at) => at.mapName === mapName && at.modelName === modelName);
-      let composedOfModel: WhereVisit[] = [];
-      guarded(() => {
-        composedOfModel = of(composedVisits());
-      });
       guarded(() =>
         validateNode(
           dflt,
           ancestorDefaultsForModel,
-          narrowing,
+          check,
           ancestors,
           set.maps,
           mapName,
           modelName,
           `mapDefaults.${mapName}.models.${modelName}`,
           errors,
-          parentPolicy,
-          { parent: of(parentVisits), composed: composedOfModel, isDefault: true },
+          { parent: of(parentVisits), composed: of(composedVisits), isDefault: true },
         ),
       );
     }
@@ -812,19 +758,18 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
       const ancestorChainForRoot = ancestors
         .map((anc) => anc.root)
         .filter((x): x is ModelNarrowing => x !== undefined);
-      const anchor = { mapName: lensMapName, modelName: lensModel, relPath: [] };
+      const anchor = anchorVisit(set);
       guarded(() =>
         validateNode(
           narrowing.root as ModelNarrowing,
           ancestorChainForRoot,
-          narrowing,
+          check,
           ancestors,
           set.maps,
           lensMapName,
           lensModel,
           'root',
           errors,
-          parentPolicy,
           { parent: [anchor], composed: [anchor], isDefault: false },
         ),
       );
@@ -836,23 +781,18 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
   // The postures, run as the runtime runs them, their refusals collected: the projection by path
   // and by model, a visit at each shown path, the source plans, the fetch select, and a rule
   // reaching each shown visit narrowed. Nothing compiles, so no binding, clock or literal is read.
-  const inspect: Policy = {
-    ...parentPolicy,
-    chain: [...parentPolicy.chain, narrowing],
-    inspect: true,
-  };
-  let plans: SourcePlan[] | undefined;
+  let plans: SourcePlan[] = [];
   guarded(() => {
-    plans = sourcePlansWith(inspect, projectPathsWith(inspect));
+    plans = sourcePlansWith(composed);
   });
-  guarded(() => projectModelsWith(inspect));
+  guarded(() => projectModelsWith(composed));
   // Planned once: the fetch select reads what the plans read.
-  guarded(() => toLensSelectWith(inspect, {}, plans));
+  guarded(() => toLensSelectWith(composed, null, plans));
   guarded(() => {
-    const shown = new Map<string, WhereVisit>();
-    for (const { at } of composedVisits()) {
+    const shown = new Map<string, MapVisit>();
+    for (const { at } of composedVisits) {
       shown.set(at.relPath.join('.'), at);
-      guarded(() => lensVisitWith(inspect, formatPathSegments(at.relPath)));
+      guarded(() => lensVisitWith(composed, formatPathSegments(at.relPath)));
       // A rule reaching the visit from the one above: its clamps injected as a rule's are — re-rooted
       // across a to-one relation, into the array condition across a to-many one.
       const relation = at.relPath.at(-1);
@@ -863,7 +803,7 @@ const collectNarrowingIssues = (narrowing: LensNarrowing, errors: ValidationIssu
       const reach: Condition = entry?.isList
         ? ({ field, arrayOperator: 'any', condition: true } as Condition)
         : { field, operator: 'exists' };
-      guarded(() => narrowAt(reach, inspect, from));
+      guarded(() => narrowAt(reach, composed, from));
     }
   });
   for (const refusal of refusals)

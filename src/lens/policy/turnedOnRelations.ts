@@ -1,82 +1,84 @@
-import { KEY_SEPARATOR, modelOf, own, separatedKey } from '@inixiative/field-map';
+import { modelOf, own, separatedKey } from '@inixiative/field-map';
 import { type MapVisit, relationTargetOf } from '../../fieldMap/walk.ts';
 import type { Lens, LensNarrowing } from '../types.ts';
-import { follow, layerNodes, visitTrail } from './layerNodes.ts';
-import type { DefaultTree, Policy } from './types.ts';
+import { layerNodes, nodeBelow } from './layerNodes.ts';
+import { visitsOnPath } from './relationHops.ts';
+import type { DefaultTree, PolicyLayer } from './types.ts';
 
-/**
- * The tree the first narrowing's model defaults grow under a spelled node: breadth-first, each
- * model at most once — at its nearest reach, ties to the earlier parent and then the relation
- * declared first — never one already on the spelled path. Its own `omits` cut an edge; a relation
- * the spelled node spells is not a tree edge (the spelled path follows it). Computed once per
- * spelled node and API call.
- */
-const defaultTree = (
-  lens: Lens,
-  origin: LensNarrowing,
-  spelled: MapVisit,
-  byNode: Map<string, DefaultTree>,
-): DefaultTree => {
-  const node = follow(origin.root, spelled.relPath);
-  const key = [
-    separatedKey(...spelled.relPath),
-    separatedKey(...Object.keys(node?.relations ?? {})),
-    separatedKey(...(node?.omits ?? [])),
-  ].join(`${KEY_SEPARATOR}${KEY_SEPARATOR}`);
-  const cached = byNode.get(key);
-  if (cached) return cached;
-  const tree: DefaultTree = new Map();
-  const policy: Policy = { lens, chain: [origin], origin };
-  const trail = visitTrail(policy, spelled) ?? [spelled];
-  const seen = new Set(trail.map((visit) => `${visit.mapName}:${visit.modelName}`));
-  const queue: { at: MapVisit; below: string[] }[] = [{ at: spelled, below: [] }];
-  while (queue.length > 0) {
-    const { at, below } = queue.shift() as (typeof queue)[number];
-    const fields = modelOf(own(lens.maps, at.mapName), at.modelName)?.fields ?? {};
-    const { passed, own: ownDefault, path } = layerNodes(origin, at, visitTrail(policy, at));
-    const defaults = [...passed, ownDefault];
-    const turnedOn = new Set(defaults.flatMap((node) => Object.keys(node?.relations ?? {})));
-    const omitted = new Set([...defaults, path].flatMap((node) => node?.omits ?? []));
-    const crossed: string[] = [];
-    for (const [relation, entry] of Object.entries(fields)) {
-      if (!turnedOn.has(relation) || omitted.has(relation)) continue;
-      if (path?.relations !== undefined && Object.hasOwn(path.relations, relation)) continue;
-      const target = relationTargetOf(entry, at.mapName);
-      if (!target || !modelOf(own(lens.maps, target.mapName), target.modelName)) continue;
-      const model = `${target.mapName}:${target.modelName}`;
-      if (seen.has(model)) continue;
-      seen.add(model);
-      crossed.push(relation);
-      queue.push({
-        at: { ...target, relPath: [...at.relPath, relation] },
-        below: [...below, relation],
-      });
-    }
-    tree.set(below.join('.'), crossed);
-  }
-  byNode.set(key, tree);
-  return tree;
+const modelKey = ({ mapName, modelName }: Omit<MapVisit, 'relPath'>): string =>
+  separatedKey(mapName, modelName);
+
+const plantTree = (lens: Lens, spelledPath: readonly string[]): DefaultTree => {
+  const spelled = visitsOnPath(lens, spelledPath);
+  return {
+    edges: new Map(),
+    entered: new Set(spelled.map(modelKey)),
+    queue: spelled.slice(-1),
+  };
 };
 
-/** The relations the first narrowing turns on at a visit: those its path spells there, and the
- *  default-tree edges below the nearest spelled node. */
-export const turnedOnAt = (
-  policy: Policy,
-  origin: LensNarrowing,
+// Reads the next visit of a tree: the relations its model defaults turn on, less those the layer
+// omits there, those a path spells (the spelled path follows them) and those to a model already in.
+const growTree = (lens: Lens, narrowing: LensNarrowing, tree: DefaultTree): void => {
+  const at = tree.queue.shift() as MapVisit;
+  const nodes = layerNodes(lens, narrowing, at);
+  const relationsIn = (path: boolean) =>
+    new Set(
+      nodes
+        .filter(({ place }) => (place === 'path') === path)
+        .flatMap(({ node }) => Object.keys(node.relations ?? {})),
+    );
+  const turnedOn = relationsIn(false);
+  const spelled = relationsIn(true);
+  const omitted = new Set(nodes.flatMap(({ node }) => node.omits ?? []));
+  const crossed: string[] = [];
+  const fields = modelOf(own(lens.maps, at.mapName), at.modelName)?.fields ?? {};
+  for (const [relation, entry] of Object.entries(fields)) {
+    if (!turnedOn.has(relation) || spelled.has(relation) || omitted.has(relation)) continue;
+    const target = relationTargetOf(entry, at.mapName);
+    if (!target || !modelOf(own(lens.maps, target.mapName), target.modelName)) continue;
+    if (tree.entered.has(modelKey(target))) continue;
+    tree.entered.add(modelKey(target));
+    tree.queue.push({ ...target, relPath: [...at.relPath, relation] });
+    crossed.push(relation);
+  }
+  tree.edges.set(separatedKey(...at.relPath), crossed);
+};
+
+/**
+ * The relations model defaults turn on at a visit below a spelled node (the anchor, or a path
+ * spelled under `root`). They grow a tree under each, breadth-first: each model at most once — at
+ * its nearest reach, ties to the earlier parent and then the relation declared first — and never
+ * one already on the spelled path. It grows no deeper than the visit asked for.
+ */
+const treeRelations = (
+  lens: Lens,
+  { narrowing, trees }: PolicyLayer,
+  spelledPath: readonly string[],
   at: MapVisit,
-  trail: readonly MapVisit[] | null,
-): string[] => {
-  // Off the anchor's paths (a model's own visit), its defaults' relations — no tree applies.
-  if (!trail) return Object.keys(layerNodes(origin, at, null).own?.relations ?? {});
-  let spelledDepth = at.relPath.length;
-  while (spelledDepth > 0 && follow(origin.root, at.relPath.slice(0, spelledDepth)) === undefined)
-    spelledDepth--;
-  const spelledAt = { ...trail[spelledDepth], relPath: at.relPath.slice(0, spelledDepth) };
-  const tree = defaultTree(policy.lens, origin, spelledAt, policy.memo?.trees ?? new Map());
-  const below = tree.get(at.relPath.slice(spelledDepth).join('.')) ?? [];
-  const spelled =
-    spelledDepth === at.relPath.length
-      ? Object.keys(follow(origin.root, at.relPath)?.relations ?? {})
-      : [];
-  return [...spelled, ...below];
+): readonly string[] => {
+  const treeKey = separatedKey(...spelledPath);
+  const tree = trees.get(treeKey) ?? plantTree(lens, spelledPath);
+  trees.set(treeKey, tree);
+  const visitKey = separatedKey(...at.relPath);
+  while (!tree.edges.has(visitKey) && tree.queue[0]?.relPath.length <= at.relPath.length)
+    growTree(lens, narrowing, tree);
+  return tree.edges.get(visitKey) ?? [];
+};
+
+/** The relations the first narrowing turns on at a visit: those its path spells there, and those
+ *  its model defaults turn on below the nearest spelled node. */
+export const turnedOnRelations = (
+  lens: Lens,
+  layer: PolicyLayer,
+  at: MapVisit,
+): readonly string[] => {
+  const { root } = layer.narrowing;
+  let depth = at.relPath.length;
+  while (depth > 0 && !nodeBelow(root, at.relPath.slice(0, depth))) depth--;
+  const spelledHere = depth === at.relPath.length ? nodeBelow(root, at.relPath)?.relations : {};
+  return [
+    ...Object.keys(spelledHere ?? {}),
+    ...treeRelations(lens, layer, at.relPath.slice(0, depth), at),
+  ];
 };

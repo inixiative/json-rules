@@ -2,15 +2,14 @@ import { isJsonEntry } from '../../fieldMap/entry';
 import { type MapVisit, relationTargetOf } from '../../fieldMap/walk.ts';
 import { readScopeRef } from '../../scope';
 import { type LensWalk, lensPathEnd, unresolvedIssue } from './lensPath.ts';
+import { anchorVisit } from './relationHops.ts';
 import type { Policy } from './types.ts';
 
 /** Where a rule visit stands: a model reached through the lens, or open inside a Json value. */
 export type VisitScope = MapVisit & { open: boolean };
 
-export const lensRootScope = (policy: Policy): VisitScope => ({
-  mapName: policy.lens.mapName,
-  modelName: policy.lens.model,
-  relPath: [],
+export const lensRootScope = ({ lens }: Policy): VisitScope => ({
+  ...anchorVisit(lens),
   open: false,
 });
 
@@ -48,7 +47,7 @@ export const stepIntoField = (
   const open = isJsonEntry(walked.entry);
   const relation = relationTargetOf(walked.entry, walked.mapName);
   const next = relation
-    ? { ...relation, relPath: [...walked.relPath, walked.terminalFieldName], open }
+    ? { ...relation, relPath: [...walked.relPath, walked.field], open }
     : { ...target.scope, open };
   return { from: target.scope, next, walked };
 };

@@ -10,15 +10,17 @@ import { allOf, conjuncts } from '../traverse';
 import type { Condition, Row } from '../types';
 import { narrowAt, prefixConditionFields } from './narrowRule.ts';
 import {
+  clampsOf,
   LensRefusal,
   type Policy,
   relationHops,
   resolvePolicy,
   resolveVisit,
   shownVisits,
+  visitsOnPath,
 } from './policy';
 import { assertPrismaCompilable } from './prismaCompileRefusal.ts';
-import type { PathProjection, ProjectedVisit } from './projectPaths.ts';
+import type { ProjectedVisit } from './projectPaths.ts';
 import { projectPathsWith } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import type { Lens, LensNarrowing } from './types.ts';
@@ -29,8 +31,7 @@ import type { Lens, LensNarrowing } from './types.ts';
 export const toOnePathError = (
   path: string,
   maps: Record<string, LensFieldMap>,
-  mapName: string,
-  modelName: string,
+  { mapName, modelName }: Omit<MapVisit, 'relPath'>,
   kind: 'groupBy' | 'label',
 ): string | null => {
   const segments = pathSegments(path);
@@ -39,10 +40,10 @@ export const toOnePathError = (
   if (toMany) return `${kind} cannot traverse to-many relation '${segments[hops.indexOf(toMany)]}'`;
   if (hops.length === segments.length)
     return `${kind} must end on a scalar column, '${segments.at(-1)}' is a relation`;
-  const at = hops.at(-1) ?? { map: mapName, model: modelName };
+  const at = hops.at(-1) ?? { mapName, modelName };
   const seg = segments[hops.length];
-  const entry = fieldOf(own(maps, at.map), at.model, seg);
-  if (!entry) return `${kind} segment '${seg}' not on model '${at.model}'`;
+  const entry = fieldOf(own(maps, at.mapName), at.modelName, seg);
+  if (!entry) return `${kind} segment '${seg}' not on model '${at.modelName}'`;
   if (isRelationEntry(entry)) return `${kind} relation '${seg}' has no resolvable target`;
   return hops.length === segments.length - 1 ? null : `${kind} segment '${seg}' is not a relation`;
 };
@@ -59,29 +60,23 @@ export const toOnePathError = (
  */
 const foldPathGuards = (
   policy: Policy,
-  mapName: string,
-  modelName: string,
-  baseRelPath: readonly string[],
+  from: MapVisit,
   dotted: string,
   kind: 'groupBy' | 'label',
   seen: Set<string>,
   out: Condition[],
 ): void => {
-  const problem = toOnePathError(dotted, policy.lens.maps, mapName, modelName, kind);
+  const problem = toOnePathError(dotted, policy.lens.maps, from, kind);
   if (problem) throw new LensRefusal(`${kind} '${dotted}': ${problem}`, 'invalid_source');
   // The last segment is the column; guards live on the traversed models.
-  const { hops } = relationHops(
-    policy.lens.maps,
-    { mapName, modelName, relPath: baseRelPath },
-    dotted,
-  );
+  const { hops } = relationHops(policy.lens.maps, from, dotted);
   const crossed = hops.slice(0, pathSegments(dotted).length - 1);
   for (const hop of crossed) {
     const hopKey = hop.relPath.join('.');
     if (seen.has(hopKey)) continue;
     seen.add(hopKey);
-    const effect = resolveVisit(policy, hop.map, hop.model, hop.relPath);
-    for (const where of effect.whereClauses) out.push(prefixConditionFields(where, hop.prefix));
+    for (const where of clampsOf(resolveVisit(policy, hop)))
+      out.push(prefixConditionFields(where, hop.prefix));
   }
 };
 
@@ -90,18 +85,14 @@ const foldPathGuards = (
  *  so a label sharing a prefix with an axis costs no extra guard. */
 const traversalGuards = (
   policy: Policy,
-  mapName: string,
-  modelName: string,
-  baseRelPath: readonly string[],
+  from: MapVisit,
   axes: readonly string[],
   label?: string,
 ): Condition[] => {
   const out: Condition[] = [];
   const seen = new Set<string>();
-  for (const axis of axes)
-    foldPathGuards(policy, mapName, modelName, baseRelPath, axis, 'groupBy', seen, out);
-  if (label?.includes('.'))
-    foldPathGuards(policy, mapName, modelName, baseRelPath, label, 'label', seen, out);
+  for (const axis of axes) foldPathGuards(policy, from, axis, 'groupBy', seen, out);
+  if (label?.includes('.')) foldPathGuards(policy, from, label, 'label', seen, out);
   return out;
 };
 
@@ -261,26 +252,25 @@ export type SourcePlan = {
  * ancestor's `where` carried down through the inverse of the hop below it — a to-one inverse by
  * prefixing its fields, a to-many one through `any`; across a bridge the inverse is the far
  * model's bridge field back. A clamp no inverse can carry is refused.
- * `linked`: the rows must also be reached down the path — the inverse carried
- * where no clamp sits too — as a path source's are; a pointer's rows needn't be. A relation whose
- * map declares no inverse links nothing where no clamp sits: the query offers the rows the clamps
- * admit, reached or not.
+ * A path source's rows must also be reached down the path, so the inverse is carried where no clamp
+ * sits too. A pointer's needn't be, and it drops the clamps of the layer that points
+ * (`pointsFrom`). A relation whose map declares no inverse links nothing where no clamp sits: the
+ * query offers the rows the clamps admit, reached or not.
  */
 const ancestorClamps = (
   policy: Policy,
   relPath: readonly string[],
   carriedTo: Map<string, Condition | null>,
-  linked: boolean,
+  pointsFrom: number | undefined,
 ): Condition[] => {
   if (relPath.length === 0) return [];
-  const root = { mapName: policy.lens.mapName, modelName: policy.lens.model, relPath: [] };
-  const { hops, end } = relationHops(policy.lens.maps, root, relPath);
-  if (!end)
+  const linked = pointsFrom === undefined;
+  const visits = visitsOnPath(policy.lens, relPath);
+  if (visits.length <= relPath.length)
     throw new LensRefusal(
       `source at '${relPath.join('.')}': its path doesn't resolve on the field maps`,
       'not_in_lens',
     );
-  const visits = [root, ...hops.map((hop) => ({ mapName: hop.map, modelName: hop.model }))];
   // What the levels above carry is the same for every source below them: start below the deepest
   // level already carried.
   let from = relPath.length;
@@ -292,12 +282,7 @@ const ancestorClamps = (
       carriedTo.set(relPath.slice(0, level + 1).join('.'), value);
     };
     const at = visits[level];
-    const declared = resolveVisit(
-      policy,
-      at.mapName,
-      at.modelName,
-      relPath.slice(0, level),
-    ).whereClauses;
+    const declared = clampsOf(resolveVisit(policy, at), pointsFrom);
     const clamps = carried === null ? declared : [...declared, carried];
     if (clamps.length === 0 && !linked) {
       done(null);
@@ -367,48 +352,31 @@ const ancestorClamps = (
 export const sourcePlans = (lensOrNarrowing: Lens | LensNarrowing): SourcePlan[] =>
   sourcePlansWith(resolvePolicy(lensOrNarrowing));
 
-export const sourcePlansWith = (
-  policy: Policy,
-  projection: PathProjection = projectPathsWith(policy),
-): SourcePlan[] => {
+export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
+  const projection = projectPathsWith(policy);
   // What the clamps above carry down each path, per layer a pointer drops (or none).
-  const carried = new Map<LensNarrowing | undefined, Map<string, Condition | null>>();
-  const carriedFor = (layer: LensNarrowing | undefined): Map<string, Condition | null> => {
-    const kept = carried.get(layer) ?? new Map<string, Condition | null>();
-    carried.set(layer, kept);
+  const carried = new Map<number | undefined, Map<string, Condition | null>>();
+  const carriedFor = (pointsFrom: number | undefined): Map<string, Condition | null> => {
+    const kept = carried.get(pointsFrom) ?? new Map<string, Condition | null>();
+    carried.set(pointsFrom, kept);
     return kept;
   };
-  return shownVisits(policy).flatMap(({ path, at }) => {
+  return shownVisits(policy).flatMap(({ path, at, effect }) => {
     const visit = projection[path];
     return Object.keys(visit.sources).map((field) => {
       const label = own(visit.sourceLabels, field);
       const groupBy = own(visit.sourceGroupBys, field);
       const fromModel = Object.hasOwn(visit.sourceFrom, field);
-      const effect = resolveVisit(policy, at.mapName, at.modelName, at.relPath);
-      const wheres = (effect.sourceWheres.get(field) ?? []).map((where) =>
-        narrowAt(where, policy, at),
-      );
+      const source = effect.sources.get(field);
+      const wheres = (source?.wheres ?? []).map(({ where }) => narrowAt(where, policy, at));
       // Relations below the path keep every layer's narrowing, a pointer's included.
-      const guards = traversalGuards(
-        policy,
-        at.mapName,
-        at.modelName,
-        at.relPath,
-        groupBy ?? [],
-        label,
-      );
+      const guards = traversalGuards(policy, at, groupBy ?? [], label);
       const allowed = own(visit.fields, field)?.values;
       // A pointer drops what the path above carries in the layer that points, and only there:
       // every layer before or after it still carries, and later layers' clamps still read through
-      // the pointing layer (the chain keeps its indices), so no layer's narrowing is lost.
-      const pointsFrom = fromModel ? effect.sourcesFromMapDefaults.get(field) : undefined;
-      const skip = pointsFrom === undefined ? undefined : policy.chain[pointsFrom];
-      const above = ancestorClamps(
-        skip === undefined ? policy : { ...policy, skipClampsOf: skip },
-        at.relPath,
-        carriedFor(skip),
-        skip === undefined && !fromModel,
-      );
+      // the pointing layer, so no layer's narrowing is lost.
+      const pointsFrom = source?.pointsFrom;
+      const above = ancestorClamps(policy, at.relPath, carriedFor(pointsFrom), pointsFrom);
       const eligibility = [
         ...above,
         ...wheres,
@@ -440,7 +408,7 @@ export const sourcePlansWith = (
       // The option query compiles it: a shape it has no form for is refused here, so validation
       // and every materializer refuse it alike.
       assertPrismaCompilable(
-        policy,
+        policy.lens,
         [...visit.whereClauses, ...eligibility],
         at,
         `source '${field}' at '${path}'`,

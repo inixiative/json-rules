@@ -4,8 +4,8 @@ import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { SourceOption } from '../fieldMap/types';
 import { hitsBridge } from '../fieldMap/walk';
 import type { Row } from '../types';
-import { requireReads, visitsOnPath } from './materializeSources.ts';
-import { resolvePolicy } from './policy';
+import { requireReads } from './materializeSources.ts';
+import { resolvePolicy, visitsOnPath } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
 import { accumulateRow, groupAtPath, groupsAtPaths, sortOptions } from './sourceOptions.ts';
@@ -68,7 +68,7 @@ export const materializeSourceQuery = (
     const policy = resolvePolicy(lens);
     // The query's path is the anchor model, then the relations.
     const relationPath = query.path.slice(policy.lens.model.length + 1);
-    const visit = visitsOnPath(policy, relationPath).at(-1);
+    const visit = visitsOnPath(policy.lens, relationPath).at(-1);
     if (!visit || visit.mapName !== query.mapName || visit.modelName !== query.model)
       throw new UsageError(
         `materializeSourceQuery: the lens doesn't reach ${query.mapName}:${query.model} at '${query.path}' — pass the lens the query was compiled from`,

@@ -1,53 +1,42 @@
 import { own } from '@inixiative/field-map';
 import type { MapVisit } from '../../fieldMap/walk.ts';
-import type { LensNarrowing, ModelNarrowing } from '../types.ts';
-import { relationHops } from './relationHops.ts';
-import type { Policy } from './types.ts';
+import type { Lens, LensNarrowing, ModelNarrowing } from '../types.ts';
+import { visitsOnPath } from './relationHops.ts';
 
-/** The models a visit's relation path passes through from the lens anchor, the visit's own last;
- *  null when the path doesn't lead from the anchor to it (an off-path visit). */
-export const visitTrail = (policy: Policy, at: MapVisit): MapVisit[] | null => {
-  const anchor = { mapName: policy.lens.mapName, modelName: policy.lens.model, relPath: [] };
-  const trail: MapVisit[] = [anchor];
-  for (const hop of relationHops(policy.lens.maps, anchor, at.relPath).hops)
-    trail.push({ mapName: hop.map, modelName: hop.model, relPath: hop.relPath });
-  const end = trail[trail.length - 1];
-  return trail.length === at.relPath.length + 1 &&
-    end.mapName === at.mapName &&
-    end.modelName === at.modelName
-    ? trail
-    : null;
-};
+/** The path of a model read on its own, off every path from the anchor: only its own defaults
+ *  narrow it there, and no row is read. */
+export const OFF_PATH: readonly string[] = ['__offpath__'];
 
-export const follow = (
-  node: ModelNarrowing | undefined,
-  segments: readonly string[],
-): ModelNarrowing | undefined => {
-  let at = node;
-  for (const seg of segments) at = own(at?.relations, seg);
-  return at;
-};
+/** A node a layer narrows a visit with, and where it was written: the model's own default, a
+ *  relation object under a default of a model above it on the path, or the path under `root`. */
+export type LayerNode = { node: ModelNarrowing; place: 'default' | 'defaultRelation' | 'path' };
 
-/**
- * The narrowing nodes one layer applies at a visit: the relation object of each model default above
- * it on the path, outermost first; the visited model's own default; its path node under `root`.
- * Told apart by place, since one object may sit in two.
- */
-export const layerNodes = (
+export const modelDefault = (
   narrowing: LensNarrowing,
-  at: MapVisit,
-  trail: readonly MapVisit[] | null,
-): {
-  passed: ModelNarrowing[];
-  own: ModelNarrowing | undefined;
-  path: ModelNarrowing | undefined;
-} => {
-  const dflt = (visit: MapVisit) =>
-    own(own(narrowing.mapDefaults, visit.mapName)?.models, visit.modelName);
-  if (!trail) return { passed: [], own: dflt(at), path: undefined };
-  const passed = trail.slice(0, -1).flatMap((visit, k) => {
-    const node = follow(dflt(visit), at.relPath.slice(k));
-    return node ? [node] : [];
-  });
-  return { passed, own: dflt(at), path: follow(narrowing.root, at.relPath) };
+  { mapName, modelName }: Omit<MapVisit, 'relPath'>,
+): ModelNarrowing | undefined => own(own(narrowing.mapDefaults, mapName)?.models, modelName);
+
+/** The node a relation path leads to from another, down their `relations`. */
+export const nodeBelow = (
+  node: ModelNarrowing | undefined,
+  relPath: readonly string[],
+): ModelNarrowing | undefined =>
+  relPath.reduce<ModelNarrowing | undefined>((at, relation) => own(at?.relations, relation), node);
+
+/** The nodes one layer applies at a visit, the most general first. */
+export const layerNodes = (lens: Lens, narrowing: LensNarrowing, at: MapVisit): LayerNode[] => {
+  const nodes: LayerNode[] = [];
+  const add = (place: LayerNode['place'], node: ModelNarrowing | undefined): void => {
+    if (node) nodes.push({ place, node });
+  };
+  if (at.relPath === OFF_PATH) {
+    add('default', modelDefault(narrowing, at));
+    return nodes;
+  }
+  const above = visitsOnPath(lens, at.relPath).slice(0, -1);
+  for (const [depth, visit] of above.entries())
+    add('defaultRelation', nodeBelow(modelDefault(narrowing, visit), at.relPath.slice(depth)));
+  add('default', modelDefault(narrowing, at));
+  add('path', nodeBelow(narrowing.root, at.relPath));
+  return nodes;
 };

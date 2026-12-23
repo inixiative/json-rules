@@ -20,9 +20,3 @@ export const normalizeSource = (v: SourceEntry): SourceSpec => {
     throw emptySource();
   return { where: v };
 };
-
-export const declaredKey = (
-  field: string,
-  kind: 'label' | 'groupBy',
-  value: string | string[],
-): string => JSON.stringify([field, kind, value]);

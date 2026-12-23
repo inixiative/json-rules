@@ -1,3 +1,4 @@
+import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { ValidationIssue } from '../../validation';
 
 /** A narrowing the lens refuses to apply: a clamp validateNarrowing reports, met at runtime. */
@@ -45,8 +46,7 @@ export const refusedOrderBy = (issue: ValidationIssue): LensRefusal =>
 /** A `from: 'mapDefaults'` path source whose model declares no source of its own. */
 export const undeclaredModelSource = (
   path: string,
-  mapName: string,
-  modelName: string,
+  { mapName, modelName }: Omit<MapVisit, 'relPath'>,
   field: string,
 ): LensRefusal =>
   new LensRefusal(

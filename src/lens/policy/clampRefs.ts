@@ -1,22 +1,7 @@
-import type { MapVisit } from '../../fieldMap/walk.ts';
 import { parseScopeRef } from '../../scope';
 import { isLogicalNode, isRelationNode, valueRefs, visitCondition } from '../../traverse';
 import type { Condition } from '../../types.ts';
-import type { ValidationIssue } from '../../validation';
-import { checkConditionAtVisit } from '../validateRuleInLens.ts';
-import type { Policy } from './types.ts';
-
-/**
- * What a later layer's clamp reads that its parent doesn't show, at the visit it applies to: the
- * one check validateNarrowing and every runtime posture make — the gate itself, over the parent's
- * surface (every hop and the column at its end).
- */
-export const laterClampIssues = (
-  condition: Condition,
-  parent: Policy,
-  at: MapVisit,
-): ValidationIssue[] =>
-  checkConditionAtVisit(condition, parent, at.mapName, at.modelName, at.relPath);
+import { escapingClampRef, type LensRefusal, misanchoredPath } from './refusals.ts';
 
 /** What a clamp reads past its own row: its first bare value ref (a root-row read), and its first
  *  scope ref — a field or a value ref — that climbs above its own row (`$$.` at its top, `$$$.`
@@ -41,4 +26,12 @@ export const clampRefs = (
     1,
   );
   return { bare, escaping };
+};
+
+/** Why a clamp can't stand where it is written: it reads a row other than its own. Only the root's
+ *  `where` (`onRootRow`) stands on the root row, so only it may compare with a bare path. */
+export const clampRefusal = (condition: Condition, onRootRow: boolean): LensRefusal | null => {
+  const { bare, escaping } = clampRefs(condition);
+  if (bare !== null && !onRootRow) return misanchoredPath(bare);
+  return escaping === null ? null : escapingClampRef(escaping);
 };

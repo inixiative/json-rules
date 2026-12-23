@@ -9,12 +9,13 @@ import {
 } from '../toSql/whereSql.ts';
 import {
   hiddenHop,
-  type LayeredWhere,
   type Policy,
   relationHops,
   resolvePolicy,
   resolveVisit,
   shownVisits,
+  type VisitClamp,
+  type VisitEffect,
 } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
@@ -41,27 +42,24 @@ export type LensWhereSql = {
   mapDefaults: Record<string, { models: Record<string, string> }>;
 };
 
-/** One clamp on a relation's rows: its path's own `where`, or its model's default (`isDefault`). */
-type RelationClampAt = LayeredWhere & { isDefault: boolean };
-
 /** Every clamp on a relation's rows, read from a visit, from every layer: the relation path's own
  *  `where`s, then its model's default. Null when the path reaches no relation. */
 const relationClampsAt = (
   policy: Policy,
   from: MapVisit,
   relationPath: string,
-): { end: MapVisit; clamps: RelationClampAt[] } | null => {
+): { end: MapVisit; clamps: VisitClamp[] } | null => {
   const { end } = relationHops(policy.lens.maps, from, relationPath);
   if (!end) return null;
-  const { pathWheres, modelWheres } = resolveVisit(policy, end.mapName, end.modelName, end.relPath);
-  return {
-    end,
-    clamps: [
-      ...pathWheres.map((clamp) => ({ ...clamp, isDefault: false })),
-      ...modelWheres.map((clamp) => ({ ...clamp, isDefault: true })),
-    ],
-  };
+  const { path, model } = clampsByPlace(resolveVisit(policy, end));
+  return { end, clamps: [...path, ...model] };
 };
+
+/** A visit's clamps by where the mirror reports them: its path's own, and its model's default. */
+const clampsByPlace = ({ clamps }: VisitEffect): { path: VisitClamp[]; model: VisitClamp[] } => ({
+  path: clamps.filter(({ isDefault }) => !isDefault),
+  model: clamps.filter(({ isDefault }) => isDefault),
+});
 
 /** The clamps a relation's rows carry in a subquery for a `where` written in `layer`, read from a
  *  visit: the relation path's own `where`s and its model's default written in the layers above —
@@ -92,7 +90,7 @@ type WhereKind = 'root' | 'relation' | 'default';
  *   one `any` per joined relation).
  */
 const layeredSql = (
-  wheres: LayeredWhere[],
+  wheres: VisitClamp[],
   options: WhereSqlOptions,
   prefix: string,
   policy: Policy,
@@ -175,6 +173,7 @@ export const toLensWhereSql = (
   const policy = resolvePolicy(lens);
   const out: LensWhereSql = { root: null, relations: {}, mapDefaults: {} };
   for (const { at, effect } of shownVisits(policy)) {
+    const clamps = clampsByPlace(effect);
     const options: WhereSqlOptions = {
       columns,
       tables,
@@ -182,10 +181,10 @@ export const toLensWhereSql = (
       mapName: at.mapName,
       model: at.modelName,
     };
-    if (effect.pathWheres.length) {
+    if (clamps.path.length) {
       const prefix = at.relPath.join('.');
       const sql = layeredSql(
-        effect.pathWheres,
+        clamps.path,
         options,
         prefix ? `${prefix}.` : '',
         policy,
@@ -195,20 +194,13 @@ export const toLensWhereSql = (
       if (prefix) out.relations[prefix] = sql;
       else out.root = sql;
     }
-    if (effect.modelWheres.length) {
+    if (clamps.model.length) {
       const byMap = ownEntry(
         out.mapDefaults,
         at.mapName,
         (): LensWhereSql['mapDefaults'][string] => ({ models: {} }),
       );
-      const sql = layeredSql(
-        effect.modelWheres,
-        options,
-        `${at.modelName}.`,
-        policy,
-        at,
-        'default',
-      );
+      const sql = layeredSql(clamps.model, options, `${at.modelName}.`, policy, at, 'default');
       const known = own(byMap.models, at.modelName);
       // A subquery carries the clamps of the path it is reached on: one predicate serves them all
       // only when they agree.

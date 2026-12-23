@@ -4,7 +4,7 @@ import { isRelationEntry } from '../fieldMap/entry';
 import { toManyHop } from '../fieldMap/walk';
 import { readOwnPath } from '../scope';
 import type { Row } from '../types';
-import { lensRootScope, resolvePolicy, resolvePolicyPath, resolveVisit } from './policy';
+import { clampsOf, lensRootScope, resolvePolicy, resolvePolicyPath } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 /** A value read through a lens, or why the lens refuses the path. */
@@ -26,20 +26,18 @@ export const readLensValue = (
   options: CheckOptions = {},
 ): LensValue => {
   const policy = resolvePolicy(lensOrNarrowing);
-  const { resolution } = resolvePolicyPath(policy, lensRootScope(policy), path);
+  const { resolution, effects } = resolvePolicyPath(policy, lensRootScope(policy), path);
   if (resolution.outcome !== 'resolved') return { ok: false, reason: resolution.outcome };
   const { hops, terminal, jsonSubPath } = resolution;
   if (isRelationEntry(terminal.entry)) return { ok: false, reason: 'relation' };
   if (toManyHop(hops.slice(0, -1))) return { ok: false, reason: 'list' };
 
-  const admits = (visit: { mapName: string; model: string; relPath: string[] }, at: unknown) =>
+  const admits = (index: number, at: unknown) =>
     at !== null &&
     typeof at === 'object' &&
-    resolveVisit(policy, visit.mapName, visit.model, visit.relPath).whereClauses.every(
-      (where) => check(where, at as Row, options) === true,
-    );
+    clampsOf(effects[index]).every((where) => check(where, at as Row, options) === true);
 
-  let at: unknown = admits(hops[0], row) ? row : null;
+  let at: unknown = admits(0, row) ? row : null;
   for (const [index, hop] of hops.entries()) {
     if (at === null || typeof at !== 'object') return { ok: true, value: null };
     const value = own(at as Row, hop.field);
@@ -48,7 +46,7 @@ export const readLensValue = (
         ok: true,
         value: jsonSubPath.length ? readOwnPath(value, jsonSubPath.join('.')) : value,
       };
-    at = admits(hops[index + 1], value) ? value : null;
+    at = admits(index + 1, value) ? value : null;
   }
   return { ok: true, value: null };
 };

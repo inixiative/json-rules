@@ -6,11 +6,12 @@ import type { OrderBy } from '../../types.ts';
 import type { ValidationIssue } from '../../validation';
 import { orderByShapeIssues } from '../../window';
 import { resolvePolicyPath } from './lensPath.ts';
-import type { Policy } from './types.ts';
+import { refusedOrderBy } from './refusals.ts';
+import type { Policy, PolicyLayer } from './types.ts';
 
 // What is wrong with one order key at a visit, on the surface the layer reads.
 const orderKeyIssue = (
-  surface: Policy,
+  above: Policy,
   at: MapVisit,
   field: string,
 ): { code: string; message: string } | null => {
@@ -21,7 +22,7 @@ const orderKeyIssue = (
       code: 'invalid_order_by',
       message: `'${field}' is not a column or a dotted path of names to one`,
     };
-  const { resolution, effects } = resolvePolicyPath(surface, at, field);
+  const { resolution, effects } = resolvePolicyPath(above, at, field);
   if (resolution.outcome === 'hidden')
     return { code: 'not_visible', message: `'${field}' is not shown by the parent` };
   if (resolution.outcome !== 'resolved')
@@ -61,9 +62,8 @@ const orderKeyIssue = (
     };
   }
   // A later layer reads a related row through its parent's clamps, and no rail can order by a
-  // clamped row: the order would follow values the clamp hides. (The first narrowing has no
-  // parent, so nothing above it clamps.)
-  if (effects.slice(1).some((effect) => effect.whereClauses.length))
+  // clamped row: the order would follow values the clamp hides.
+  if (effects.slice(1).some((effect) => effect.clamps.length))
     return {
       code: 'not_visible',
       message: `'${field}' crosses a relation the parent clamps: its order would follow rows the clamp hides`,
@@ -75,21 +75,31 @@ const orderKeyIssue = (
  * What is wrong with an `orderBy` at a visit: its shape, or a key that is not a number or date
  * column (a string's code-unit order would disagree with a database collation, as for `min` /
  * `max`) of the model or of one it reaches through to-one relations, on the surface a `where`
- * reads: the menu for the first narrowing, and for a later layer what its parent shows there, with
- * no clamped relation on the way. The one check validateNarrowing and every runtime posture make;
- * `parent` is the layers above.
+ * reads: what the layers above show there, with no clamped relation on the way. The one check
+ * validateNarrowing and every runtime posture make.
  */
 export const orderByIssues = (
   orderBy: unknown,
-  parent: Policy,
+  above: Policy,
   at: MapVisit,
   path: string,
 ): ValidationIssue[] => {
   const malformed = orderByShapeIssues(orderBy, path);
   if (malformed.length > 0) return malformed;
-  const surface: Policy = { ...parent, clamp: parent.chain.length === 0 };
   return (orderBy as OrderBy).flatMap(({ field }, index) => {
-    const issue = orderKeyIssue(surface, at, field);
+    const issue = orderKeyIssue(above, at, field);
     return issue ? [{ path: `${path}[${index}]`, ...issue }] : [];
   });
+};
+
+/** A node's order as a layer reads it, refused where it can't stand; null when it orders nothing. */
+export const readOrderBy = (
+  orderBy: OrderBy | undefined,
+  { above }: PolicyLayer,
+  at: MapVisit,
+): OrderBy | null => {
+  if (orderBy === undefined) return null;
+  const [issue] = orderByIssues(orderBy, above, at, 'orderBy');
+  if (issue) throw refusedOrderBy(issue);
+  return orderBy.length ? orderBy : null;
 };

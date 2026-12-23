@@ -4,7 +4,7 @@ import { isRelationEntry } from '../fieldMap/entry';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { LensFieldMap, SourceOption } from '../fieldMap/types';
 import { conditionTouchesBridge, hitsBridge, type MapVisit, walkFieldPath } from '../fieldMap/walk';
-import { pathSegments, readOwnPath } from '../scope';
+import { formatPathSegments, pathSegments, readOwnPath } from '../scope';
 import { inverseRelation } from '../toPrisma/relationUtils';
 import { allOf, conjuncts } from '../traverse';
 import type { Condition, Row } from '../types';
@@ -203,7 +203,9 @@ const bridgeKey = (
   const farKey = parts[hops.length];
   const found = findBridgeBetween(lens.bridges, mapName, near, farKey);
   if (found)
-    return 'on' in found.near ? [...parts.slice(0, hops.length), found.near.on].join('.') : null;
+    return 'on' in found.near
+      ? formatPathSegments([...parts.slice(0, hops.length), found.near.on])
+      : null;
   throw new LensRefusal(`'${read}' crosses no bridge the lens declares on ${near}`, 'not_in_lens');
 };
 
@@ -272,7 +274,7 @@ const ancestorClamps = (
 ): Condition[] => {
   if (relPath.length === 0) return [];
   const root = { mapName: policy.lens.mapName, modelName: policy.lens.model, relPath: [] };
-  const { hops, end } = relationHops(policy.lens.maps, root, relPath.join('.'));
+  const { hops, end } = relationHops(policy.lens.maps, root, relPath);
   if (!end)
     throw new LensRefusal(
       `source at '${relPath.join('.')}': its path doesn't resolve on the field maps`,
@@ -334,13 +336,14 @@ const ancestorClamps = (
         'unsupported_clamp',
       );
     const here = allOf(clamps);
+    const field = formatPathSegments([inverse.field]);
     try {
-      const present = { field: inverse.field, operator: 'exists' } as Condition;
+      const present = { field, operator: 'exists' } as Condition;
       done(
         inverse.entry.isList
-          ? ({ field: inverse.field, arrayOperator: 'any', condition: here } as Condition)
+          ? ({ field, arrayOperator: 'any', condition: here } as Condition)
           : clamps.length
-            ? allOf([present, prefixConditionFields(here, inverse.field)])
+            ? allOf([present, prefixConditionFields(here, field)])
             : present,
       );
     } catch (error) {

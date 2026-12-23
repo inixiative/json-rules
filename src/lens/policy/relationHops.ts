@@ -1,6 +1,6 @@
 import type { LensFieldMap } from '../../fieldMap/types';
 import { type MapVisit, walkMaps } from '../../fieldMap/walk.ts';
-import { pathSegments } from '../../scope';
+import { formatPathSegments, pathSegments } from '../../scope';
 
 /** A relation a path crosses: the visit it reaches, its dotted prefix, and whether it's to-many. */
 export type RelationHop = {
@@ -20,13 +20,13 @@ export type RelationHop = {
 export const relationHops = (
   maps: Record<string, LensFieldMap>,
   from: MapVisit,
-  path: string,
+  path: string | readonly string[],
   prefix = '',
 ): {
   hops: RelationHop[];
   end: MapVisit | null;
 } => {
-  const parts = pathSegments(path);
+  const parts = typeof path === 'string' ? pathSegments(path) : path;
   const hops: RelationHop[] = [];
   let end: MapVisit | null = null;
   for (const { index: i, field, at, entry, next } of walkMaps(maps, from, path)) {
@@ -36,7 +36,7 @@ export const relationHops = (
       map: next.mapName,
       model: next.modelName,
       relPath,
-      prefix: `${prefix}${parts.slice(0, i + 1).join('.')}`,
+      prefix: `${prefix}${formatPathSegments(parts.slice(0, i + 1))}`,
       isList: entry.isList === true,
     });
     if (i === parts.length - 1) end = { ...next, relPath: [...relPath] };

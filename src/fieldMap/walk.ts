@@ -35,14 +35,15 @@ export const relationTargetOf = (
 /**
  * The one walk of a dotted path through field maps: each segment read at the model the previous
  * relation reached. It ends after an undeclared segment or a column; callers stop earlier where
- * their semantics do (a bridge, a hidden field, a Json boundary).
+ * their semantics do (a bridge, a hidden field, a Json boundary). A visit's `relPath` is walked by
+ * its segments: joined, a name with a dot in it would read as two.
  */
 export function* walkMaps(
   maps: Record<string, LensFieldMap>,
   from: MapVisit,
-  path: string,
+  path: string | readonly string[],
 ): Generator<MapStep> {
-  const parts = pathSegments(path);
+  const parts = typeof path === 'string' ? pathSegments(path) : path;
   let at: MapVisit = from;
   for (let index = 0; index < parts.length; index++) {
     const field = parts[index];

@@ -49,6 +49,15 @@ export const pathSegments = (path: string): string[] => {
   return [...path.matchAll(SEGMENT)].map((m) => m[1] ?? m[3] ?? m[4]);
 };
 
+/** The path that reads these keys: `pathSegments` back again, a key with a dot in it quoted. */
+export const formatPathSegments = (segments: readonly string[]): string =>
+  segments
+    .map((segment, index) => {
+      if (/[.[\]"]/.test(segment)) return `[${JSON.stringify(segment)}]`;
+      return index === 0 ? segment : `.${segment}`;
+    })
+    .join('');
+
 // One step of a path read: an own property only (an array's index or `length`, a string's
 // `length`) — never an inherited one (a class getter, a method, `constructor`, `toString`).
 const step = (at: unknown, key: string): unknown => {

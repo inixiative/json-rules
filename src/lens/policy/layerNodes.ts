@@ -9,9 +9,8 @@ import type { Policy } from './types.ts';
 export const visitTrail = (policy: Policy, at: MapVisit): MapVisit[] | null => {
   const anchor = { mapName: policy.lens.mapName, modelName: policy.lens.model, relPath: [] };
   const trail: MapVisit[] = [anchor];
-  if (at.relPath.length > 0)
-    for (const hop of relationHops(policy.lens.maps, anchor, at.relPath.join('.')).hops)
-      trail.push({ mapName: hop.map, modelName: hop.model, relPath: hop.relPath });
+  for (const hop of relationHops(policy.lens.maps, anchor, at.relPath).hops)
+    trail.push({ mapName: hop.map, modelName: hop.model, relPath: hop.relPath });
   const end = trail[trail.length - 1];
   return trail.length === at.relPath.length + 1 &&
     end.mapName === at.mapName &&

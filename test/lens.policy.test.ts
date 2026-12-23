@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   bindLens,
   type Condition,
+  check,
   createLens,
   type LensFieldMap,
   type LensNarrowing,
@@ -13,6 +14,7 @@ import {
   toLensWhereSql,
   toSourceQueries,
   validateNarrowing,
+  validateRuleInLens,
 } from '../index';
 
 const app: LensFieldMap = {
@@ -165,5 +167,55 @@ describe('a clamp on a Json key that has a dot', () => {
     });
     const closed = { name: 'Acme', settings: { 'billing.closed': true } };
     expect(projectRows(narrowing, [{ id: 1, org: closed }])).toEqual([{ id: 1, org: null }]);
+  });
+});
+
+describe('a bridge to a model whose name has a dot', () => {
+  it('carries what the path narrows', () => {
+    const crm: LensFieldMap = {
+      models: {
+        'Event.payload': {
+          fields: {
+            id: { kind: 'scalar', type: 'Int' },
+            stage: { kind: 'scalar', type: 'String' },
+          },
+        },
+      },
+    };
+    const lens = createLens({
+      maps: { app, crm },
+      bridges: [
+        {
+          endpoints: [
+            { fieldMap: 'app', model: 'Org', on: 'id' },
+            { fieldMap: 'crm', model: 'Event.payload', on: 'id' },
+          ],
+          cardinality: 'oneToOne',
+        },
+      ],
+      mapName: 'app',
+      model: 'Org',
+    });
+    const narrowing: LensNarrowing = {
+      parent: lens,
+      root: {
+        relations: {
+          'crm:Event.payload': {
+            omits: ['id'],
+            where: { field: 'stage', operator: 'notEquals', value: 'closed' },
+          },
+        },
+      },
+    };
+    expect(validateNarrowing(narrowing)).toEqual({ ok: true, errors: [] });
+    const readsId = { field: '["crm:Event.payload"].id', operator: 'equals', value: 1 } as const;
+    expect(validateRuleInLens(readsId, narrowing).ok).toBe(false);
+    const readsStage = { field: '["crm:Event.payload"].stage', operator: 'exists' } as const;
+    expect(validateRuleInLens(readsStage, narrowing).ok).toBe(true);
+    const narrowed = narrowRule(readsStage, narrowing);
+    expect(check(narrowed, { id: 1, 'crm:Event.payload': { id: 1, stage: 'open' } })).toBe(true);
+    expect(check(narrowed, { id: 1, 'crm:Event.payload': { id: 1, stage: 'closed' } })).not.toBe(
+      true,
+    );
   });
 });

@@ -80,8 +80,11 @@ export const requireReads = (
   }
 };
 
-/** The visits down a relation path (`''` for none) from the lens's anchor, the anchor first. */
-export const visitsOnPath = (policy: Policy, relationPath: string): MapVisit[] => {
+/** The visits down a relation path from the lens's anchor, the anchor first. */
+export const visitsOnPath = (
+  policy: Policy,
+  relationPath: string | readonly string[],
+): MapVisit[] => {
   const anchor = { mapName: policy.lens.mapName, modelName: policy.lens.model, relPath: [] };
   return [
     anchor,
@@ -102,7 +105,7 @@ const rowsAtPath = (
   { relPath }: MapVisit,
   options: CheckOptions | undefined,
 ): Row[] => {
-  const levels = visitsOnPath(policy, relPath.join('.'));
+  const levels = visitsOnPath(policy, relPath);
   const admitted = (level: number, candidates: readonly Row[]): Row[] => {
     const visit = levels[level];
     const clamps = resolveVisit(policy, visit.mapName, visit.modelName, visit.relPath).whereClauses;

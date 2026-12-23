@@ -126,7 +126,7 @@ export const resolveVisit = (
       if (enumN.picks) intersectIntoMap(typeEnumPicks, enumName, enumN.picks);
       if (enumN.omits) unionIntoMap(typeEnumOmits, enumName, enumN.omits);
     }
-    const { defaults, path } = layerNodes(narrowing, at, trail);
+    const nodes = layerNodes(narrowing, at, trail);
     // A clamp refused at construction (validateNarrowing) is refused here too, never applied.
     const clampParent: Policy | null = layer === 0 ? null : parent;
     const vetClamp =
@@ -169,11 +169,11 @@ export const resolveVisit = (
       else check();
       return orderByShapeIssues(orderBy, 'orderBy').length === 0;
     };
-    const ownDefault = own(own(narrowing.mapDefaults, mapName)?.models, modelName);
-    for (const node of defaults) applyNode(node, node === ownDefault);
-    if (path) {
+    for (const node of nodes.passed) applyNode(node);
+    if (nodes.own) applyNode(nodes.own, true);
+    if (nodes.path) {
       vet = vetClamp(relPath.length === 0 && trail !== null);
-      applyNode(path);
+      applyNode(nodes.path);
     }
   }
   // The first narrowing over the base lens turns relations on — the base is the menu — along its

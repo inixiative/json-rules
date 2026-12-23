@@ -33,11 +33,10 @@ const defaultTree = (
   while (queue.length > 0) {
     const { at, below } = queue.shift() as (typeof queue)[number];
     const fields = modelOf(own(lens.maps, at.mapName), at.modelName)?.fields ?? {};
-    const { defaults, path } = layerNodes(origin, at, visitTrail(policy, at));
-    const turnedOn = new Set(defaults.flatMap((node) => Object.keys(node.relations ?? {})));
-    const omitted = new Set(
-      [...defaults, ...(path ? [path] : [])].flatMap((node) => node.omits ?? []),
-    );
+    const { passed, own: ownDefault, path } = layerNodes(origin, at, visitTrail(policy, at));
+    const defaults = [...passed, ownDefault];
+    const turnedOn = new Set(defaults.flatMap((node) => Object.keys(node?.relations ?? {})));
+    const omitted = new Set([...defaults, path].flatMap((node) => node?.omits ?? []));
     const crossed: string[] = [];
     for (const [relation, entry] of Object.entries(fields)) {
       if (!turnedOn.has(relation) || omitted.has(relation)) continue;
@@ -68,10 +67,7 @@ export const turnedOnAt = (
   trail: readonly MapVisit[] | null,
 ): string[] => {
   // Off the anchor's paths (a model's own visit), its defaults' relations — no tree applies.
-  if (!trail)
-    return layerNodes(origin, at, null).defaults.flatMap((node) =>
-      Object.keys(node.relations ?? {}),
-    );
+  if (!trail) return Object.keys(layerNodes(origin, at, null).own?.relations ?? {});
   let spelledDepth = at.relPath.length;
   while (spelledDepth > 0 && follow(origin.root, at.relPath.slice(0, spelledDepth)) === undefined)
     spelledDepth--;

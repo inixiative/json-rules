@@ -30,25 +30,25 @@ export const follow = (
 };
 
 /**
- * The narrowing nodes one layer applies at a visit: each model default that reaches it — the
- * model's own, or a relation object of a model default above it on the path, outermost first —
- * and its path node under `root`.
+ * The narrowing nodes one layer applies at a visit: the relation object of each model default above
+ * it on the path, outermost first; the visited model's own default; its path node under `root`.
+ * Told apart by place, since one object may sit in two.
  */
 export const layerNodes = (
   narrowing: LensNarrowing,
   at: MapVisit,
   trail: readonly MapVisit[] | null,
-): { defaults: ModelNarrowing[]; path: ModelNarrowing | undefined } => {
+): {
+  passed: ModelNarrowing[];
+  own: ModelNarrowing | undefined;
+  path: ModelNarrowing | undefined;
+} => {
   const dflt = (visit: MapVisit) =>
     own(own(narrowing.mapDefaults, visit.mapName)?.models, visit.modelName);
-  if (!trail) {
-    const intrinsic = dflt(at);
-    return { defaults: intrinsic ? [intrinsic] : [], path: undefined };
-  }
-  const defaults: ModelNarrowing[] = [];
-  for (const [k, visit] of trail.entries()) {
+  if (!trail) return { passed: [], own: dflt(at), path: undefined };
+  const passed = trail.slice(0, -1).flatMap((visit, k) => {
     const node = follow(dflt(visit), at.relPath.slice(k));
-    if (node) defaults.push(node);
-  }
-  return { defaults, path: follow(narrowing.root, at.relPath) };
+    return node ? [node] : [];
+  });
+  return { passed, own: dflt(at), path: follow(narrowing.root, at.relPath) };
 };

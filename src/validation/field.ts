@@ -77,7 +77,8 @@ export const validateFieldRule = (
   if (form === null) return;
   rejectSqlRowRange(rule, operator, path, context);
   const model = context.scopeModels[depth - 1];
-  if (context.target === 'toPrisma' && typeof rule.path === 'string') {
+  const hasField = typeof rule.field === 'string';
+  if (context.target === 'toPrisma' && hasField && typeof rule.path === 'string') {
     const nested = depth > 1;
     const compare = columnCompare(rule as unknown as Rule, context.map, model, {
       nested,
@@ -94,7 +95,7 @@ export const validateFieldRule = (
         columnCompareError(rule.path, compare.problem).message,
       );
   }
-  if (context.target === 'toSql' && typeof rule.path === 'string') {
+  if (context.target === 'toSql' && hasField && typeof rule.path === 'string') {
     const field = fieldEntry(rule.field as string, context.map, model);
     const column = fieldScopeRef(rule.path).path;
     const problem = columnCompareProblem(field, fieldEntry(column, context.map, model), operator);

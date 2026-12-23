@@ -64,7 +64,12 @@ export const validateDateRule = (
   const form = validateSource(rule, path, context, depth, comparesColumn);
   if (form === null) return;
   rejectSqlRowRange(rule, operator, path, context);
-  if (context.target === 'toPrisma' && typeof rule.path === 'string' && comparesColumn) {
+  if (
+    context.target === 'toPrisma' &&
+    typeof rule.field === 'string' &&
+    typeof rule.path === 'string' &&
+    comparesColumn
+  ) {
     const model = context.scopeModels[depth - 1];
     const nested = depth > 1;
     const compare = dateColumnCompare(rule as unknown as DateRule, context.map, model, {
@@ -101,7 +106,7 @@ export const validateDateRule = (
     pushIssue(context, `${path}.value`, 'invalid_date_range', rangeExprRequired(operator).message);
     return;
   }
-  if (shape !== 'dateRange' || isDateExpr(value)) {
+  if (shape !== 'dateRange') {
     validateDateValue(value, operator, `${path}.value`, context, depth, terminal);
     return;
   }

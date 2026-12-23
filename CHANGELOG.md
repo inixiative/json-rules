@@ -1,3 +1,9 @@
+## 4.15.3 — malformed rules are reported, not thrown on
+
+- **`validateRule` no longer throws on two kinds of malformed rule when it is given a map and model:** a field or date rule with a `path` and no string `field` (toPrisma and toSql), and an `orderBy` entry that is not an object, with `take: 1` (toPrisma). Each reports its issue.
+- **A date `between` or `notBetween` on one expression, such as `{ this: 'week' }`, reports `invalid_date_range`.** It passed validation, and then `check()`, `toPrisma()` and `toSql()` all threw on it. `within` and `notWithin` take one expression; a `between` takes two ends.
+- `src/validate.ts` is now the folder `src/validation/`, one file per part of a rule. No API change.
+
 ## 4.15.2 — `positive` is `'strict'` or `'guardedExclusions'`
 
 - **`validateRule(rule, { positive: 'guardedExclusions' })` accepts a literal `notEquals` or `notIn` with a plain `exists` on the same field beside it in the rule's outer `all`.** The `exists` fails on a missing, undefined or null value, so the rule still can't hold on one. The field is a column of the row itself, and the values are strings, booleans or finite numbers. Every other negation stays refused.

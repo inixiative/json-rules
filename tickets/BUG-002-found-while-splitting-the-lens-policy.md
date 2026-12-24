@@ -17,6 +17,11 @@ the same in each. The last eight were found fixing BUG-001.
   (`omits: 'name'`, `label: 5`, `groupBy: 5`). It should report an issue.
 - **`validateNarrowing` accepts a key no node has.** `root: { omit: ['password'] }` is valid and hides
   nothing: `omits` was meant. Refusing it changes what a lens allows, so it takes a ruling.
+- **`validateNarrowing` accepts three more things that do nothing:** an empty `groupBy: []`; `omits` of a
+  relation the parent never turned on; and a model default's relation object that picks a column the same
+  layer's default for that model hides.
+- **A refused clamp on a relation hides that a `label` reads a hidden column there.** `hiddenRelationPrefix`
+  and `shownLabelOrGroupBy` resolve the whole visit where its surface would do.
 - **A later layer can widen a source's options.** A `label` or `groupBy` that crosses a clamped
   relation drops the rows the clamp hides. A later layer that sets a `label` on the row itself, or
   omits the relation, takes that filter away: its reader is offered values the parent's isn't. "Layers

@@ -20,6 +20,7 @@ export const validateLabelAndGroupByShown = (
   field: string,
   { label, groupBy }: SourceSpec,
 ): void => {
+  if (label === undefined && groupBy === undefined) return;
   const { composed } = layer;
   for (const at of composedVisits) {
     const source = resolveVisit(composed, at).sources.get(field);

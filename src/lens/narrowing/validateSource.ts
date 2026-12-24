@@ -38,9 +38,10 @@ export const validateSource = (
   reportIssue(layer, path, sourcePointerIssue(checkedNode, spec));
   reportIssue(layer, path, labelIssue(layer, checkedNode, spec));
   reportIssue(layer, path, reservedNameIssue(field, spec));
-  validateGroupBy(layer, checkedNode, path, field, spec);
   validateWhere(layer, checkedNode, spec.where, path);
-  validateLabelAndGroupByShown(layer, checkedNode, path, field, spec);
   if (spec.from === 'mapDefaults' && !checkedNode.isDefault)
     reportIssue(layer, path, modelSourceIssue(layer.composed, checkedNode, field));
+  // Last, since a refused clamp on the node ends either.
+  validateGroupBy(layer, checkedNode, path, field, spec);
+  validateLabelAndGroupByShown(layer, checkedNode, path, field, spec);
 };

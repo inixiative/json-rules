@@ -399,6 +399,31 @@ describe('validateNarrowing reports what is wrong, by code and path', () => {
     ]);
   });
 
+  test.each<[string, ModelNarrowing, ModelNarrowing, string]>([
+    [
+      "the node's own clamp, a source with no model default",
+      {},
+      {
+        where: { field: 'nope', operator: Operator.equals, value: 1 },
+        sources: { name: { from: 'mapDefaults' } },
+      },
+      'root.sources.name',
+    ],
+    [
+      "a parent's clamp, a source's where",
+      { where: { field: 'id', operator: Operator.equals, path: '$$.id' } },
+      {
+        sources: {
+          id: { groupBy: 'name', where: { field: 'nope', operator: Operator.equals, value: 1 } },
+        },
+      },
+      'root.sources.id',
+    ],
+  ])('a refused clamp hides no problem of a source: %s', (_, above, root, path) => {
+    const parent = withParent(lens, { root: above });
+    expect(codes(withParent(parent, { root })).map((issue) => issue.path)).toContain(path);
+  });
+
   test('a clamp on a relation reads its own row, not the root row', () => {
     const where = { field: 'title', operator: Operator.equals, path: 'name' };
     expect(codes(withParent(lens, { root: { relations: { posts: { where } } } }))).toEqual([

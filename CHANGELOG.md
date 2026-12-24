@@ -2,8 +2,8 @@
 
 - **`validateNarrowing` refuses a layer that names a field or an enum value a model default's relation object hides.** It passed, and did nothing. The same goes for a model default's `groupBy` that regroups the options a path above had grouped.
 - **It accepts a layer that restates the axes in force,** which it held to a default those axes had replaced, and a `groupBy` on a model that none of the parent's paths show.
-- **A refused layer lists more issues at once.** A refused `where` no longer hides the problems below it.
-- **Two messages change.** A relation turned on to a model the map lacks is reported at `…relations`, and the message for an enum value no longer names the enum.
+- **A refused layer lists more issues at once.** A refused `where` or `orderBy` hides fewer of the layer's other problems.
+- **A relation turned on to a model the map lacks** is `not_in_lens` at `…relations`, in a later layer too, where it was `not_visible`. The messages for an enum value and for an `orderBy` on a to-one relation are reworded.
 - **`toPrisma` compiles an average over a required column** with `exists`, `notExists`, `equals` or `notEquals` null, and a negated operator with nothing to compare with. Prisma refused the query: ``Argument `not` must not be null``.
 - **`toPrisma` refuses an aggregate over a column that is a list** (`scores Int[]`), and so does `validateRule` for that target. A `sum` compiled to a match on every row for `exists`; an average failed in Prisma.
 - `src/lens/narrowing.ts` is now the folder `src/lens/narrowing/`, one file per job. No API change.

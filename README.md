@@ -443,6 +443,10 @@ Use `andCondition` / `orCondition` to compose `Condition` arrays with constant f
 - [Changelog (`CHANGELOG.md`)](./CHANGELOG.md): release history through `4.14.0`.
 - [Runnable examples](./examples/): [`basic-validation.ts`](./examples/basic-validation.ts), [`array-operations.ts`](./examples/array-operations.ts), [`aggregate-rules.ts`](./examples/aggregate-rules.ts), [`date-operations.ts`](./examples/date-operations.ts), [`timezone-handling.ts`](./examples/timezone-handling.ts), and [`advanced-features.ts`](./examples/advanced-features.ts).
 
+## Contributing
+
+Contributions are welcome. Read the [contributing guide](https://github.com/inixiative/.github/blob/main/CONTRIBUTING.md) before you open a pull request. Aron Greenspan and the inixiative project own all inixiative work, and merged contributions become theirs under the contributor agreement.
+
 ## License
 
 MIT

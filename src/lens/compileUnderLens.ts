@@ -1,5 +1,5 @@
 import { isPlainObject } from 'es-toolkit';
-import { UsageError } from '../errors';
+import { jsonDateNotCompiled, UsageError } from '../errors';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { CompileOptions, Condition } from '../types.ts';
 import { getLensRoot } from './chain.ts';
@@ -50,8 +50,9 @@ const stampForCompile = (
   // What isn't a rule is the compiler's to refuse, by name.
   if (!map || !options?.model || !isPlainObject(condition)) return condition;
   const from = { mapName: '', modelName: options.model, relPath: [] };
-  const { stamped, issues } = stampJsonTypes(condition, { '': map }, from);
+  const { stamped, issues, dateFields } = stampJsonTypes(condition, { '': map }, from);
   if (issues.length) throw new Error(`${rail}: ${issues.map((e) => e.message).join('; ')}`);
+  if (dateFields.length) throw jsonDateNotCompiled(rail, dateFields[0]);
   return stamped;
 };
 

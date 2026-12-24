@@ -57,8 +57,9 @@ export type LensModelEntry = Omit<ModelEntry, 'fields'> & {
 export type LensFieldMap = {
   readonly models: { readonly [model: string]: LensModelEntry };
   readonly enums?: { readonly [enumName: string]: readonly string[] };
-  /** What a Json column tagged `@json(typeBy: key)` holds for each value of `key`, by model and
-   *  column: `{ Setting: { value: { topics: 'String[]' } } }`. The app's own rows say it. */
+  /** What a Json column holds for each value of the column its `typeBy` names, by model and column:
+   *  `{ Setting: { value: { topics: 'String[]', seats: 'Int' } } }`, or the items' type on a
+   *  `@jsonArray(typeBy: key)` column. The app's own rows say it. */
   readonly jsonTypes?: {
     readonly [model: string]: {
       readonly [column: string]: { readonly [keyValue: string]: JsonTypeName };

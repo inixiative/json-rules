@@ -13,10 +13,16 @@ this?".
 
 ## What was built
 
-- `/// @json(type: "String[]")`: every row holds that type.
-- `/// @json(typeBy: key)`: another column decides, and the map's `jsonTypes` lists what each of its
-  values means.
-- With neither, both searches, as before.
+- `/// @jsonArray(type: String)`: every row holds a list of that type.
+- `/// @json(typeBy: key)`: another column decides, one value or a list, and the map's `jsonTypes`
+  lists what each of its values means.
+- `/// @jsonArray(typeBy: key)`: every row holds a list, and the other column decides of what.
+- With none, both searches, as before.
+
+Aron, 2026-12-23, on the final form: "JSON would only have `keyBy`, and JSON array would have `type`
+and `keyBy`. I think we should probably only support one type, right? Not the piped version." (He then
+chose the name `typeBy`.) On null and dates: "Do we support nulls in a boolean array? I would say let's
+build that. We should probably throw an error if it's an array of dates".
 
 ## Why this way
 
@@ -29,6 +35,9 @@ this?".
 - **No `containsAny` / `containsAll`.** An `any` or an `all` of `contains` says the same.
 - **`equals` on a list still compares the whole list.** An app whose saved rules use `equals` to
   mean "has" rewrites them to `contains`; the gate's message says so.
+
+- **No index settings in the tag.** Prisma drops any plain-column index its schema doesn't declare,
+  so a tag could not create one. An index is an `@@index` line, and the engine reads only the type.
 
 ## Measured
 
@@ -46,7 +55,15 @@ With one plain GIN index on the value, a known list takes 1.8 ms and an unknown 
 goes unused. So the tag is what makes a list index enough on its own. A search over both needs a
 trigram index as well, about 32 MB here against about 2 MB for the lists.
 
+With an index over the numbers alone (`WHERE jsonb_typeof(value) = 'number'`), "equals 93" through
+Prisma took 25 ms as `equals` and 0.7 ms as `gte: 93, lte: 93`. One index over all lists found a
+string, a number or a date in 0.5 to 0.7 ms; one per item type, 0.4 to 0.5 ms.
+
 ## Not built
+
+- Whether some item of a list is greater than a number. The lists index finds exact items only; an
+  index over each list's biggest number would serve it.
+- Dates compared in the database. That needs one stored format the app holds every write to.
 
 - On MySQL, a case-insensitive search for a list member is case-sensitive, while `check()` folds case.
 - `startsWith` / `endsWith` with a number on an untagged Json column: `toSql` reads the number as text

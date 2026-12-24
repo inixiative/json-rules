@@ -13,6 +13,7 @@ import {
   type FieldShape,
   isJsonShape,
   isListShape,
+  isNullItemTest,
   isTypedJsonShape,
   ruleShapeOfWalk,
 } from '../fieldMap/shape';
@@ -198,7 +199,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   // Nothing to compare against (see hasNoOperand): no row matches; a negation keeps the absent
   // rows only.
   const value = compileRuleValue(rule, options);
-  if (hasNoOperand(rule, value)) {
+  if (hasNoOperand(rule, value) && !isNullItemTest(rule, value, shape)) {
     return orWhere(NEGATED_OPERATORS.includes(rule.operator) ? arms() : []);
   }
   // A null read from a bind or a path is the same test as a literal one.
@@ -218,7 +219,8 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     return buildCondition(listMembership(rule, value), options);
   }
   // Prisma's list filters take no null element or case-insensitive mode.
-  if (shape === 'list' && Array.isArray(value) && value.includes(null)) {
+  const holdsNull = Array.isArray(value) && value.includes(null);
+  if (shape === 'list' && (holdsNull || isNullItemTest(rule, value, shape))) {
     const raw = tryRawWhereFieldRule(rule, options);
     if (raw) return raw;
     throw noCompiledForm('toPrisma', `A list holding null in '${rule.field}'`);

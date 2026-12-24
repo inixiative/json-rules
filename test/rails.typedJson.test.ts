@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import type { Condition, LensNarrowing } from '../index';
 import {
+  bindRule,
   check,
   coerceRule,
   toPrisma,
@@ -12,14 +13,16 @@ import {
 } from '../index';
 import { agree, map, openRails } from './rails/harness';
 
-// Json columns whose type the map declares (`/// @json(type: "String[]")`): the compilers look for
-// a list member or a text, never for both.
+// Json columns whose type the map declares (`@jsonArray`, `@json(typeBy: ...)`): the compilers look
+// for a list member or a text, never for both.
 
 const SEED = `
-UPDATE users SET topics = '["Payroll","HR"]', level = '3' WHERE id = 1;
-UPDATE users SET topics = '["Pay"]', level = '7' WHERE id = 2;
-UPDATE users SET topics = '[]' WHERE id = 3;
-UPDATE users SET topics = 'null', level = 'null' WHERE id = 4;
+UPDATE users SET topics = '["Payroll","HR"]', answers = '[true,null]', picks = '["a",null]' WHERE id = 1;
+UPDATE users SET topics = '["Pay"]', answers = '[true,false]', picks = '["b"]' WHERE id = 2;
+UPDATE users SET topics = '[]', answers = '[null]' WHERE id = 3;
+UPDATE users SET topics = 'null', answers = '[]', picks = '[7,8]' WHERE id = 4;
+UPDATE users SET visits = '["2026-01-01"]' WHERE id = 1;
+UPDATE users SET visits = '[null]' WHERE id = 2;
 UPDATE users SET kind = 'topics', answer = '["Payroll","HR"]' WHERE id = 1;
 UPDATE users SET kind = 'topics', answer = '["Pay"]' WHERE id = 2;
 UPDATE users SET kind = 'note', answer = '"Payroll"' WHERE id = 3;
@@ -98,29 +101,135 @@ describe('a Json column declared a list', () => {
   });
 });
 
-describe('a Json column declared one value', () => {
-  const level = (operator: string, value: unknown) =>
-    ({ field: 'level', operator, value }) as Condition;
-  test('compares as its type', async () => {
-    expect(await rails.run(level('greaterThan', 5))).toEqual(agree([2]));
-    expect(await rails.run(level('notBetween', [1, 5]))).toEqual(agree([2, 3, 4, 5]));
+describe('a null in a list', () => {
+  const answers = (operator: string, value: unknown): Condition =>
+    ({ field: 'answers', operator, value }) as Condition;
+  const lens = { maps: { app: map }, mapName: 'app', model: 'User' };
+  const cases: Array<[string, Condition, number[]]> = [
+    ['is an item to look for', answers('contains', null), [1, 3]],
+    ['and to be without', answers('notContains', null), [2, 4, 5]],
+    ['beside other items', answers('contains', true), [1, 2]],
+    ['never one of them', answers('notContains', true), [3, 4, 5]],
+    ['in a whole list', answers('equals', [true, null]), [1]],
+    ['in one of several', answers('in', [[null], [true, false]]), [2, 3]],
+    ['in text lists', { field: 'topics', operator: 'contains', value: null } as Condition, []],
+    [
+      'where it is the condition of an if',
+      { if: answers('contains', null), then: false, else: true } as Condition,
+      [2, 4, 5],
+    ],
+  ];
+  for (const [name, rule, ids] of cases)
+    test(`${name}: every rail agrees`, async () => {
+      expect(validateRuleInLens(rule, lens)).toEqual({ ok: true, errors: [] });
+      expect(await rails.run(rule)).toEqual(agree(ids));
+    });
+
+  test('read from a bind too, and in an untagged column', async () => {
+    const rule = { field: 'answers', operator: 'contains', bind: 'item' } as Condition;
+    expect(await rails.run(bindRule(rule, { item: null }))).toEqual(agree([1, 3]));
+    const other = await openRails(`UPDATE users SET meta = '["x",null]' WHERE id = 1;`);
+    const meta = { field: 'meta', operator: 'contains', value: null } as Condition;
+    expect(await other.run(meta)).toEqual(agree([1]));
   });
-  test('a comparison its type never answers is refused with a bare map too', () => {
-    for (const rule of [
-      level('notStartsWith', '3'),
-      level('notContains', '3'),
-      level('notBetween', ['a', 'z']),
-      { ...(level('equals', 3) as object), coerceType: 'String' } as Condition,
-    ]) {
-      expect(() => toPrisma(rule, { map, model: 'User' })).toThrow();
-      expect(() => toSql(rule, { map, model: 'User' })).toThrow();
+
+  test('in a list column too, where Prisma has no form for it', async () => {
+    for (const [operator, ids] of [
+      ['contains', []],
+      ['notContains', [1, 2, 3, 4, 5]],
+    ] as const) {
+      const tags = { field: 'tags', operator, value: null } as Condition;
+      const { check: checked, sql, prisma } = await rails.run(tags);
+      expect([checked, sql]).toEqual([[...ids], [...ids]]);
+      expect(prisma).toContain('A list holding null');
+      expect(validateRule(tags, { target: 'toPrisma', map, model: 'User' }).ok).toBe(false);
     }
   });
-  test('its operators and values are gated as a column of that type', () => {
-    const lens = { maps: { app: map }, mapName: 'app', model: 'User' };
-    expect(validateRuleInLens(level('contains', '3'), lens).ok).toBe(false);
-    expect(validateRuleInLens(level('equals', 'three'), lens).ok).toBe(false);
-    expect(validateRuleInLens(level('equals', 3), lens).ok).toBe(true);
+
+  test('a text column still has nothing to look for', async () => {
+    const name = (operator: string) => ({ field: 'name', operator, value: null }) as Condition;
+    expect(await rails.run(name('contains'))).toEqual(agree([]));
+    expect(await rails.run(name('notContains'))).toEqual(agree([3]));
+  });
+});
+
+describe('dates in a Json column', () => {
+  const lens = {
+    maps: { app: { ...map, jsonTypes: { User: { answer: { due: 'DateTime' } } } } },
+    mapName: 'app',
+    model: 'User',
+  } as const;
+  const visits = (operator: string, value?: unknown): Condition =>
+    ({ field: 'visits', operator, ...(value === undefined ? {} : { value }) }) as Condition;
+  const due = (rule: object): Condition =>
+    ({
+      all: [
+        { field: 'kind', operator: 'equals', value: 'due' },
+        { field: 'answer', ...rule },
+      ],
+    }) as Condition;
+
+  test('are compared by check() alone', async () => {
+    const rules = [
+      visits('contains', '2026-01-01'),
+      visits('equals', ['2026-01-01']),
+      due({ operator: 'equals', value: '2026-01-01' }),
+      due({ operator: 'greaterThan', value: '2026-01-01' }),
+      due({ dateOperator: 'after', value: '2026-01-01' }),
+    ];
+    for (const rule of rules) {
+      expect(validateRuleInLens(rule, lens)).toEqual({ ok: true, errors: [] });
+      expect(() => toPrisma(rule, { lens })).toThrow('holds dates in JSON');
+      expect(() => toSql(rule, { lens })).toThrow('holds dates in JSON');
+    }
+    expect((await rails.run(rules[0])).check).toEqual([1]);
+    const row = { kind: 'due', answer: '2026-02-01' };
+    expect(check(rules[4], row)).toBe(true);
+  });
+
+  test('a rule that reads no date compiles', async () => {
+    expect(await rails.run(visits('contains', null))).toEqual(agree([2]));
+    expect(await rails.run(visits('isEmpty'))).toEqual(agree([3, 4, 5]));
+    expect(await rails.run(visits('notEmpty'))).toEqual(agree([1, 2]));
+  });
+
+  test('a list of them is never before or after a date', () => {
+    const rule = { field: 'visits', dateOperator: 'before', value: '2026-01-01' } as Condition;
+    expect(validateRuleInLens(rule, lens).errors[0]?.code).toBe('operator_kind_mismatch');
+    const text = { field: 'topics', dateOperator: 'before', value: '2026-01-01' } as Condition;
+    expect(validateRuleInLens(text, lens).errors[0]?.code).toBe('operator_kind_mismatch');
+  });
+});
+
+describe('a list another column decides the items of', () => {
+  const types = { User: { picks: { topics: 'String', seats: 'Int' } } } as const;
+  const lens = { maps: { app: { ...map, jsonTypes: types } }, mapName: 'app', model: 'User' };
+  const picks = (operator: string, value: unknown): Condition =>
+    ({ field: 'picks', operator, value }) as Condition;
+  const under = (kind: string, rule: Condition): Condition => ({
+    all: [{ field: 'kind', operator: 'equals', value: kind }, rule],
+  });
+
+  test('is read as those items', async () => {
+    expect(await rails.run(under('topics', picks('contains', 'a')), { lens })).toEqual(agree([1]));
+    expect(await rails.run(under('seats', picks('contains', 7)), { lens })).toEqual(agree([4]));
+    const misfit = validateRuleInLens(under('seats', picks('contains', 'a')), lens);
+    expect(misfit.errors[0]?.code).toBe('invalid_value');
+  });
+
+  test('is still a list where the key is not held', async () => {
+    const { where } = toPrisma(picks('contains', 'a'), { lens }).steps.at(-1) as { where: object };
+    expect(where).toEqual({ picks: { array_contains: ['a'] } });
+    expect(await rails.run(picks('notContains', 'a'), { lens })).toEqual(agree([2, 3, 4, 5]));
+    expect(validateRuleInLens(picks('startsWith', 'a'), lens).ok).toBe(false);
+  });
+
+  test("names the items' type, never a list's", () => {
+    const wrong = { User: { picks: { topics: 'String[]' } } } as const;
+    const bad = { ...lens, maps: { app: { ...map, jsonTypes: wrong } } };
+    expect(() => toPrisma(under('topics', picks('contains', 'a')), { lens: bad })).toThrow(
+      'not a type a list in JSON holds',
+    );
   });
 });
 
@@ -172,6 +281,14 @@ describe('a Json column another column decides the type of', () => {
     return { where: JSON.stringify(compiled.where), sql, params };
   };
 
+  test('a number is searched for as a range, which an index over the numbers serves', async () => {
+    const equals = await underLens({ all: [kind('seats'), answer('equals', 7)] });
+    expect(equals.where).toContain('{"answer":{"gte":7,"lte":7}}');
+    expect(equals.sql).toContain(`= 'number' AND "t0"."answer" =`);
+    const { sql } = await underLens({ all: [kind('seats'), answer('greaterThan', 5)] });
+    expect(sql).toContain(`= 'number' AND "t0"."answer" >`);
+  });
+
   test('beside its key, a list is looked in for its member alone', async () => {
     const rule = { all: [kind('topics'), answer('contains', 'Pay')] };
     const { where, sql } = await underLens(rule);
@@ -207,6 +324,10 @@ describe('a Json column another column decides the type of', () => {
       },
       [1, 4],
     ],
+    ['a number equal', { all: [kind('seats'), answer('equals', 7)] }, [4]],
+    ['a number, or another', { all: [kind('seats'), answer('in', [7, 8])] }, [4]],
+    ['a number, negated', { all: [kind('seats'), answer('notEquals', 7)] }, []],
+    ['a number not in a range', { all: [kind('seats'), answer('notBetween', [1, 5])] }, [4]],
     ['no key: a list or a text', answer('contains', 'Payroll'), [1, 3]],
   ];
   for (const [name, rule, ids] of cases)
@@ -319,13 +440,27 @@ describe('a Json column another column decides the type of', () => {
   });
 
   test('a list type on any other column is refused', () => {
-    for (const field of ['name', 'tags', 'meta', 'level']) {
+    for (const field of ['name', 'tags', 'meta']) {
       const rule = { field, operator: 'contains', value: 'a', coerceType: 'String[]' } as Condition;
       expect(validateRuleInLens(rule, lens).errors[0]?.code).toBe('invalid_coerce_type');
       expect(() => toPrisma(rule, { lens })).toThrow();
       expect(() => toPrisma(rule, { map, model: 'User' })).toThrow('String[]');
       expect(() => toSql(rule, { map, model: 'User' })).toThrow('String[]');
     }
+  });
+
+  test('a type its key does not give, and a path into a known type, are refused', () => {
+    const code = (rule: object, held = 'topics') =>
+      validateRuleInLens({ all: [kind(held), rule as Condition] }, lens).errors[0]?.code;
+    for (const coerceType of ['Decimal', 'BigInt', 'DateTime'])
+      expect(code({ ...(answer('contains', 'a') as object), coerceType })).toBe(
+        'invalid_coerce_type',
+      );
+    expect(code({ field: 'answer.length', operator: 'equals', value: 2 })).toBe('not_in_lens');
+    const inside = { field: 'answer.sub', operator: 'contains', value: 'a' };
+    expect(code(inside, 'unlisted')).toBeUndefined();
+    expect(code({ ...inside, coerceType: 'String[]' }, 'unlisted')).toBe('invalid_coerce_type');
+    expect(code({ field: 'answer', dateOperator: 'isToday' })).toBe('operator_kind_mismatch');
   });
 
   test("a later layer's where reads a key held above it", () => {

@@ -161,6 +161,19 @@ export const prismaMap = {
             },
           },
         },
+        answers: {
+          kind: 'scalar',
+          type: 'Json',
+          isRequired: false,
+          isList: false,
+          isId: false,
+          isUnique: false,
+          annotations: {
+            jsonArray: {
+              type: 'Boolean',
+            },
+          },
+        },
         createdAt: {
           kind: 'scalar',
           type: 'DateTime',
@@ -184,19 +197,6 @@ export const prismaMap = {
           isList: false,
           isId: false,
           isUnique: false,
-        },
-        level: {
-          kind: 'scalar',
-          type: 'Json',
-          isRequired: false,
-          isList: false,
-          isId: false,
-          isUnique: false,
-          annotations: {
-            json: {
-              type: 'Int',
-            },
-          },
         },
         meta: {
           kind: 'scalar',
@@ -230,6 +230,19 @@ export const prismaMap = {
           isList: false,
           isId: false,
           isUnique: false,
+        },
+        picks: {
+          kind: 'scalar',
+          type: 'Json',
+          isRequired: false,
+          isList: false,
+          isId: false,
+          isUnique: false,
+          annotations: {
+            jsonArray: {
+              typeBy: 'kind',
+            },
+          },
         },
         posts: {
           kind: 'object',
@@ -272,8 +285,21 @@ export const prismaMap = {
           isId: false,
           isUnique: false,
           annotations: {
-            json: {
-              type: 'String[]',
+            jsonArray: {
+              type: 'String',
+            },
+          },
+        },
+        visits: {
+          kind: 'scalar',
+          type: 'Json',
+          isRequired: false,
+          isList: false,
+          isId: false,
+          isUnique: false,
+          annotations: {
+            jsonArray: {
+              type: 'DateTime',
             },
           },
         },

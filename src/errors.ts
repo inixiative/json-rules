@@ -55,9 +55,15 @@ export const listNotValue = (operator: string, field: string): Error =>
     `'${operator}' does not apply to the list '${field}': it compares whole, or test a member with 'contains'.`,
   );
 
+/** A comparison of dates in a Json column, which keeps them as text. */
+export const jsonDateNotCompiled = (target: string, field: string): Error =>
+  new Error(
+    `${target}: '${field}' holds dates in JSON, as text the database can't compare as dates; use check(), or a DateTime column.`,
+  );
+
 /** A list `coerceType` on anything but a Json column whose type it can name. */
 export const listCoerceTypeMisplaced = (coerceType: string): Error =>
-  new Error(`coerceType '${coerceType}' reads a Json column tagged @json.`);
+  new Error(`coerceType '${coerceType}' reads a Json column tagged @json or @jsonArray.`);
 
 /** Refuse an operator a list of plain values has no answer for, on every compiler. */
 export const assertListOperator = (operator: string, field: string): void => {

@@ -802,8 +802,8 @@ const narrowing: LensNarrowing = {
 
 ### What a Json column holds
 
-A map may carry `jsonTypes`, beside its `enums`: what a column tagged `@json(typeBy: key)` holds for
-each value of `key`. See [A Json column whose type is known](./REFERENCE.md#a-json-column-whose-type-is-known).
+A map may carry `jsonTypes`, beside its `enums`: what a column tagged `@json(typeBy: key)` or
+`@jsonArray(typeBy: key)` holds for each value of `key`. See [A Json column whose type is known](./REFERENCE.md#a-json-column-whose-type-is-known).
 `projectLens` leaves it out: its keys can name values a clamp hides.
 
 ### Storing a lens

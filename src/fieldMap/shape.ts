@@ -1,5 +1,5 @@
 import { listCoerceTypeMisplaced, relationsNotValue } from '../errors';
-import { FieldKind, isFieldKind, isJsonListKind } from '../operatorCatalog';
+import { CONTAINS_OPERATORS, FieldKind, isFieldKind, isJsonListKind } from '../operatorCatalog';
 import type { Rule } from '../types';
 import { isJsonEntry, jsonTypeOf } from './entry';
 import type { FieldMapEntry } from './types';
@@ -52,13 +52,14 @@ const kindShape = (kind: string): FieldShape => {
  * Whether the emptiness operators may compare a field against `''`. Only a String (or Json)
  * column takes it — Postgres rejects `''` on a timestamp or integer, Prisma rejects
  * `equals: ''` on DateTime/Int/enum. The field map is the authority, a stamped `coerceType`
- * the fallback; with neither, an untyped field keeps its `''` branch.
+ * the fallback; with neither, an untyped field keeps its `''` branch. A Json column of lists has none.
  */
 export const acceptsEmptyString = (
   coerceType: Rule['coerceType'],
   entry: FieldMapEntry | undefined,
 ): boolean => {
-  if (entry) return entry.kind === 'scalar' && (entry.type === 'String' || entry.type === 'Json');
+  if (entry && isJsonEntry(entry)) return !jsonTypeOf(entry, coerceType)?.isList;
+  if (entry) return entry.kind === 'scalar' && entry.type === 'String';
   return coerceType === undefined || coerceType === 'String' || coerceType === 'Json';
 };
 
@@ -72,6 +73,18 @@ export const isTypedJsonShape = (shape: FieldShape | undefined): boolean =>
 /** A Json column read whole, not at a path inside it. */
 export const isWholeJsonShape = (shape: FieldShape | undefined): boolean =>
   isJsonShape(shape) && shape !== 'json-path';
+
+/** Whether a rule asks for a null item: `contains: null` on a list, or on Json that may be one.
+ *  Anywhere else a null has nothing to look for (`hasNoOperand`). */
+export const isNullItemTest = (
+  rule: Pick<Rule, 'operator' | 'offset'>,
+  value: unknown,
+  shape: FieldShape | undefined,
+): boolean =>
+  value === null &&
+  rule.offset === undefined &&
+  CONTAINS_OPERATORS.includes(rule.operator) &&
+  (shape === 'list' || (isJsonShape(shape) && shape !== 'json-scalar'));
 
 /** A list of plain values, in a list column or a Json one. */
 export const isListShape = (shape: FieldShape | undefined): boolean =>

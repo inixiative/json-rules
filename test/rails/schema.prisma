@@ -17,11 +17,15 @@ model User {
   orgId     Int?
   org       Org?      @relation(fields: [orgId], references: [id])
   posts     Post[]
-  /// @json(type: "String[]")
+  /// @jsonArray(type: String)
   topics    Json?
-  /// @json(type: Int)
-  level     Json?
+  /// @jsonArray(type: Boolean)
+  answers   Json?
+  /// @jsonArray(type: DateTime)
+  visits    Json?
   kind      String?
+  /// @jsonArray(typeBy: kind)
+  picks     Json?
   /// @json(typeBy: kind)
   answer    Json?
   @@map("users")

@@ -838,32 +838,61 @@ SQLite are case-insensitive by collation).
 ### A Json column whose type is known
 
 `Json` allows anything, so `contains` on one looks for text and for a list member at once, which an
-index on the list can't answer, and Prisma has no form for `notContains`. A tag in the Prisma schema, read by
-`@inixiative/field-map`, says what the column holds:
+index on the list can't answer, and Prisma has no form for `notContains`. A tag in the Prisma schema,
+read by `@inixiative/field-map`, says what the column holds:
+
+| Tag | What each row holds |
+|---|---|
+| `@json(typeBy: key)` | One value or a list. The `key` column decides which, and of what. |
+| `@jsonArray(type: String)` | A list of `String`. |
+| `@jsonArray(typeBy: key)` | A list. The `key` column decides of what. |
+
+A column that always holds one plain value needs no tag: give it a column of its own type.
+
+#### One value column for every type
+
+Custom fields often keep every value in one Json column, beside the key that says what it is:
 
 ```prisma
-model Setting {
-  key    String
-  /// @json(type: "String[]")
-  topics Json?
+model CustomFieldValue {
+  id    String @id
+  key   String
   /// @json(typeBy: key)
-  value  Json?
+  value Json?
+
+  @@index([key])
+  @@index([value], type: Gin, where: raw("jsonb_typeof(value) = 'array'"))
+  @@index([key, value], where: raw("jsonb_typeof(value) = 'number'"))
 }
 ```
 
-- **`type`** (`String`, `Boolean`, `Int`, `Float`, or a list: `"String[]"`): `contains` looks for a
-  member of a list, or for text in a `String`, never both, and its negations compile.
-  `validateRuleInLens` checks operators and values against the type. A list takes `equals`,
-  `notEquals`, `in` and `notIn` (the whole list compared), `contains` and `notContains` (one
-  member), and the emptiness and existence operators. It has no sub-paths.
-- **`typeBy`** names the column that decides the type of each row. The app says what each of its
-  values means, on the map:
+The app says what each key holds, on the map. Every type a key can have:
 
 ```typescript
 const lens = createLens({
-  maps: { app: { ...prismaMap, jsonTypes: { Setting: { value: { topics: 'String[]', seats: 'Int' } } } } },
+  maps: {
+    app: {
+      ...prismaMap,
+      jsonTypes: {
+        CustomFieldValue: {
+          value: {
+            notes: 'String',
+            topics: 'String[]',
+            seats: 'Int',
+            ratings: 'Int[]',
+            score: 'Float',
+            scores: 'Float[]',
+            active: 'Boolean',
+            answers: 'Boolean[]',
+            dueDate: 'DateTime',
+            visits: 'DateTime[]',
+          },
+        },
+      },
+    },
+  },
   mapName: 'app',
-  model: 'Setting',
+  model: 'CustomFieldValue',
 });
 
 toPrisma(
@@ -875,16 +904,46 @@ toPrisma(
 ); // value: { array_contains: ['Payroll'] }
 ```
 
-The key is held by an exact `equals` in the same `all`, in one around it, in a lens's `where`, or in
-the `filter` of the array rule the rule sits in.
-Without one, or for a key with no type listed, the column compiles as an untagged one: the answer is
-the same, without the index, and Prisma still has no form for the negations.
+On a `@jsonArray(typeBy: key)` column the names are the items': `{ topics: 'String', ratings: 'Int' }`.
 
-"Has any of" is an `any` of `contains` rules, and "has all of" an `all` of them.
+The type picks the operators, and the search fits an index (Postgres):
 
-A rule may name the type itself with `coerceType: 'String[]'`, where the tag or the held key says the
-same. Anywhere else the lens and both compilers refuse it: its rows may hold other types, which
-Prisma's `NOT` drops and `check()` keeps.
+| Type | Operators | Index used |
+|---|---|---|
+| A list | `contains`, `notContains` (one item); `equals`, `notEquals`, `in`, `notIn` (the whole list) | lists, for `contains` |
+| `Int`, `Float` | equality, sets, and order (`greaterThan`, `between`, …) | numbers |
+| `String` | equality, sets, order, `contains`, `startsWith`, `endsWith`, `matches` | key |
+| `Boolean` | equality and sets | key |
+| `DateTime` | in `check()` only, below | |
+
+Every type takes the emptiness and existence operators. The negations read the key's index at most.
+
+- **One index serves every list.** `"7"`, `7` and `true` are different items in it, so lists of
+  strings, numbers and booleans need no index each.
+- **Split by type, not by key.** A key a user adds then needs no change to the database.
+- **A `@jsonArray` column needs only a plain `@@index([value], type: Gin)`,** as every row is a list.
+- **MySQL has no partial index.** Give lists a `@jsonArray(type: ...)` column of their own there.
+
+#### Rules
+
+- **The key is held** by an exact `equals` in the same `all`, in one around it, in a lens's `where`, or
+  in the `filter` of the array rule the rule sits in. Without one, or for a key with no type listed,
+  the column compiles as an untagged one, and a `@jsonArray` column as a list of anything.
+- **An operator or value the type has no use for is refused** by `validateRuleInLens` and both
+  compilers. So is a path into a value whose type is known.
+- **`null` is an item a list may hold,** of any type: `contains: null` finds the lists that hold one,
+  and `equals: [true, null]` compares the whole list. Prisma has no form for it on a native list
+  column (`String[]`).
+- **Dates are text in JSON,** which the database can't compare as dates. A rule that compares one
+  works in `check()` and throws in `toPrisma` and `toSql`, on a single date and a list of them. A
+  rule that reads no date (`isEmpty`, `contains: null`) compiles.
+- **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. No rule asks
+  whether some item is greater than a number.
+- **The app must save values of the type it lists.** `check()` reads the row as it is, and a search
+  looks only for the listed type.
+- **A rule may name the type itself** with `coerceType: 'String[]'`, where the tag or the held key
+  says the same. Anywhere else the lens and both compilers refuse it: its rows may hold other types,
+  which Prisma's `NOT` drops and `check()` keeps.
 
 ### A value the row doesn't carry
 

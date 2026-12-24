@@ -1,7 +1,7 @@
 import {
   isJsonTypeName,
+  type JsonScalarType,
   type JsonTag,
-  type JsonType,
   jsonTagOf,
   own,
   parseJsonType,
@@ -17,20 +17,24 @@ import type { FieldMapEntry } from './types';
 export const isJsonEntry = (entry: FieldMapEntry): boolean =>
   entry.kind === 'scalar' && entry.type === 'Json';
 
-/** What an entry's `@json` tag says it holds; null without one. */
+/** What an entry's `@json` or `@jsonArray` tag says it holds; null without one. */
 export const jsonTagOfEntry = (entry: FieldMapEntry | null | undefined): JsonTag | null =>
   entry?.kind === 'scalar' ? jsonTagOf(entry) : null;
 
-/** What a Json column holds in the rows a rule reads: what its `@json(type: ...)` tag says, or, on
- *  one tagged `@json(typeBy: ...)`, what the rule's `coerceType` says. Null when neither does. */
+/** What a Json column is known to hold; no `type` where it is a list of items not known. */
+export type KnownJsonType = { readonly type?: JsonScalarType; readonly isList: boolean };
+
+/** What a Json column holds in the rows a rule reads: what its tag says, or, where another column
+ *  decides, what the rule's `coerceType` says. Null when neither does. */
 export const jsonTypeOf = (
   entry: FieldMapEntry | undefined,
   coerceType?: Rule['coerceType'],
-): JsonType | null => {
+): KnownJsonType | null => {
   const tag = jsonTagOfEntry(entry);
   if (!tag) return null;
   if ('type' in tag) return tag;
-  return isJsonTypeName(coerceType) ? parseJsonType(coerceType) : null;
+  if (isJsonTypeName(coerceType)) return parseJsonType(coerceType);
+  return tag.isList ? { isList: true } : null;
 };
 
 /** Whether a path may continue into a field: a Json column not declared to hold plain values. */

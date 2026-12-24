@@ -1,8 +1,13 @@
-import type { JsonType } from '@inixiative/field-map';
 import { instantMs } from '../compileLiteral';
 import { listCoerceTypeMisplaced, listNotValue } from '../errors';
 import { applyCoercion } from '../field';
-import { isJsonEntry, isRelationEntry, jsonTagOfEntry, jsonTypeOf } from '../fieldMap/entry.ts';
+import {
+  isJsonEntry,
+  isRelationEntry,
+  jsonTagOfEntry,
+  jsonTypeOf,
+  type KnownJsonType,
+} from '../fieldMap/entry.ts';
 import { entryKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import {
@@ -145,20 +150,22 @@ export const leafFitViolations = (
     }));
 };
 
-/** Operator ⇄ list: a list of plain values has no order, prefix or pattern. */
-const listOperatorViolations = ({ field, operator }: Rule): ValidationIssue[] =>
-  LIST_OPERATORS.includes(operator)
+/** Operator ⇄ list: a list of plain values has no order, prefix, pattern or date. */
+const listOperatorViolations = (cond: Rule | DateRule): ValidationIssue[] => {
+  const operator = 'operator' in cond ? cond.operator : cond.dateOperator;
+  return LIST_OPERATORS.includes(operator)
     ? []
     : [
         {
-          path: field,
+          path: cond.field,
           code: 'operator_kind_mismatch',
-          message: listNotValue(operator, field).message,
+          message: listNotValue(operator, cond.field).message,
         },
       ];
+};
 
 /** Literal ⇄ a Json column's declared list: `contains` takes a member, a whole comparison a list
- *  (or null). `kind` is the members' kind. */
+ *  (or null); either may hold null. `kind` is the members' kind. */
 const listLiteralViolations = (cond: Rule, kind: FieldKind): ValidationIssue[] => {
   const { field, operator } = cond;
   const { value } = cond as { value?: unknown };
@@ -166,12 +173,14 @@ const listLiteralViolations = (cond: Rule, kind: FieldKind): ValidationIssue[] =
   const { expected, fits: fitsKind } = LITERAL_FIT[kind];
   // As written, or read as the rule's own coerceType reads it.
   const fits = (v: unknown) =>
-    fitsKind(v) || (cond.coerceType !== undefined && fitsKind(applyCoercion(v, kind)));
+    v === null ||
+    fitsKind(v) ||
+    (cond.coerceType !== undefined && fitsKind(applyCoercion(v, kind)));
   const isMember = CONTAINS_OPERATORS.includes(operator);
   const fitsList = (v: unknown) => v === null || (Array.isArray(v) && v.every(fits));
   const operands = SET_OPERATORS.includes(operator) && Array.isArray(value) ? value : [value];
   return operands
-    .filter((v) => !(isMember ? v === null || fits(v) : fitsList(v)))
+    .filter((v) => !(isMember ? fits(v) : fitsList(v)))
     .map((v) => ({
       path: field,
       code: 'invalid_value',
@@ -181,11 +190,15 @@ const listLiteralViolations = (cond: Rule, kind: FieldKind): ValidationIssue[] =
     }));
 };
 
-/** Operator and literal ⇄ the type a Json column holds in the rows a rule reads. */
-export const jsonFitViolations = (cond: Rule, { type, isList }: JsonType): ValidationIssue[] => {
+/** Operator and literal ⇄ what a Json column holds in the rows a rule reads. */
+export const jsonFitViolations = (
+  cond: Rule | DateRule,
+  { type, isList }: KnownJsonType,
+): ValidationIssue[] => {
   if (!isList) return leafFitViolations(cond, type);
   const misfits = listOperatorViolations(cond);
-  return misfits.length ? misfits : listLiteralViolations(cond, type);
+  if (misfits.length || type === undefined || 'dateOperator' in cond) return misfits;
+  return listLiteralViolations(cond, type);
 };
 
 /** Operator and literal against what a field rule's column holds: one value, or a list of them. An

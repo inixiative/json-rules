@@ -9,6 +9,7 @@ import {
   comparesText,
   isJsonShape,
   isListShape,
+  isNullItemTest,
   isRootRequiredColumn,
   isTypedJsonShape,
   readsText,
@@ -165,7 +166,8 @@ export const buildFieldRule = (
   const ordered = orderedSql(rule.operator, 'field');
   if (ordered) return compareSql(field, ordered.symbol, rhs, { negated: false, nullable }, state);
   // Nothing to compare against (see hasNoOperand): no row, or the NULL fields for a negation.
-  if (rhs.type === 'value' && hasNoOperand(rule, rhs.value))
+  const asksForNullItem = rhs.type === 'value' && isNullItemTest(rule, rhs.value, resolved.shape);
+  if (rhs.type === 'value' && !asksForNullItem && hasNoOperand(rule, rhs.value))
     return noOperandSql(field, { negated: NEGATED_OPERATORS.includes(rule.operator), nullable });
   const arithmetic = rhs.type === 'column' && rhs.computed === true;
   const lower =
@@ -205,6 +207,10 @@ export const buildFieldRule = (
   if (resolved.shape === 'list' && rhs.type === 'value') {
     const listLower =
       resolveCaseInsensitive(rule.caseInsensitive) && comparesText('text', rhs.value);
+    if (asksForNullItem) {
+      const position = `array_position(${field}, NULL)`;
+      return `${position} IS ${rule.operator === Operator.contains ? 'NOT NULL' : 'NULL'}`;
+    }
     if (CONTAINS_OPERATORS.includes(rule.operator)) {
       if (listLower) {
         const member = nextParam(

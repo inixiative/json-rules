@@ -422,17 +422,19 @@ describe('fetch: exactly what is turned on, plus what clamps read', () => {
       [
         'age',
         'answer',
+        'answers',
         'createdAt',
         'id',
         'kind',
-        'level',
         'meta',
         'name',
         'orgId',
+        'picks',
         'role',
         'score',
         'tags',
         'topics',
+        'visits',
       ].sort(),
     );
   });

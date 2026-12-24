@@ -1,7 +1,7 @@
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { assertOrderableOperand, noCompiledForm } from '../errors';
 import { hasNoOperand, lowerStrings } from '../field';
-import type { FieldShape } from '../fieldMap/shape';
+import { type FieldShape, isNullItemTest } from '../fieldMap/shape';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
@@ -39,11 +39,16 @@ export const buildJsonComparison = (
   const text = `(${jsonb} #>> '{}')`;
   const json = (v: unknown): string => `${nextParam(state, JSON.stringify(v))}::jsonb`;
   const ci = resolveCaseInsensitive(rule.caseInsensitive);
+  // why: the type is written out, not read off a parameter: Postgres uses an index over one type only
+  // where the query names it.
+  const isKind = (v: unknown): string =>
+    `${type} = '${typeof v === 'number' ? 'number' : 'string'}'`;
   const lc = (expr: string): string => (ci ? `LOWER(${expr})` : expr);
   const negated = NEGATED_OPERATORS.includes(rule.operator);
   const not = (expr: string): string => orNull(j, `NOT (${expr})`);
 
-  if (hasNoOperand(rule, value)) return noOperandSql(j, { negated });
+  if (hasNoOperand(rule, value) && !isNullItemTest(rule, value, shape))
+    return noOperandSql(j, { negated });
   assertOrderableOperand(rule.operator, value);
 
   // Under the flag check() lowers strings through lists, never inside objects. A list operand
@@ -66,7 +71,9 @@ export const buildJsonComparison = (
     if (ci && Array.isArray(v)) {
       return `(${type} = 'array' AND LOWER((${jsonb})::text)::jsonb = ${lowered(v)})`;
     }
-    return `${jsonb} = ${json(v)}`;
+    return shape === 'json-scalar' && typeof v === 'number'
+      ? `(${isKind(v)} AND ${jsonb} = ${json(v)})`
+      : `${jsonb} = ${json(v)}`;
   };
   /** A string operator reads a string: `pattern` is a LIKE pattern. */
   const like = (pattern: string): string =>
@@ -103,10 +110,12 @@ export const buildJsonComparison = (
       return membershipSql(j, rule.operator, splitNull(value), (values) => {
         let anyOf: string;
         if (values.length > 1 && !ci) {
-          anyOf = `${jsonb} = ANY(${nextParam(
+          const listed = `${jsonb} = ANY(${nextParam(
             state,
             values.map((v) => JSON.stringify(v)),
           )}::jsonb[])`;
+          const areNumbers = shape === 'json-scalar' && values.every((v) => typeof v === 'number');
+          anyOf = areNumbers ? `(${isKind(values[0])} AND ${listed})` : listed;
         } else if (values.length > 1 && ci && values.every((v) => typeof v === 'string')) {
           anyOf = `(${type} = 'string' AND LOWER(${text}) = ANY(${nextParam(state, lowerStrings(values))}))`;
         } else {
@@ -117,7 +126,7 @@ export const buildJsonComparison = (
     case Operator.between:
     case Operator.notBetween: {
       const [low, high] = value as [unknown, unknown];
-      const within = `(${type} = jsonb_typeof(${json(low)}) AND ${jsonb} BETWEEN ${json(low)} AND ${json(high)})`;
+      const within = `(${isKind(low)} AND ${jsonb} BETWEEN ${json(low)} AND ${json(high)})`;
       return rule.operator === Operator.between ? within : not(within);
     }
     case Operator.contains:
@@ -140,7 +149,6 @@ export const buildJsonComparison = (
     }
   }
   const symbol = orderedSql(rule.operator, 'field')?.symbol;
-  if (symbol)
-    return `(${type} = jsonb_typeof(${json(value)}) AND ${jsonb} ${symbol} ${json(value)})`;
+  if (symbol) return `(${isKind(value)} AND ${jsonb} ${symbol} ${json(value)})`;
   throw new Error(`Operator '${rule.operator}' is not supported on a Json value in SQL`);
 };

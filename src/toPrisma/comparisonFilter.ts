@@ -35,6 +35,10 @@ export const equalityFilter = (
   mode: { mode?: 'insensitive' },
   shape: FieldShape,
 ): PrismaWhere => {
+  // why: Prisma adds "holds a number" to a Json range and not to `equals`, and Postgres uses an index
+  // over the numbers only where the query says so.
+  if (key === 'equals' && shape === 'json-scalar' && typeof value === 'number')
+    return { gte: value, lte: value };
   if (mode.mode && isJsonShape(shape) && Array.isArray(value)) {
     throw noCompiledForm(
       'toPrisma',

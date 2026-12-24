@@ -19,11 +19,9 @@ export const emptinessSql = (
   }
   if (isJsonShape(shape)) {
     const j = resolveFieldSql(path, state, { jsonb: true });
-    const values = [
-      `'null'::jsonb`,
-      ...(emptyString && shape !== 'json-list' ? [`'""'::jsonb`] : []),
-      `'[]'::jsonb`,
-    ].join(', ');
+    const values = [`'null'::jsonb`, ...(emptyString ? [`'""'::jsonb`] : []), `'[]'::jsonb`].join(
+      ', ',
+    );
     return empty ? `(${j} IS NULL OR ${j} IN (${values}))` : `${j} NOT IN (${values})`;
   }
   if (!emptyString) return empty ? `${sql} IS NULL` : `${sql} IS NOT NULL`;

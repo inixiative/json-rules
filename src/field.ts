@@ -8,6 +8,7 @@ import { bigIntToNumber, isOrderedValue, orderPair, readOrderedPair, readSet } f
 import { addOffset, offsetAmount } from './offset';
 import { Operator } from './operator';
 import {
+  CONTAINS_OPERATORS,
   coerceTypeKind,
   DATE_RANGE_OPERATORS,
   EQUALITY_OPERATORS,
@@ -212,7 +213,14 @@ export const checkField = (
       )
     : undefined;
 
-  if (needsValue && hasNoOperand(condition, value)) {
+  // A list may hold null, so there a null is an item to look for; one read off another field is absent.
+  const asksForNullItem =
+    value === null &&
+    condition.offset === undefined &&
+    !hasPath(condition) &&
+    CONTAINS_OPERATORS.includes(condition.operator) &&
+    Array.isArray(fieldValue);
+  if (needsValue && !asksForNullItem && hasNoOperand(condition, value)) {
     if (NEGATED_OPERATORS.includes(condition.operator) && fieldValue == null) return true;
     return condition.error || `${condition.field} has no comparison value`;
   }

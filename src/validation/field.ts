@@ -145,7 +145,8 @@ const validatePrismaLiteral = (
   const { value } = rule;
   const insensitive = resolveCaseInsensitive(rule.caseInsensitive as boolean | undefined);
   const comparesList = entry.isList && !(SET_OPERATORS.includes(operator) && Array.isArray(value));
-  if (comparesList && Array.isArray(value) && value.includes(null))
+  const looksForNull = value === null && CONTAINS_OPERATORS.includes(operator);
+  if (comparesList && (looksForNull || (Array.isArray(value) && value.includes(null))))
     refuse(`A list holding null in '${rule.field}'`);
   else if (comparesList && insensitive && comparesText('text', value))
     refuse(`A case-insensitive comparison on the list '${rule.field}'`);

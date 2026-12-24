@@ -8,6 +8,7 @@ import { ArrayOperator } from './operator';
 import {
   COMPLEMENT_DATE_OPERATORS,
   COMPLEMENT_OPERATORS,
+  CONTAINS_OPERATORS,
   NEGATED_OPERATORS,
   OPPOSITE_OPERATORS,
 } from './operatorCatalog';
@@ -228,15 +229,16 @@ export const settleWith =
 /** check()'s settle at one row: a literal as itself, a bind from `bindings`, a path from `scopes`
  *  (the root row first, as check() holds them); a `$`-path that reads an item of a relation the
  *  negation entered is UNREAD, and so is a date amount read from data — check() reads it only
- *  where the date has a value, so a settle that read it could throw where check() doesn't. */
+ *  where the date has a value, so a settle that read it could throw where check() doesn't. A null
+ *  looked for with `contains` is UNREAD too: a list may hold it, and any other field doesn't. */
 export const settleIn = ({
   bindings,
   scopes,
 }: {
   bindings?: Record<string, RuleValue>;
   scopes: Scopes;
-}): Settle =>
-  settleWith((source, depth, isAmount) =>
+}): Settle => {
+  const settle = settleWith((source, depth, isAmount) =>
     matchSource<unknown>(source, {
       value: (value) => value,
       bind: (name, optional) => readBinding(name, optional, bindings),
@@ -249,3 +251,9 @@ export const settleIn = ({
       },
     }),
   );
+  return (leaf, depth) => {
+    const settled = settle(leaf, depth);
+    const isContains = CONTAINS_OPERATORS.includes(leaf.operator as string);
+    return settled === null && isContains ? UNREAD : settled;
+  };
+};

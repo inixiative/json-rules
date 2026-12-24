@@ -1,4 +1,4 @@
-## 4.16.1 — a condition on a list's items
+## 4.16.2 — a condition on a list's items
 
 - **`$` names the item itself in an array rule's `condition`,** for a list of plain values: `{ field: 'ratings', arrayOperator: 'any', condition: { field: '$', operator: 'greaterThan', value: 5 } }`. It takes every field operator, on a list column (`Int[]`) or a Json array, tagged or not, and every date operator: on a `DateTime[]` or `String[]` column everywhere, in a Json array in `check()` alone.
 - **`toSql` compiles `all`, `any`, `none`, `atLeast`, `atMost` and `exactly` over a list's items,** as `EXISTS` or a count over the unnested list. It threw on all six. Over a relation it still throws.
@@ -8,6 +8,19 @@
 - **An aggregate over a single value is refused** by `toSql` and `validateRule`. It compiled, and Postgres failed on it.
 - **A lens refuses a field named inside a list column's condition.** It read the name as the parent row's.
 - **A field literally named `$` is written `["$"]`.** The bare name is the item: `parseScopeRef('$')` gives `{ depth: 1, path: '' }`, where it gave `null`.
+
+## 4.16.1 — a misspelled lens is refused
+
+A lens with a typo in it used to pass, or run, and hide nothing.
+
+- **`validateNarrowing` reports a key nothing reads as `unknown_key`:** on a layer, a map's defaults, an enum's narrowing, a node and a source. `root: { omit: ['password'] }` was valid and hid nothing. A key set to `undefined` counts as absent.
+- **`validateNarrowing` refuses `enumPicks` and `enumOmits` on an enum whose values the map doesn't list** (`not_in_lens`), as it does for `mapDefaults.<map>.enums`. They hid no value. A projected lens lists them in its `options`.
+- **A first layer's `where` that reads a path the maps don't have throws a `LensRefusal`** wherever the lens is read, as a later layer's does: a misspelled column, or one read straight through a to-many relation (`posts.title`). `nope notEquals 1` returned every row. `validateNarrowing` already reported each of these.
+- **An amount or offset read from a column of the wrong kind is `operator_kind_mismatch`,** where it was `not_in_lens`: `days` read from a `Float`.
+
+Still allowed: a first layer's `where` on a column it hides, on any key inside a Json column, and across any relation.
+
+**Before upgrading,** check stored lenses for stray keys: `composeLens` refuses such a layer. A first layer's `where` on `name.length`, `tags[0]` or `posts.length` worked in `projectRows` if the lens was never validated, and now throws.
 
 ## 4.16.0 — a Json column whose type is known
 

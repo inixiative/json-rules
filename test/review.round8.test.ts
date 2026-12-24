@@ -330,7 +330,7 @@ describe('R8-4: refusals the planners make are lens refusals, and validation rep
       mapDefaults: liveDefaults,
     };
     expect(validateNarrowing(lens).ok).toBe(false);
-    expect(refusedBy(lens)).toMatch(/^toSourceQueries: .*to-many relation clamp on 'posts'/);
+    expect(refusedBy(lens)).toMatch(/reads through the to-many relation 'posts'/);
   });
 
   test('k: a to-many relation whose clamp has a window the fetch select cannot compile', () => {

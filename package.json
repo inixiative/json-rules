@@ -79,7 +79,7 @@
   },
   "dependencies": {
     "@date-fns/tz": "^1.4.1",
-    "@inixiative/field-map": "^0.4.0",
+    "@inixiative/field-map": "^0.4.1",
     "date-fns": "^4.4.0",
     "fastest-levenshtein": "^1.0.16",
     "re2js": "^2.11.0"

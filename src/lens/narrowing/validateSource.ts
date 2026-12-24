@@ -1,10 +1,9 @@
 import { own } from '@inixiative/field-map';
 import { isRelationEntry } from '../../fieldMap/entry';
 import { refuseUnknownKeys } from '../../validation';
-import { modelSourceIssue, normalizeSource, sourceEntryIssue } from '../policy';
+import { modelSourceIssue, normalizeSource, SOURCE_SPEC_KEYS, sourceEntryIssue } from '../policy';
 import type { SourceEntry } from '../types.ts';
 import { labelIssue } from './labelIssue.ts';
-import { SOURCE_SPEC_KEYS } from './narrowingKeys.ts';
 import { reportIssue } from './reportIssue.ts';
 import { reservedNameIssue } from './reservedNameIssue.ts';
 import { sourcePointerIssue } from './sourcePointerIssue.ts';

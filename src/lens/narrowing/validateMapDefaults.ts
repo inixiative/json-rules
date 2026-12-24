@@ -1,11 +1,14 @@
 import { modelOf, own } from '@inixiative/field-map';
+import { keysOf } from '../../unknownKeys';
 import { refuseUnknownKeys } from '../../validation';
 import { offPathVisit, type Policy, policyAbove, policyBelow, visitsOnSurface } from '../policy';
-import { DEFAULTS_KEYS } from './narrowingKeys.ts';
+import type { NarrowingDefaults } from '../types.ts';
 import { reportIssue } from './reportIssue.ts';
 import type { CheckedLayer } from './types.ts';
 import { validateEnumDefaults } from './validateEnumDefaults.ts';
 import { validateNode } from './validateNode.ts';
+
+const DEFAULTS_KEYS = keysOf<NarrowingDefaults>({ models: true, enums: true });
 
 /** The layer's `mapDefaults`: each model's node, wherever the model is visited, and the values it
  *  leaves each enum. */

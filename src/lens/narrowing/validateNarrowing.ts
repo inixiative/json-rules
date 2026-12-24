@@ -1,15 +1,17 @@
 import { separatedKey } from '@inixiative/field-map';
 import { uniqBy } from 'es-toolkit';
+import { keysOf } from '../../unknownKeys';
 import { refuseUnknownKeys, type ValidationResult, validationResult } from '../../validation';
 import { validateBindNames } from '../bindings.ts';
 import type { LensNarrowing } from '../types.ts';
 import { checkedLayer } from './checkedLayer.ts';
-import { LAYER_KEYS } from './narrowingKeys.ts';
 import { reportIssue } from './reportIssue.ts';
 import { reportRefusals } from './reportRefusals.ts';
 import { validateMapDefaults } from './validateMapDefaults.ts';
 import { validatePostures } from './validatePostures.ts';
 import { validateRoot } from './validateRoot.ts';
+
+const LAYER_KEYS = keysOf<LensNarrowing>({ parent: true, root: true, mapDefaults: true });
 
 /** A narrowing layer checked against the layers above it: it names only what they still show —
  *  a relation it turns on or narrows included, unless it is the first narrowing over the base

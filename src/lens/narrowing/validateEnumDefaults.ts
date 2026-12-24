@@ -1,12 +1,14 @@
 import { own } from '@inixiative/field-map';
 import { compact } from 'es-toolkit';
+import { keysOf } from '../../unknownKeys';
 import { refuseUnknownKeys } from '../../validation';
 import { keeps } from '../policy';
 import type { EnumNarrowing } from '../types.ts';
-import { ENUM_KEYS } from './narrowingKeys.ts';
 import { reportIssue } from './reportIssue.ts';
 import type { CheckedLayer } from './types.ts';
 import { validateEnumValues } from './validateEnumValues.ts';
+
+const ENUM_KEYS = keysOf<EnumNarrowing>({ picks: true, omits: true });
 
 /** A map's `enums`: the values the layer leaves an enum, wherever it is read. */
 export const validateEnumDefaults = (

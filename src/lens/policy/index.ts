@@ -22,6 +22,7 @@ export {
   labelColumn,
   normalizeGroupBy,
   normalizeSource,
+  SOURCE_SPEC_KEYS,
   sourceEntryIssue,
 } from './sourceSpec.ts';
 export type { PathlessIssue, Policy, VisitClamp, VisitEffect } from './types.ts';

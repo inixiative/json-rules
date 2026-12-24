@@ -10,7 +10,7 @@ import type { LayeredWhere, PolicyLayer } from './types.ts';
  * A layer's own condition as it reads at a visit: through the layers above, so every relation it
  * crosses carries their clamps, as a rule's do. One that reads what they don't show, or a row other
  * than its own, is refused. The first narrowing's may read all the maps declare, clamped by nothing;
- * one that reads no column of theirs hides nothing, or everything, so it is refused too.
+ * a path the maps don't have is refused: misspelled, it would hide nothing, or everything.
  */
 export const readClamp = (
   where: Condition,
@@ -25,7 +25,7 @@ export const readClamp = (
     const unread = issues.find(({ code }) => code === 'not_in_lens');
     if (unread)
       throw new LensRefusal(
-        `a clamp reads no column of the maps: '${unread.path}' ${unread.message}`,
+        `a clamp reads a path the maps don't have: '${unread.path}' ${unread.message}`,
         unread.code,
       );
     return { where, narrowed: where, layerIndex: index };

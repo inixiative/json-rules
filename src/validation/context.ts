@@ -30,7 +30,7 @@ export const refuseUnknownKeys = (
   allowed: readonly string[],
   label: string,
   path: string,
-  context: ValidationContext,
+  context: Pick<ValidationContext, 'errors'>,
 ): void => {
   if (isPlainObject(node)) context.errors.push(...unknownKeyIssues(node, allowed, label, path));
 };

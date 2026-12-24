@@ -1,12 +1,12 @@
 import { own } from '@inixiative/field-map';
 import { compact } from 'es-toolkit';
+import { refuseUnknownKeys } from '../../validation';
 import { keeps } from '../policy';
 import type { EnumNarrowing } from '../types.ts';
 import { ENUM_KEYS } from './narrowingKeys.ts';
 import { reportIssue } from './reportIssue.ts';
 import type { CheckedLayer } from './types.ts';
 import { validateEnumValues } from './validateEnumValues.ts';
-import { validateKeys } from './validateKeys.ts';
 
 /** A map's `enums`: the values the layer leaves an enum, wherever it is read. */
 export const validateEnumDefaults = (
@@ -17,7 +17,7 @@ export const validateEnumDefaults = (
 ): void => {
   for (const [enumName, narrowing] of Object.entries(enums)) {
     const path = `mapDefaults.${mapName}.enums.${enumName}`;
-    validateKeys(layer, narrowing, ENUM_KEYS, "an enum's narrowing", path);
+    refuseUnknownKeys(narrowing, ENUM_KEYS, "an enum's narrowing", path, layer);
     const declared = own(registry, enumName);
     if (!declared) {
       reportIssue(layer, path, { code: 'not_in_lens', message: 'enum not in registry' });

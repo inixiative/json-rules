@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
   type Condition,
+  DateOperator,
   type LensFieldMap,
   LensRefusal,
   type ModelNarrowing,
   Operator,
+  projectLens,
   projectRows,
   toLensWhereSql,
   validateNarrowing,
@@ -21,6 +23,8 @@ const modelsOf = (): LensFieldMap['models'] => ({
       meta: { kind: 'scalar', type: 'Json' },
       tier: { kind: 'enum', type: 'Tier' },
       orgId: { kind: 'scalar', type: 'Int' },
+      createdAt: { kind: 'scalar', type: 'DateTime' },
+      days: { kind: 'scalar', type: 'Float' },
       posts: { kind: 'object', type: 'Post', isList: true },
       org: { kind: 'object', type: 'Org', fromFields: ['orgId'], toFields: ['id'] },
     },
@@ -103,6 +107,17 @@ describe('enum values', () => {
     expect(issuesOf(rootOver(root))).toEqual([]);
     expect(issuesOf(rootOver(root, unlisted))).toEqual([`root.${kind}.tier not_in_lens`]);
   });
+
+  test('are read off the options a projected lens carries', () => {
+    const options = [{ value: 'free' }, { value: 'internal' }];
+    const parent = projectLens(rootOver({ sources: { tier: true } }, unlisted), {
+      by: 'model',
+      sourceValues: [{ path: '', mapName: 'app', model: 'User', field: 'tier', options }],
+    });
+    const pick = (value: string) => issuesOf({ parent, root: { enumPicks: { tier: [value] } } });
+    expect(pick('free')).toEqual([]);
+    expect(pick('fre')).toEqual(['root.enumPicks.tier value_not_allowed']);
+  });
 });
 
 describe("a first layer's where", () => {
@@ -134,5 +149,20 @@ describe("a first layer's where", () => {
   test('still runs with a leftover value the operator does not read', () => {
     const where = { field: 'secret', operator: Operator.exists, value: null } as Condition;
     expect(projectRows(whereOf(where), rows)).toHaveLength(2);
+  });
+
+  test('still runs with an amount read from a column that is not whole', () => {
+    const where: Condition = {
+      field: 'createdAt',
+      dateOperator: DateOperator.within,
+      value: { ago: { days: { path: 'days' } } },
+    };
+    const at = [
+      { id: 1, createdAt: '2026-12-20T00:00:00Z', days: 30 },
+      { id: 2, createdAt: '2026-12-01T00:00:00Z', days: 1 },
+    ];
+    const kept = projectRows(whereOf(where), at, { now: new Date('2026-12-24T00:00:00Z') });
+    expect(kept.map(({ id }) => id as number)).toEqual([1]);
+    expect(issuesOf(whereOf(where))).toEqual(['root.where operator_kind_mismatch']);
   });
 });

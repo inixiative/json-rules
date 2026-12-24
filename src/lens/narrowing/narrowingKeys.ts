@@ -15,7 +15,7 @@ export const DEFAULTS_KEYS = keysOf<NarrowingDefaults>({ models: true, enums: tr
 
 export const ENUM_KEYS = keysOf<EnumNarrowing>({ picks: true, omits: true });
 
-export const SOURCE_KEYS = keysOf<SourceSpec>({
+export const SOURCE_SPEC_KEYS = keysOf<SourceSpec>({
   where: true,
   label: true,
   groupBy: true,

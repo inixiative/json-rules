@@ -1,10 +1,10 @@
+import { refuseUnknownKeys } from '../../validation';
 import { collectRefusals } from './collectRefusals.ts';
 import { NODE_KEYS } from './narrowingKeys.ts';
 import { nodeBelow } from './nodeBelow.ts';
 import { reportIssue } from './reportIssue.ts';
 import type { CheckedLayer, CheckedNode } from './types.ts';
 import { validateEnumSelection } from './validateEnumSelection.ts';
-import { validateKeys } from './validateKeys.ts';
 import { validateOrderBy } from './validateOrderBy.ts';
 import { validateSelection } from './validateSelection.ts';
 import { validateSource } from './validateSource.ts';
@@ -14,7 +14,7 @@ import { validateWhere } from './validateWhere.ts';
 export const validateNode = (layer: CheckedLayer, checkedNode: CheckedNode): void => {
   const { node, path, isDefault, relPath } = checkedNode;
   const onRootRow = !isDefault && relPath.length === 0;
-  validateKeys(layer, node, NODE_KEYS, 'a narrowing', path);
+  refuseUnknownKeys(node, NODE_KEYS, 'a node', path, layer);
   validateSelection(layer, checkedNode);
   validateEnumSelection(layer, checkedNode);
   collectRefusals(layer, () =>

@@ -258,8 +258,7 @@ Later layers:
 - **Clamp on what the parent shows.** A later layer's `where` (and source eligibility `where`)
   may cross only relations its parent shows; otherwise a delegate's clamp would probe what it
   can't see. Layer 1's clamps read the schema: a column layer 1 itself hides, a Json key and any
-  relation are fine, a path that reads no column of the maps
-  is refused. `validateNarrowing` reports a clamp that crosses
+  relation are fine, a path the maps don't have is refused. `validateNarrowing` reports a clamp that crosses
   more; at runtime the gate refuses it (`not_in_lens`), and every other posture (`narrowRule`,
   `{ lens }` compiles, `toLensSelect`, `projectRows`, `readLensValue`, the sources) throws
   instead of applying it.

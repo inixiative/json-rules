@@ -1,13 +1,12 @@
 import { separatedKey } from '@inixiative/field-map';
 import { uniqBy } from 'es-toolkit';
-import { type ValidationResult, validationResult } from '../../validation';
+import { refuseUnknownKeys, type ValidationResult, validationResult } from '../../validation';
 import { validateBindNames } from '../bindings.ts';
 import type { LensNarrowing } from '../types.ts';
 import { checkedLayer } from './checkedLayer.ts';
 import { LAYER_KEYS } from './narrowingKeys.ts';
 import { reportIssue } from './reportIssue.ts';
 import { reportRefusals } from './reportRefusals.ts';
-import { validateKeys } from './validateKeys.ts';
 import { validateMapDefaults } from './validateMapDefaults.ts';
 import { validatePostures } from './validatePostures.ts';
 import { validateRoot } from './validateRoot.ts';
@@ -20,7 +19,7 @@ import { validateRoot } from './validateRoot.ts';
  *  once however many visits it is found at. */
 export const validateNarrowing = (narrowing: LensNarrowing): ValidationResult => {
   const layer = checkedLayer(narrowing);
-  validateKeys(layer, narrowing, LAYER_KEYS, 'a layer', '$');
+  refuseUnknownKeys(narrowing, LAYER_KEYS, 'a layer', '$', layer);
   validateMapDefaults(layer);
   validateRoot(layer);
   for (const message of validateBindNames(narrowing))

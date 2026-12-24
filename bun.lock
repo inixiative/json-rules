@@ -6,7 +6,7 @@
       "name": "@inixiative/json-rules",
       "dependencies": {
         "@date-fns/tz": "^1.4.1",
-        "@inixiative/field-map": "^0.3.0",
+        "@inixiative/field-map": "^0.4.0",
         "date-fns": "^4.4.0",
         "fastest-levenshtein": "^1.0.16",
         "re2js": "^2.11.0",
@@ -131,7 +131,7 @@
 
     "@inixiative/config": ["@inixiative/config@0.5.323", "", { "peerDependencies": { "@biomejs/biome": ">=2.5.0", "tsup": ">=8.5.0", "typescript": ">=6.0.0" }, "optionalPeers": ["@biomejs/biome", "tsup", "typescript"], "bin": { "inixiative-config": "dist/cli.js" } }, "sha512-uqU32u72RN1Qe92kvYq3Zb5gxK1Vz8qo7i6op+c84OHakvfQvYfsmen8QDiPY+QDVkWUXN/5RZxnUa1eKGhChA=="],
 
-    "@inixiative/field-map": ["@inixiative/field-map@0.3.0", "", { "bin": { "field-map": "dist/cli.js" } }, "sha512-9wFw1dNYgFIgbIRsGz4Mts/g37kOnas9otK7+ofpiC5Zkv2W4QHGZH5E7oXhx4Iwu56gYwjcxqHN2zCPdQgPog=="],
+    "@inixiative/field-map": ["@inixiative/field-map@0.4.0", "", { "bin": { "field-map": "dist/cli.js" } }, "sha512-wxoAB1aTt46BO+EKf7VL6i9gGy1qGFxsr/kDfjTExIaaYkfXG0cwdPXkaaPkbBv2Ktnqyf3SngyNkK4Sxn5hkQ=="],
 
     "@inixiative/globals": ["@inixiative/globals@0.1.1", "", {}, "sha512-uy0MrNPW5awK1OMqgYHUVG1lQ6ttyEE46uVjvWCKhQHGXR5l4TADeB+LNQdzHB2GE1ByF6wYtbRrvh1Nd1xkfA=="],
 

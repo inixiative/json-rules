@@ -11,7 +11,15 @@ the same in each.
   By path, `projectLens` refuses it.
 - **`materializeSources` needs every binding a visit's clamps name, even for a row an earlier clamp
   drops.** It checks them as one `allOf`; `projectRows` and `readLensValue` check them in turn.
-- **`validateNarrowing` throws a TypeError on some malformed stored layers** (`enumOmits:
-  { role: null }`, a `null` enum narrowing). It should report an issue.
+- **`validateNarrowing` throws a TypeError where a stored layer holds `null`** for `mapDefaults`, a
+  map's defaults, `models`, `enums` or a model default's `relations` (these two on a parent), a node,
+  an enum's narrowing, or a list in `enumPicks` / `enumOmits`; and where a value has the wrong type
+  (`omits: 'name'`, `label: 5`, `groupBy: 5`). It should report an issue.
+- **`validateNarrowing` accepts a key no node has.** `root: { omit: ['password'] }` is valid and hides
+  nothing: `omits` was meant. Refusing it changes what a lens allows, so it takes a ruling.
+- **A later layer can widen a source's options.** A `label` or `groupBy` that crosses a clamped
+  relation drops the rows the clamp hides. A later layer that sets a `label` on the row itself, or
+  omits the relation, takes that filter away: its reader is offered values the parent's isn't. "Layers
+  only get darker" says the filter should stay. The fix changes what a lens shows, so it takes a ruling.
 - **The Prisma compile refuses some lenses `check()` runs:** an ordered or negated operator on a Json
   value, and a relation count inside a clamp carried across a bridge.

@@ -1,6 +1,4 @@
 export { clampIssue, clampRefs } from './clampRefs.ts';
-export { modelDefault } from './layerNodes.ts';
-export { columnNarrowing } from './layerValues.ts';
 export {
   hiddenRelationPrefix,
   type LensPathEnd,
@@ -19,8 +17,14 @@ export { resolvedVisits } from './resolvedVisits.ts';
 export { policyAbove, policyBelow, resolvePolicy } from './resolvePolicy.ts';
 export { resolveVisit } from './resolveVisit.ts';
 export { shownLabelOrGroupBy } from './shownLabelOrGroupBy.ts';
-export { isSourceSpec, labelColumn, normalizeGroupBy, normalizeSource } from './sourceSpec.ts';
-export type { Policy, VisitClamp, VisitEffect } from './types.ts';
+export {
+  isSourceSpec,
+  labelColumn,
+  normalizeGroupBy,
+  normalizeSource,
+  sourceEntryIssue,
+} from './sourceSpec.ts';
+export type { PathlessIssue, Policy, VisitClamp, VisitEffect } from './types.ts';
 export { clampConditions, isFieldShown, keeps } from './visitEffect.ts';
 export { visitPath } from './visitPath.ts';
 export { anchorScope, stepIntoField, type VisitScope } from './visitScope.ts';

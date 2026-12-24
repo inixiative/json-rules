@@ -67,7 +67,7 @@ What one layer may do, given the layers above it (layer 1 is the first narrowing
 | `relations` (turning on) | exposed₁ = layer 1 turns it on ∧ ¬ layer 1 hides it; exposedₖ = exposedₖ₋₁ ∧ ¬ layer k hides it | layer 1: turn on any relation, along the path (`root.relations`) or at a model default (`mapDefaults…models.M.relations`). Later layers: hide it with `omits`, or restate one the parent shows to narrow that hop (else `not_visible`); a restatement hides nothing else |
 | model-default relations | a tree under each spelled node: each model once, at its nearest reach (ties: earlier parent, then field order) | spell under `root.relations` to reach a model another way; every posture walks the same tree |
 | `where` clamps | AND at their anchor | only add. A later layer's clamp is checked by one function — the gate over its parent's surface, every hop and the column at its end — at every visit it applies to (the shown visits, and the ones a layer-1 clamp or source crosses), by `validateNarrowing` and by every runtime posture alike. Layer 1's may read any relation on the schema; a later layer's only what its parent shows — refused by `validateNarrowing`; at runtime the gate refuses it and every other posture throws rather than apply it. A bare value `path` reads the root row, so only `root.where` may hold one; a relation clamp or a model default uses a literal, a bind, or a `$` scope ref (`invalid_value_source`, and a runtime throw) |
-| `sources` `where` / `label` / `groupBy` | `where` ANDs; a later `label` / `groupBy` wins | the `where` is a clamp (as above); a label or axis reads only relations shown at each visit the source is projected, and columns every other layer shows (only the layer that set the value in force is exempt from its own hiding) |
+| `sources` `where` / `label` / `groupBy` | `where` ANDs; a later `label` wins; a later `groupBy` restates the axes in force (others are `not_visible`: they would regroup the options the parent shows) | the `where` is a clamp (as above); a label or axis reads only relations shown at each visit the source is projected, and columns every other layer shows (only the layer that set the value in force is exempt from its own hiding) |
 | `from: 'mapDefaults'` pointers | — | escape only their own layer's path clamps; every other layer's still apply |
 
 `clampLens(lens, clamps)` puts clamps where they may read the whole schema: it ANDs a
@@ -477,8 +477,8 @@ validateNarrowing({ parent: lens, root: { picks: ['id', 'org'] } });
 ```
 
 The codes are `not_in_lens`, `not_visible`, `conflicting_selection`, `wrong_kind`,
-`value_not_allowed`, `invalid_source` and `invalid_binding`, plus the lens gate's own codes for a
-`where`.
+`value_not_allowed`, `invalid_source`, `invalid_order_by` and `invalid_binding`, plus the lens gate's
+own codes for a `where`.
 
 The strict check means you find bad lens code at construction, not at query
 time with a silently empty result.

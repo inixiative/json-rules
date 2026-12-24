@@ -663,14 +663,14 @@ describe('validateNarrowing — "__group" is reserved on grouped sources', () =>
     const n = withParent(collisionBase, {
       root: { picks: ['__group'], sources: { __group: { groupBy: 'cat.name' } } },
     });
-    expect(() => assertValidNarrowing(n)).toThrow(/__group/);
+    expect(() => assertValidNarrowing(n)).toThrow(/names are reserved/);
   });
 
   test('rejects a grouped source whose label column is named __group', () => {
     const n = withParent(collisionBase, {
       root: { picks: ['id'], sources: { id: { label: '__group', groupBy: 'cat.name' } } },
     });
-    expect(() => assertValidNarrowing(n)).toThrow(/__group/);
+    expect(() => assertValidNarrowing(n)).toThrow(/names are reserved/);
   });
 
   test('ungrouped sources may still use a __group column (no alias in play)', () => {

@@ -1,8 +1,10 @@
-import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { Condition } from '../../types.ts';
-import { type ValidationIssue, validateRule } from '../../validation';
-import { clampIssue, type Policy } from '../policy';
+import { validateRule } from '../../validation';
+import { clampIssue } from '../policy';
 import { checkConditionAtVisit } from '../validateRuleInLens.ts';
+import { reportIssue } from './reportIssue.ts';
+import type { CheckedLayer, CheckedNode } from './types.ts';
+import { visitsToCheck } from './visitsToCheck.ts';
 
 // A where filters incoming rows, so its refs must resolve on the parent surface at the visit it
 // is anchored to — never against this layer's own picks/omits, and never against a re-anchored
@@ -10,30 +12,22 @@ import { checkConditionAtVisit } from '../validateRuleInLens.ts';
 // the lens anchor while `field` and `$.` refs are gated at the visit. In the first narrowing it
 // may cross any relation; in a later layer only what the parent exposes.
 export const validateWhere = (
+  layer: CheckedLayer,
+  checkedNode: CheckedNode,
   condition: Condition | undefined,
-  above: Policy,
-  visits: readonly MapVisit[],
-  position: string,
-  errors: ValidationIssue[],
+  path: string,
+  onRootRow = false,
 ): void => {
   if (condition === undefined) return;
-  for (const { path, code, message } of validateRule(condition).errors)
-    if (code === 'unknown_key')
-      errors.push({ path: position, code, message: `'${path}' ${message}` });
-  // Only the root's own where stands on the root row.
-  const issue = clampIssue(condition, position === 'root.where');
-  if (issue) {
-    errors.push({ path: position, ...issue });
-    return;
-  }
-  const seen = new Set<string>();
-  for (const at of visits) {
-    for (const v of checkConditionAtVisit(condition, above, at)) {
+  for (const { path: key, code, message } of validateRule(condition).errors)
+    if (code === 'unknown_key') reportIssue(layer, path, { code, message: `'${key}' ${message}` });
+  const issue = clampIssue(condition, onRootRow);
+  reportIssue(layer, path, issue);
+  if (issue) return;
+  for (const at of visitsToCheck(layer, checkedNode))
+    for (const { path: read, code, message } of checkConditionAtVisit(condition, layer.above, at)) {
       // The gate's own code carries through: what is wrong, not only that something is.
-      const message = v.message.startsWith(`'${v.path}'`) ? v.message : `'${v.path}' ${v.message}`;
-      if (seen.has(message)) continue;
-      seen.add(message);
-      errors.push({ path: position, code: v.code, message });
+      const named = message.startsWith(`'${read}'`) ? message : `'${read}' ${message}`;
+      reportIssue(layer, path, { code, message: named });
     }
-  }
 };

@@ -386,11 +386,97 @@ describe('validateNarrowing reports what is wrong, by code and path', () => {
     ]);
   });
 
+  test('what the runtime refuses hides no other problem of the layer', () => {
+    const root: ModelNarrowing = {
+      orderBy: [{ field: 'email', dir: 'asc' }],
+      sources: { name: { label: 'email' } },
+      relations: { posts: { omits: ['nope'] } },
+    };
+    const parent = withParent(lens, { root: { relations: { posts: {} } } });
+    expect(codes(withParent(parent, { root }))).toEqual([
+      { path: 'root.orderBy[0]', code: 'wrong_kind' },
+      { path: 'root.relations.posts.omits', code: 'not_in_lens' },
+    ]);
+  });
+
+  test('a clamp on a relation reads its own row, not the root row', () => {
+    const where = { field: 'title', operator: Operator.equals, path: 'name' };
+    expect(codes(withParent(lens, { root: { relations: { posts: { where } } } }))).toEqual([
+      { path: 'root.relations.posts.where', code: 'invalid_value_source' },
+    ]);
+  });
+
+  test('a problem found at two visits is one issue', () => {
+    const onUsers = (user: ModelNarrowing) => ({
+      mapDefaults: { prisma: { models: { User: user } } },
+    });
+    const parent = withParent(withAuthor, {
+      ...onUsers({ omits: ['password'] }),
+      root: { relations: { posts: { relations: { author: {} } } } },
+    });
+    const where = { field: 'password', operator: Operator.equals, value: 'x' };
+    expect(codes(withParent(parent, onUsers({ where })))).toEqual([
+      { path: 'mapDefaults.prisma.models.User.where', code: 'not_in_lens' },
+    ]);
+  });
+
+  test("a default's label is not held to a visit whose path sets its own", () => {
+    const postLabel = (label: string) => ({ sources: { title: { label } } });
+    const n = withParent(withAuthor, {
+      mapDefaults: { prisma: { models: { Post: postLabel('author.name') } } },
+      root: { relations: { posts: postLabel('id') } },
+    });
+    expect(codes(n)).toEqual([]);
+  });
+
+  test("a later layer names an enum value its ancestor's enum default left out", () => {
+    const ofEnum = (narrowing: { picks?: string[]; omits?: string[] }) => ({
+      mapDefaults: { prisma: { enums: { UserRole: narrowing } } },
+    });
+    const parent = withParent(lens, ofEnum({ omits: ['guest'] }));
+    expect(codes(withParent(parent, ofEnum({ picks: ['guest', 'admin'] })))).toEqual([
+      { path: 'mapDefaults.prisma.enums.UserRole.picks', code: 'not_visible' },
+    ]);
+  });
+
+  test('picks never hide a relation, so a later layer may omit one', () => {
+    const parent = withParent(lens, { root: { picks: ['id'], relations: { posts: {} } } });
+    expect(codes(withParent(parent, { root: { omits: ['posts'] } }))).toEqual([]);
+  });
+
   test("a where keeps the lens gate's own code", () => {
     const hidden = withParent(lens, { root: { omits: ['password'] } });
     const where = { field: 'password', operator: Operator.equals, value: 'x' };
     expect(codes(withParent(hidden, { root: { where } }))).toEqual([
       { path: 'root.where', code: 'not_in_lens' },
     ]);
+  });
+});
+
+describe('validateNarrowing runs the layer as the postures do', () => {
+  const codes = (n: LensNarrowing) => validateNarrowing(n).errors.map(({ code }) => code);
+
+  test("an ancestor's clamp that can't stand is refused, even on a relation this layer hides", () => {
+    // Only the root's own where stands on the root row a bare `path` reads.
+    const where = { field: 'title', operator: Operator.equals, path: 'name' };
+    const parent = withParent(lens, { root: { relations: { posts: { where } } } });
+    expect(codes(withParent(parent, { root: { omits: ['posts'] } }))).toEqual([
+      'invalid_value_source',
+    ]);
+  });
+
+  test('a model two paths project with options grouped apart is refused', () => {
+    const author = { sources: { name: { groupBy: 'email' } } };
+    const root: ModelNarrowing = {
+      sources: { name: { groupBy: 'role' } },
+      relations: { posts: { relations: { author } } },
+    };
+    expect(codes(withParent(withAuthor, { root }))).toEqual(['invalid_source']);
+  });
+
+  test('a layer carrying a base lens key throws: its chain has no reading', () => {
+    const parent = withParent(lens, { root: { omits: ['password'] } });
+    const stray = { ...withParent(parent, { root: {} }), model: 'User' };
+    expect(() => validateNarrowing(stray)).toThrow(/base lens key/);
   });
 });

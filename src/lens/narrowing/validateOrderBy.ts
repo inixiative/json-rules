@@ -1,23 +1,20 @@
-import type { MapVisit } from '../../fieldMap/walk.ts';
-import type { ValidationIssue } from '../../validation';
-import { orderByIssues, type Policy } from '../policy';
+import { orderByIssues } from '../policy';
+import { reportIssue } from './reportIssue.ts';
+import type { CheckedLayer, CheckedNode } from './types.ts';
+import { visitsToCheck } from './visitsToCheck.ts';
 
-// A relation's row order, checked at every visit the node applies to on the parent's surface (a
-// `where`'s rule: never this layer's own picks / omits).
-export const validateOrderBy = (
-  orderBy: unknown,
-  above: Policy,
-  visits: readonly MapVisit[],
-  position: string,
-  errors: ValidationIssue[],
-): void => {
+// A node's row order, checked at every visit it applies to on the parent's surface (a `where`'s
+// rule: never this layer's own picks / omits).
+export const validateOrderBy = (layer: CheckedLayer, checkedNode: CheckedNode): void => {
+  const { orderBy } = checkedNode.node;
   if (orderBy === undefined) return;
-  const seen = new Set<string>();
-  for (const visit of visits)
-    for (const issue of orderByIssues(orderBy, above, visit, `${position}.orderBy`)) {
-      const key = `${issue.path}|${issue.code}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      errors.push(issue);
-    }
+  const path = `${checkedNode.path}.orderBy`;
+  if (checkedNode.isToOne)
+    reportIssue(layer, path, {
+      code: 'wrong_kind',
+      message: 'a to-one relation has no rows to order',
+    });
+  for (const at of visitsToCheck(layer, checkedNode))
+    for (const issue of orderByIssues(orderBy, layer.above, at, path))
+      reportIssue(layer, issue.path, issue);
 };

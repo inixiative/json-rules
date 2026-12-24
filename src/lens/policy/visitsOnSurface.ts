@@ -6,11 +6,13 @@ import { visitSurface } from './visitSurface.ts';
 
 /**
  * Every visit on a policy's surface, from its anchor along the relations turned on: the spelled
- * paths and the model-default tree under each — at most spelled nodes × models visits.
+ * paths and the model-default tree under each — at most spelled nodes × models visits. The menu has
+ * none of its own: it shows every relation, round and round, and a model alike at each visit.
  */
 export const visitsOnSurface = (policy: Policy): MapVisit[] => {
-  const { lens } = policy;
+  const { lens, layer } = policy;
   const visits: MapVisit[] = [];
+  if (!layer) return visits;
   const visit = (at: MapVisit): void => {
     const fieldMap = own(lens.maps, at.mapName);
     if (!modelOf(fieldMap, at.modelName)) return;

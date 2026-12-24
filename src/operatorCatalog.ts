@@ -584,6 +584,12 @@ export const getAggregateOperators = (
 };
 /** Exact equality and membership: what a column answers by value, case-sensitively. */
 export const EXACT_OPERATORS = withShape('scalar', 'array');
+/** What a list in Json takes: an item looked for, the whole list compared, or whether it has any. */
+export const LIST_OPERATORS: readonly string[] = [
+  ...EXACT_OPERATORS,
+  ...CONTAINS_OPERATORS,
+  ...NO_VALUE_OPERATORS,
+];
 /** Weekday lists: `dayIn` / `dayNotIn`. */
 export const DAY_LIST_OPERATORS = withShape('dayList');
 /** Date ranges between two points: date `between` / `notBetween`. */

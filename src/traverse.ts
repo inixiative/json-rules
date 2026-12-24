@@ -94,13 +94,15 @@ export const someCondition = <S = undefined>(
 
 // Rewrite twin. `rewrite` sees a shallow clone before its children rebuild (pre-order, so a
 // substitution's own children are still walked); `after` sees it once they have (to wrap it
-// without walking the wrapper). Never mutates the input, and returns it when nothing changed.
+// without walking the wrapper); `arms` gives a logical node's children their scope. Never mutates
+// the input, and returns it when nothing changed.
 export const mapCondition = <S = undefined>(
   condition: Condition,
   opts: {
     rewrite?: (node: ConditionNode, scope: S, original: ConditionNode) => ConditionNode;
     after?: (node: ConditionNode, scope: S) => Condition;
     below?: Below<S>;
+    arms?: (node: ConditionNode, scope: S) => S;
   },
   scope?: S,
 ): Condition => {
@@ -113,9 +115,10 @@ export const mapCondition = <S = undefined>(
   const inner = slots.some((slot) => slot.nested) && opts.below ? opts.below(node, at) : at;
   for (const key of ['all', 'any'])
     if (Array.isArray(node[key])) node[key] = [...(node[key] as [])];
+  const arms = opts.arms && isLogicalNode(node) ? opts.arms(node, at) : at;
   for (const { key, index, child, nested } of slots) {
     if (nested && inner === false) continue;
-    const mapped = mapCondition(child, opts, nested ? (inner as S) : at);
+    const mapped = mapCondition(child, opts, nested ? (inner as S) : arms);
     if (index === undefined) node[key] = mapped;
     else (node[key] as Condition[])[index] = mapped;
   }
@@ -126,7 +129,7 @@ export const mapCondition = <S = undefined>(
 // Whether a rebuilt node holds the same own keys and values as the original, so an untouched tree
 // comes back as the same object.
 const sameNode = (node: ConditionNode, original: ConditionNode): boolean => {
-  const keys = Object.keys(node);
+  const keys = Reflect.ownKeys(node) as string[];
   if (Reflect.ownKeys(original).length !== keys.length) return false;
   return keys.every((key) => {
     const [a, b] = [node[key], original[key]];

@@ -22,6 +22,7 @@ import { narrowRuleWithPolicy } from './narrowRule.ts';
 import type { Policy } from './policy';
 import {
   anchorScope,
+  anchorVisit,
   type LensPathEnd,
   LensRefusal,
   lensPathEnd,
@@ -30,6 +31,7 @@ import {
   stepIntoField,
   type VisitScope,
 } from './policy';
+import { typeJsonRules } from './typeJsonRules.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 const visit = (
@@ -306,6 +308,11 @@ export const validateAndNarrowRule = (
     // What the gate admits, narrowRule must be able to narrow: a clamp it can't re-root under a
     // hop the rule crosses is refused here, with its message.
     const narrowed = issues.length === 0 ? narrowRuleWithPolicy(rule, policy) : undefined;
+    // A clamp may hold the key a Json column's type reads, so types are checked once it is in.
+    if (narrowed !== undefined)
+      issues.push(
+        ...typeJsonRules(narrowed, policy.lens.maps, anchorVisit(policy.lens), 'check').issues,
+      );
     return { gate: validationResult(issues), narrowed };
   } catch (error) {
     // A clamp the lens refuses to apply on this rule's visits is the rule's refusal too.

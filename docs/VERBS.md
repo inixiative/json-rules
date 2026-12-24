@@ -21,7 +21,7 @@ modules allowed to implement it, and every exported function must appear in this
 | compose | `andCondition`, `orCondition` | AND / OR conditions, folding `true` / `false` (and plain empty `all` / `any`), flattening plain nested groups of the same kind, and dropping structurally duplicate arms in first-seen order. |
 | simplify | `simplifyCondition` | Algebraically simplify a condition for evaluation or compilation (`check`, `toSql`, `toPrisma`): folds constants and `if`/`then`/`else`, flattens and deduplicates groups, absorbs redundant clauses, prunes dead null / negated-date / `exists` checks, merges/intersects same-field `equals` / `in` literals, tightens ordered numeric/Date/`sum`/`avg` intervals, merges plain same-field `arrayOperator` arms, and factors common conjuncts out of `any`. Not for authoring UIs. |
 | classify | `isMatchAll`, `isMatchNothing` | Whether a compiled WHERE is the constant that holds on every row, or on none — the same test `andWhere` / `orWhere` fold by, so a consumer asks the library instead of comparing shapes (a lens source a `false` turned off compiles to match-nothing). |
-| classify | `hasNoOperand` | Whether a field or date rule's operand or offset reads nothing (null/undefined on a date rule, an ordered, string, pattern, set, or range operator, or a null offset), so no row matches on any rail. |
+| classify | `hasNoOperand` | Whether a field or date rule's operand or offset reads nothing (null/undefined on a date rule, an ordered, string, pattern, set, or range operator, or a null offset), so no row matches on any rail. With `isList`, `contains` null reads a null item. |
 | classify | `conditionShape` | Which condition node shape a value is (`all`, `any`, `if`, `field`, `date`, `array`, `aggregate`), or null when it is not a plain object or names more than one. |
 | validate | `validateRule`, `validateRuleInLens`, `validateNarrowing`, `validateFieldMaps` | Return `{ ok, errors: { path, message, code }[] }`. |
 | validate | `validateValue` | A value expression's shape: return `{ ok, errors }` like the rule validators. |
@@ -103,6 +103,7 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | Verb | Owner | Rule (`test/verbs.test.ts`) |
 | --- | --- | --- |
 | traverse a condition tree / structural key | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`, `canonicalKey`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
+| read a tagged Json column's type | `src/lens/typeJsonRules.ts` | — (convention; not checked) Both compilers, the lens gate and `validateRule` go through it. |
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
 | split a path into its segments | `src/scope.ts` (`pathSegments`; `fieldSegments` refuses a field that names no column) | No `.split('.')` elsewhere. |
 | read a path, a row by key; write keys back as one path | `src/scope.ts` (`readOwnPath`, `readPath`; `formatPathSegments` brackets a key where it needs it) | No `get` / `has` / `keyBy` / `groupBy` / `property` from `es-toolkit`, `es-toolkit/compat`, or `lodash-es`: read own properties through `src/scope.ts`. |

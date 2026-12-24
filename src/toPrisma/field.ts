@@ -16,6 +16,7 @@ import {
 } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { type MapWalkResult, rewriteForwardFkRule } from '../fieldMap/walk';
+import { readsKnownType, readsList } from '../lens/jsonMark';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
 import {
@@ -191,9 +192,11 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     if (raw) return raw;
   }
 
+  const value = compileRuleValue(rule, options);
+  // Another source's rows, whatever the value: over-fetch, as every leaf across a bridge does.
+  if (walk?.kind === 'bridge') return at({});
   // Nothing to compare against (see hasNoOperand): no row matches; a negation keeps the absent
   // rows only.
-  const value = compileRuleValue(rule, options);
   if (hasNoOperand(rule, value)) {
     return orWhere(NEGATED_OPERATORS.includes(rule.operator) ? arms() : []);
   }
@@ -274,7 +277,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     const leafFilter = at(comparisonFilterWithValue(targetRule, options, shape, value));
     if (!isJsonShape(shape) || operator !== Operator.contains) return leafFilter;
     const member = at({ array_contains: [jsonMember(rule, value, options, shape)] });
-    return typeof value === 'string' ? orWhere([leafFilter, member]) : member;
+    return typeof value === 'string' && !readsList(rule) ? orWhere([leafFilter, member]) : member;
   };
   if (rule.operator === Operator.contains) return positive(Operator.contains);
 
@@ -287,7 +290,9 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     complemented = Operator.between;
   }
   if (complemented) {
-    if (isJsonShape(shape)) {
+    // Prisma's string filters read a Json text with its quotes, so only a list or a range negates.
+    const isExact = readsList(rule) || (readsKnownType(rule) && complemented === Operator.between);
+    if (isJsonShape(shape) && !isExact) {
       const raw = tryRawWhereFieldRule(rule, options);
       if (raw) return raw;
       throw noCompiledForm(

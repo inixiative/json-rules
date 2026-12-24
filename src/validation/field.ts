@@ -2,8 +2,9 @@ import { columnCompareProblem } from '../columnCompare';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { noCompiledForm, unknownOperator } from '../errors';
 import { isJsonEntry } from '../fieldMap/entry';
-import { comparesText } from '../fieldMap/shape';
+import { comparesText, valueKind } from '../fieldMap/shape';
 import { fieldEntry } from '../fieldMap/walk';
+import { LITERAL_FIT } from '../lens/fieldFit';
 import { CONTAINS_OPERATORS, catalogEntry, getValueShape, SET_OPERATORS } from '../operatorCatalog';
 import { fieldScopeRef } from '../scope';
 import { columnCompare, columnCompareError } from '../toPrisma/columnRef';
@@ -107,6 +108,16 @@ export const validateFieldRule = (
 
   // A rawWhere leaf compiles as SQL.
   const target = terminal ? 'toSql' : context.target;
+  // A list may hold numbers, booleans or null, so `contains` takes one there.
+  if (
+    CONTAINS_OPERATORS.includes(operator) &&
+    hasField &&
+    (rule.value === null || typeof rule.value === 'boolean' || Number.isFinite(rule.value))
+  ) {
+    const entry = fieldEntry(rule.field as string, context.map, model);
+    const kind = entry && (entry.isList || isJsonEntry(entry)) ? valueKind(entry) : undefined;
+    if (kind && (rule.value === null || LITERAL_FIT[kind].fits(rule.value))) return;
+  }
   validateValueShape(shape, rule.value, operator, `${path}.value`, context, target);
 };
 

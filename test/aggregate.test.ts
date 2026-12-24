@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import type { GroupByStep } from '../index';
+import { toMerged } from 'es-toolkit';
+import type { GroupByStep, LensFieldMap } from '../index';
 import {
   ArrayOperator,
   bindRule,
@@ -1166,6 +1167,18 @@ describe('validateRule() aggregate rules', () => {
     );
     expect(result.ok).toBe(false);
     expect(result.errors.map((e) => e.code)).toEqual(['unsupported_prisma_aggregate_path']);
+  });
+
+  it('toPrisma refuses an aggregate.field that is a list, on every operator', () => {
+    const scores = { kind: 'scalar', type: 'Int', isList: true };
+    const map = toMerged(orderMap, { models: { Order: { fields: { scores } } } }) as LensFieldMap;
+    const options = { map, model: 'User' };
+    for (const mode of ['sum', 'avg'] as const)
+      for (const operator of [Operator.exists, Operator.notExists]) {
+        const rule = { field: 'orders', aggregate: { mode, field: 'scores' }, operator };
+        expect(() => toPrisma(rule, options)).toThrow("must be a numeric scalar, got 'Int[]'");
+        expect(validateRule(rule, { target: 'toPrisma', ...options }).ok).toBe(false);
+      }
   });
 
   // validate mirrors the Prisma compiler: a relation aggregate reads a numeric column, which

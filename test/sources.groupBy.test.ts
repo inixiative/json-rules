@@ -8,6 +8,7 @@ import {
   projectLens,
   type SourceValues,
   toSourceQueries,
+  validateNarrowing,
 } from '../index';
 import type { LensFieldMap } from '../src/fieldMap/types';
 import { Operator } from '../src/operator';
@@ -543,6 +544,67 @@ describe('validateNarrowing — conflicting groupBy across layers', () => {
   });
 });
 
+describe('validateNarrowing — a later groupBy is held to the axes in force', () => {
+  const byLabel = 'map.definition.label';
+  const onPath = (groupBy: string): LensNarrowing['root'] => ({
+    relations: { enrichments: { sources: { value: { groupBy } } } },
+  });
+  const onModel = (groupBy: string): LensNarrowing['mapDefaults'] => ({
+    app: { models: { Enrichment: { sources: { value: { groupBy } } } } },
+  });
+  const issues = (narrowing: LensNarrowing) =>
+    validateNarrowing(narrowing).errors.map(({ path, code }) => `${code} ${path}`);
+  const groupedOnPath = withParent(base, {
+    root: {
+      relations: {
+        enrichments: {
+          sources: { value: { groupBy: byLabel } },
+          relations: { map: { relations: { definition: {} } } },
+        },
+      },
+    },
+  });
+
+  test("a model default can't regroup what a path above grouped", () => {
+    expect(issues(withParent(groupedOnPath, { mapDefaults: onModel('mapId') }))).toEqual([
+      'not_visible mapDefaults.app.models.Enrichment.sources.value',
+    ]);
+  });
+
+  test("a path restates its own axes, not the model default's they replaced", () => {
+    const parent = { ...groupedOnPath, mapDefaults: onModel('mapId') };
+    expect(issues(parent)).toEqual([]);
+    expect(issues(withParent(parent, { root: onPath(byLabel) }))).toEqual([]);
+    expect(issues(withParent(parent, { root: onPath('mapId') }))).toEqual([
+      'not_visible root.relations.enrichments.sources.value',
+    ]);
+  });
+
+  test("a model default restates a path's axes, not the ones that path replaced", () => {
+    const parent = { ...groupedOnPath, mapDefaults: onModel('mapId') };
+    const underDefault = (groupBy: string): LensNarrowing['mapDefaults'] => ({
+      app: { models: { User: onPath(groupBy) ?? {} } },
+    });
+    expect(issues(withParent(parent, { mapDefaults: onModel(byLabel) }))).toEqual([]);
+    expect(issues(withParent(parent, { mapDefaults: underDefault(byLabel) }))).toEqual([]);
+    expect(issues(withParent(parent, { mapDefaults: underDefault('mapId') }))).toEqual([
+      'not_visible mapDefaults.app.models.User.relations.enrichments.sources.value',
+    ]);
+  });
+
+  test('a default on a model no path shows has no options to regroup, whatever clamps it carries', () => {
+    const byOrg = { field: 'map.definition.label', operator: Operator.exists };
+    const hidden = withParent(
+      withParent(groupedOnPath, {
+        mapDefaults: { app: { models: { Enrichment: { where: byOrg } } } },
+      }),
+      { root: { omits: ['enrichments'] } },
+    );
+    expect(issues(withParent(hidden, { mapDefaults: onModel(byLabel) }))).toEqual([]);
+    expect(issues(withParent(hidden, { mapDefaults: onModel('mapId') }))).toEqual([]);
+  });
+});
+
 describe('option sort — ungrouped is its own leading tier', () => {
   test('ungrouped options precede every group, including the empty-string group', () => {
     const n = withParent(base, {
@@ -601,14 +663,14 @@ describe('validateNarrowing — "__group" is reserved on grouped sources', () =>
     const n = withParent(collisionBase, {
       root: { picks: ['__group'], sources: { __group: { groupBy: 'cat.name' } } },
     });
-    expect(() => assertValidNarrowing(n)).toThrow(/__group/);
+    expect(() => assertValidNarrowing(n)).toThrow(/names are reserved/);
   });
 
   test('rejects a grouped source whose label column is named __group', () => {
     const n = withParent(collisionBase, {
       root: { picks: ['id'], sources: { id: { label: '__group', groupBy: 'cat.name' } } },
     });
-    expect(() => assertValidNarrowing(n)).toThrow(/__group/);
+    expect(() => assertValidNarrowing(n)).toThrow(/names are reserved/);
   });
 
   test('ungrouped sources may still use a __group column (no alias in play)', () => {

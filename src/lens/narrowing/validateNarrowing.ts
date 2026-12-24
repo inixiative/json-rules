@@ -1,0 +1,30 @@
+import { separatedKey } from '@inixiative/field-map';
+import { uniqBy } from 'es-toolkit';
+import { type ValidationResult, validationResult } from '../../validation';
+import { validateBindNames } from '../bindings.ts';
+import type { LensNarrowing } from '../types.ts';
+import { checkedLayer } from './checkedLayer.ts';
+import { reportIssue } from './reportIssue.ts';
+import { reportRefusals } from './reportRefusals.ts';
+import { validateMapDefaults } from './validateMapDefaults.ts';
+import { validatePostures } from './validatePostures.ts';
+import { validateRoot } from './validateRoot.ts';
+
+/** A narrowing layer checked against the layers above it: it names only what they still show —
+ *  a relation it turns on or narrows included, unless it is the first narrowing over the base
+ *  lens — and only narrows. `picks` names columns only. Each problem is an issue with a code
+ *  (`not_in_lens`, `not_visible`, `conflicting_selection`, `wrong_kind`, `value_not_allowed`,
+ *  `invalid_source`, `invalid_order_by`, `invalid_binding`, or the lens gate's for a `where`),
+ *  once however many visits it is found at. */
+export const validateNarrowing = (narrowing: LensNarrowing): ValidationResult => {
+  const layer = checkedLayer(narrowing);
+  validateMapDefaults(layer);
+  validateRoot(layer);
+  for (const message of validateBindNames(narrowing))
+    reportIssue(layer, 'bindings', { code: 'invalid_binding', message });
+  validatePostures(layer);
+  reportRefusals(layer);
+  return validationResult(
+    uniqBy(layer.errors, ({ path, code, message }) => separatedKey(path, code, message)),
+  );
+};

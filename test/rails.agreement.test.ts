@@ -668,6 +668,21 @@ const MATRIX: Record<string, Case> = {
     ids: [2, 3, 4, 5],
     refuses: { sql: RELATION_AGGREGATES },
   },
+  'an average over a required column exists where there is a row': {
+    rule: { field: 'posts', aggregate: { mode: 'avg', field: 'id' }, operator: 'exists' },
+    ids: [1, 3],
+    refuses: { sql: RELATION_AGGREGATES },
+  },
+  'an average over a required column is null where there is none': {
+    rule: {
+      field: 'posts',
+      aggregate: { mode: 'avg', field: 'id' },
+      operator: 'equals',
+      value: null,
+    },
+    ids: [2, 4, 5],
+    refuses: { sql: RELATION_AGGREGATES },
+  },
   'an average under an absent relation does not exist': {
     rule: { field: 'org.users', aggregate: { mode: 'avg', field: 'age' }, operator: 'notExists' },
     ids: [2, 4, 5],

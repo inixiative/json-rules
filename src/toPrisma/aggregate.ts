@@ -53,11 +53,13 @@ export const aggregateItemProblem = (
   if (!item) return `aggregate.field '${itemField}' does not exist on model '${target}'.`;
   if (
     item.kind === 'scalar' &&
+    !item.isList &&
     !isJsonEntry(item) &&
     NUMERIC_KINDS.includes(item.type as FieldKind)
   )
     return null;
-  return `aggregate.field '${itemField}' on model '${target}' must be a numeric scalar, got '${item.kind === 'scalar' ? item.type : item.kind}'.`;
+  const got = item.kind === 'scalar' ? item.type : item.kind;
+  return `aggregate.field '${itemField}' on model '${target}' must be a numeric scalar, got '${got}${item.isList ? '[]' : ''}'.`;
 };
 
 export const buildAggregateRule = (
@@ -115,16 +117,17 @@ const buildAggregateStep = (
   // Built lazily so callers that resolve presence directly do not run an unused condition build.
   // Aggregate inner conditions stay step-scoped uniformly so validateRule and toPrisma agree
   // regardless of whether a runtime binding resolves to null or a number.
-  const where = () =>
-    rule.condition === undefined
-      ? matchAll()
-      : buildCondition(
-          rule.condition,
-          nestedScope({ ...options, model: path.target }, options, true),
-          state,
-        );
+  const onItems = (condition: Condition) =>
+    buildCondition(
+      condition,
+      nestedScope({ ...options, model: path.target }, options, true),
+      state,
+    );
+  const where = () => (rule.condition === undefined ? matchAll() : onItems(rule.condition));
+  const valued = () =>
+    andWhere([where(), onItems({ field: itemField, operator: Operator.exists })]);
   if (NO_VALUE_OPERATORS.includes(rule.operator)) {
-    return presence(rule, rule.operator === Operator.exists, where, options);
+    return presence(rule, rule.operator === Operator.exists, valued, options);
   }
 
   // The Prisma rail reads every operand at compile time: nothing is left UNREAD. The items are a
@@ -137,13 +140,13 @@ const buildAggregateStep = (
   // Against null, equals / notEquals ask whether the aggregate has a number, as on a field: a sum
   // always has one, though Prisma's _sum over only NULL items is NULL.
   if (leaf !== null && leaf.value === null && EQUALITY_OPERATORS.includes(rule.operator)) {
-    return presence(rule, rule.operator === Operator.notEquals, where, options);
+    return presence(rule, rule.operator === Operator.notEquals, valued, options);
   }
   // Nothing to compare against: a negation holds where the aggregate has no number, as it does on
   // a NULL field; a positive comparison holds nowhere.
   if (leaf === null || hasNoOperand(leaf as unknown as Rule, leaf.value)) {
     if (NEGATED_OPERATORS.includes(rule.operator)) {
-      return presence(rule, false, where, options);
+      return presence(rule, false, valued, options);
     }
     return matchNothing();
   }
@@ -166,14 +169,13 @@ const buildAggregateStep = (
 const presence = (
   rule: AggregateRule,
   exists: boolean,
-  where: () => PrismaWhere,
+  valued: () => PrismaWhere,
   options: ToPrismaOptions & { map: LensFieldMap; model: string },
 ): PrismaWhere => {
   if (rule.aggregate.mode === 'sum') return exists ? matchAll() : matchNothing();
-  const valued = andWhere([where(), nestUnderPath(rule.aggregate.field as string, { not: null })]);
   const membership = buildMapAwareFilter(
     rule.field,
-    { [exists ? 'some' : 'none']: valued },
+    { [exists ? 'some' : 'none']: valued() },
     options,
   );
   return exists ? membership : orWhere([membership, ...hopArms(rule.field, options)]);

@@ -7,14 +7,10 @@ import type { ValidationIssue } from '../../validation';
 import { orderByShapeIssues } from '../../window';
 import { resolvePolicyPath } from './lensPath.ts';
 import { LensRefusal } from './lensRefusal.ts';
-import type { Policy, PolicyLayer } from './types.ts';
+import type { PathlessIssue, Policy, PolicyLayer } from './types.ts';
 
 // What is wrong with one order key at a visit, on the surface the layer reads.
-const orderKeyIssue = (
-  above: Policy,
-  at: MapVisit,
-  field: string,
-): { code: string; message: string } | null => {
+const orderKeyIssue = (above: Policy, at: MapVisit, field: string): PathlessIssue | null => {
   // Every reader takes the key as its dotted names: one spelling, so the fetch, the query and the
   // in-memory order read the same path.
   if (pathSegments(field).join('.') !== field)

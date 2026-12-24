@@ -1,6 +1,7 @@
 import { parseScopeRef } from '../../scope';
 import { isLogicalNode, isRelationNode, valueRefs, visitCondition } from '../../traverse';
 import type { Condition } from '../../types.ts';
+import type { PathlessIssue } from './types.ts';
 
 /** What a clamp reads past its own row: its first bare value ref (a root-row read), and its first
  *  scope ref — a field or a value ref — that climbs above its own row (`$$.` at its top, `$$$.`
@@ -27,10 +28,7 @@ export const clampRefs = (
 
 /** Why a clamp can't stand where it is written: it reads a row other than its own. Only the root's
  *  `where` (`onRootRow`) stands on the root row, so only it may compare with a bare path. */
-export const clampIssue = (
-  condition: Condition,
-  onRootRow: boolean,
-): { code: string; message: string } | null => {
+export const clampIssue = (condition: Condition, onRootRow: boolean): PathlessIssue | null => {
   const { bare, escaping } = clampRefs(condition);
   if (bare !== null && !onRootRow)
     return {

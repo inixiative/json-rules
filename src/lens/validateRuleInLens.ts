@@ -5,7 +5,7 @@ import { entryKind, valueKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import type { MapVisit } from '../fieldMap/walk.ts';
 import { INTEGER_KINDS, isNumericAggregateMode, NUMERIC_KINDS } from '../operatorCatalog';
-import { parseScopeRef, readScopeRef } from '../scope';
+import { isWholeScope, parseScopeRef, readScopeRef } from '../scope';
 import {
   conditionShape,
   elementRefs,
@@ -23,6 +23,7 @@ import type { Policy } from './policy';
 import {
   anchorScope,
   anchorVisit,
+  itemFieldIssue,
   type LensPathEnd,
   LensRefusal,
   lensPathEnd,
@@ -113,7 +114,12 @@ const visit = (
         const target = parseScopeRef(ref)
           ? scopeFor(ref)
           : { scope: anchorScope(policy), field: ref };
-        if (!target || target.scope.open || (target.scope.item && target.field === '')) continue;
+        if (!target || target.scope.open) continue;
+        const { item } = target.scope;
+        if (item) {
+          if (!isWholeScope(ref)) issues.push({ path: ref, ...itemFieldIssue(item) });
+          continue;
+        }
         const read = readLensPath(
           policy,
           target.scope,

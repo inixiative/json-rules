@@ -1,6 +1,6 @@
 import { isJsonEntry } from '../../fieldMap/entry';
 import { type MapVisit, visitBelow } from '../../fieldMap/walk.ts';
-import { readScopeRef } from '../../scope';
+import { isWholeScope, readScopeRef } from '../../scope';
 import { type LensPathEnd, readLensPath } from './lensPath.ts';
 import { anchorVisit } from './relationHops.ts';
 import type { Policy } from './types.ts';
@@ -11,6 +11,12 @@ export type VisitScope = MapVisit & { open: boolean; item?: LensPathEnd };
 export const anchorScope = ({ lens }: Policy): VisitScope => ({
   ...anchorVisit(lens),
   open: false,
+});
+
+/** A plain item of a value list holds no fields for a ref to name. */
+export const itemFieldIssue = (item: LensPathEnd) => ({
+  code: 'not_in_lens' as const,
+  message: `an item of the list '${item.field}' has no fields; '$' names the item itself`,
 });
 
 /**
@@ -31,13 +37,7 @@ export const stepIntoField = (
   if (target.scope.open) return { next: target.scope, walked: null };
   const { item } = target.scope;
   if (item) {
-    if (target.path !== '')
-      return {
-        issue: {
-          code: 'not_in_lens',
-          message: `an item of the list '${item.field}' has no fields; '$' names the item itself`,
-        },
-      };
+    if (!isWholeScope(field)) return { issue: itemFieldIssue(item) };
     return {
       next: target.scope,
       walked: { ...item, entry: { ...item.entry, isList: false } },

@@ -18,3 +18,9 @@ export const declaredEnumValues = (
   entry: FieldMapEntry,
   enums: Record<string, readonly string[]> | undefined,
 ): readonly string[] | undefined => entry.values ?? own(enums, entry.type);
+
+/** What a list column's items are; Json for a Json array's, or a field no map declares. */
+export const listItemEntry = (list: FieldMapEntry | undefined): FieldMapEntry =>
+  list?.isList
+    ? { ...list, isList: false, isRequired: false }
+    : { kind: 'scalar', type: 'Json', isList: false };

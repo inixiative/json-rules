@@ -5,15 +5,19 @@ import {
   unknownOperator,
   windowUnsupported,
 } from '../errors';
+import { listItemEntry } from '../fieldMap/entry';
+import type { FieldMapEntry } from '../fieldMap/types';
 import type { DeclaredWalk } from '../fieldMap/walk';
 import { arrayFitViolation } from '../lens/fieldFit';
 import { ArrayOperator } from '../operator';
 import { ITEM } from '../scope';
 import type { ArrayRule } from '../types';
 import { hasWindow } from '../window';
+import { orderedSql } from './compare';
 import { emptinessSql } from './emptiness';
 import { resolveField, resolveFieldSql } from './join';
 import { nextParam } from './params';
+import { jsonArraySql } from './quoting';
 import { buildCondition } from './recurse';
 import type { BuilderState } from './types';
 import { walkField } from './walk';
@@ -29,6 +33,9 @@ export const buildArrayRule = (rule: ArrayRule, state: BuilderState): string => 
     throw new Error(
       `Field '${rule.field}' is a relation — relation arrays are not supported in SQL; use toPrisma().`,
     );
+
+  const misfit = entry && arrayFitViolation(rule.field, rule.arrayOperator, entry);
+  if (misfit) throw new Error(`toSql: ${misfit.message}`);
 
   switch (rule.arrayOperator) {
     case ArrayOperator.empty:
@@ -50,42 +57,33 @@ export const buildArrayRule = (rule: ArrayRule, state: BuilderState): string => 
     case ArrayOperator.atLeast:
     case ArrayOperator.atMost:
     case ArrayOperator.exactly:
-      return itemsSql(rule, rule.field, state);
+      return itemsSql(rule, rule.field, entry, state);
 
     default:
       throw unknownOperator((rule as ArrayRule).arrayOperator, 'array');
   }
 };
 
-const COUNT_SYMBOLS: Partial<Record<ArrayOperator, string>> = {
-  [ArrayOperator.atLeast]: '>=',
-  [ArrayOperator.atMost]: '<=',
-  [ArrayOperator.exactly]: '=',
-};
-
 /** A condition on the items themselves (`$`), over the rows a list column or a Json array unnests to.
  *  A Json value that isn't an array has none, as with emptiness. */
-const itemsSql = (rule: ArrayRule, field: string, state: BuilderState): string => {
+const itemsSql = (
+  rule: ArrayRule,
+  field: string,
+  entry: FieldMapEntry | undefined,
+  state: BuilderState,
+): string => {
   const { arrayOperator, condition, count } = rule;
   if (condition === undefined) throw conditionRequired(arrayOperator);
-  const walk = walkField(field, state);
-  const entry = walk?.kind === 'direct' ? walk.entry : undefined;
-  const misfit = entry && arrayFitViolation(field, arrayOperator, entry);
-  if (misfit) throw new Error(`toSql: ${misfit.message}`);
   const isNative = entry?.isList === true;
   const list = resolveFieldSql(field, state, { jsonb: !isNative });
   const outer = state.item;
   const depth = (outer?.depth ?? 0) + 1;
-  const rows = isNative
-    ? `unnest(${list})`
-    : `jsonb_array_elements(CASE WHEN jsonb_typeof(${list}) = 'array' THEN ${list} END)`;
+  const rows = isNative ? `unnest(${list})` : `jsonb_array_elements(${jsonArraySql(list)})`;
   const items = `${rows} AS item${depth}(value)`;
   const itemWalk: DeclaredWalk = {
     kind: 'direct',
     hops: [],
-    entry: isNative
-      ? { ...entry, isList: false, isRequired: false }
-      : { kind: 'scalar', type: 'Json', isList: false },
+    entry: listItemEntry(entry),
     model: '',
     column: ITEM,
   };
@@ -99,5 +97,5 @@ const itemsSql = (rule: ArrayRule, field: string, state: BuilderState): string =
   // An item the condition reads as NULL doesn't match.
   if (arrayOperator === ArrayOperator.all) return `NOT ${some(`(${matches}) IS NOT TRUE`)}`;
   if (count === undefined) throw countRequired(arrayOperator);
-  return `(SELECT COUNT(*) FROM ${items} WHERE ${matches}) ${COUNT_SYMBOLS[arrayOperator]} ${nextParam(state, count)}`;
+  return `(SELECT COUNT(*) FROM ${items} WHERE ${matches}) ${orderedSql(arrayOperator, 'array')?.symbol} ${nextParam(state, count)}`;
 };

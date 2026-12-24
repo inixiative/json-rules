@@ -14,7 +14,7 @@ export const validateRef = (
   // A bare value path reads the root row: the scope `depth` levels out.
   const parsed = parseScopeRef(ref) ?? (key === 'path' ? { depth, path: ref } : null);
   if (!parsed) return;
-  const isItem = context.itemScopes[depth - 1];
+  const isItem = context.itemScopes[depth - 1] !== undefined;
   const label = key === 'field' ? 'Field' : 'Path';
   if (parsed.depth > depth) {
     pushIssue(

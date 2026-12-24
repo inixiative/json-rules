@@ -26,11 +26,14 @@ export type FieldShape =
 
 export const fieldShape = (walk: MapWalkResult | undefined): FieldShape => {
   if (walk?.kind === 'json-path') return 'json-path';
-  if (walk?.kind !== 'direct') return 'unknown';
-  if (walk.entry.kind === 'object') return walk.entry.isList ? 'relations' : 'relation';
-  if (walk.entry.isList) return 'list';
-  if (walk.entry.kind === 'enum') return 'enum';
-  return kindShape(walk.entry.type);
+  return walk?.kind === 'direct' ? entryShape(walk.entry) : 'unknown';
+};
+
+export const entryShape = (entry: FieldMapEntry): FieldShape => {
+  if (entry.kind === 'object') return entry.isList ? 'relations' : 'relation';
+  if (entry.isList) return 'list';
+  if (entry.kind === 'enum') return 'enum';
+  return kindShape(entry.type);
 };
 
 const kindShape = (kind: string): FieldShape => {

@@ -58,14 +58,17 @@ that instant, a zoneless one wall time in the evaluation's zone.
 
 ### Array Operators
 The storage (a native list or a Json array) comes from the LensFieldMap when `map` and `model` are
-given; Json otherwise. Only `empty` / `notEmpty` compile: the element operators (`all`, `any`,
-`none`, `atLeast`, `atMost`, `exactly`) throw on either storage — use `check()`.
+given; Json otherwise. `all`, `any`, `none`, `atLeast`, `atMost` and `exactly` test the items
+themselves (`field: '$'`); over a relation's rows every array operator throws.
 
 ```typescript
 { field: 'tags', arrayOperator: ArrayOperator.empty }
 // native → ("t0"."tags" IS NULL OR cardinality("t0"."tags") = 0)
 // Json   → (CASE WHEN jsonb_typeof("tags") = 'array' THEN jsonb_array_length("tags") = 0 ELSE TRUE END)
 //          (NULL, a JSON null and a non-array read as empty)
+
+{ field: 'tags', arrayOperator: ArrayOperator.any, condition: { field: '$', operator: Operator.startsWith, value: 'a' } }
+// native → EXISTS (SELECT 1 FROM unnest("t0"."tags") AS item1(value) WHERE item1.value LIKE $1)
 ```
 
 ### Aggregate Rules

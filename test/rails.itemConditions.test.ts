@@ -110,7 +110,7 @@ test('the SQL unnests the list, typed as the column is', () => {
     joins: [],
   });
   expect(toSql(over('list', 'atLeast', item('equals', 'a'), 2)).sql).toBe(
-    `(SELECT COUNT(*) FROM jsonb_array_elements(CASE WHEN jsonb_typeof("list") = 'array' THEN "list" END) AS item1(value) WHERE item1.value = $1::jsonb) >= $2`,
+    `(SELECT COUNT(*) FROM jsonb_array_elements((CASE WHEN jsonb_typeof("list") = 'array' THEN "list" END)) AS item1(value) WHERE item1.value = $1::jsonb) >= $2`,
   );
 });
 
@@ -136,7 +136,46 @@ describe('what an item is not', () => {
     expect(check(rule, { tags: ['a'] })).toContain("'$' names the item itself");
     expect(() => toSql(rule, schema)).toThrow("'name', a field of a list item, has no SQL form");
     expect(codes(rule)).toEqual(['unsupported_sql_field']);
-    expect(validateRuleInLens(rule, lens).errors).toMatchObject([{ code: 'not_in_lens' }]);
+    for (const field of ['name', '$.', '$.name'])
+      expect(
+        validateRuleInLens(over('tags', 'none', { field, operator: 'exists' } as Condition), lens)
+          .errors,
+      ).toMatchObject([{ code: 'not_in_lens' }]);
+  });
+
+  test('validateRule refuses what the SQL refuses of an item', () => {
+    const date = { field: '$', dateOperator: 'after', value: '2026-03-01' } as Condition;
+    const cases: Array<[Condition, string]> = [
+      [over('meta.list', 'any', date), 'unsupported_sql_date_operator'],
+      [over('scores', 'any', date), 'unsupported_sql_date_operator'],
+      [over('tags', 'any', over('$', 'any', pay)), 'unsupported_sql_array_operator'],
+      [
+        over('tags', 'any', { field: '$', arrayOperator: 'empty' } as Condition),
+        'unsupported_sql_array_operator',
+      ],
+      [
+        over(
+          'meta.nest',
+          'any',
+          over('$', 'any', { field: '$$', operator: 'exists' } as Condition),
+        ),
+        'unsupported_sql_field',
+      ],
+    ];
+    for (const [rule, code] of cases) {
+      expect(() => toSql(rule, schema)).toThrow();
+      expect(codes(rule)).toContain(code);
+    }
+  });
+
+  test('a value ref to a field of a plain item is refused', () => {
+    const found = (path: string) =>
+      validateRuleInLens(
+        over('scores', 'any', { field: '$', operator: 'equals', path } as Condition),
+        lens,
+      ).errors.map(({ code }) => code);
+    for (const path of ['$', '$$.age', 'age']) expect(found(path)).toEqual([]);
+    for (const path of ['$.', '$.age']) expect(found(path)).toEqual(['not_in_lens']);
   });
 
   test('a value that does not fit the items is refused', () => {

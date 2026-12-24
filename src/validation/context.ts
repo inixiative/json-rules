@@ -1,6 +1,7 @@
 import { isPlainObject } from 'es-toolkit';
 import { isPrismaRawWhereEnabled } from '../engineGlobals';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
+import type { FieldMapEntry } from '../fieldMap/types';
 import { relationTarget } from '../fieldMap/walk';
 import type { RuleTarget } from '../operatorCatalog';
 import { unknownKeyIssues } from '../unknownKeys';
@@ -12,7 +13,7 @@ export const newContext = (options: ValidateRuleOptions = {}): ValidationContext
   map: resolveFieldMap(options.map, options.mapName, 'toPrisma'),
   scopeModels: [options.model],
   stepScopes: [false],
-  itemScopes: [false],
+  itemScopes: [undefined],
   rowKey: options.rowKey,
   rawWhere: isPrismaRawWhereEnabled({ rawWhere: options.rawWhere, datasource: options.datasource }),
 });
@@ -42,7 +43,7 @@ export const enterScope = (
   depth: number,
   field: unknown,
   step = false,
-  item = false,
+  item?: FieldMapEntry,
 ): void => {
   context.itemScopes[depth] = item;
   context.stepScopes[depth] = step || context.stepScopes[depth - 1];

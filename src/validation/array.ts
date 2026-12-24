@@ -1,7 +1,8 @@
 import { conditionRequired, countRequired, noCompiledForm, unknownOperator } from '../errors';
-import { isJsonEntry, isRelationEntry } from '../fieldMap/entry';
+import { isJsonEntry, isRelationEntry, listItemEntry } from '../fieldMap/entry';
 import { fieldEntry } from '../fieldMap/walk';
 import { catalogEntry, getValueShape, isOperatorSupportedForTarget } from '../operatorCatalog';
+import { ITEM } from '../scope';
 import { validateCondition } from './condition';
 import { enterScope, pushIssue, targetSlug } from './context';
 import { validateGroupStep } from './groupStep';
@@ -39,10 +40,12 @@ export const validateArrayRule = (
   const shape = getValueShape(operator, 'array');
   const isPrisma = context.target === 'toPrisma';
   const isSql = context.target === 'toSql';
+  const item = rule.field === ITEM ? context.itemScopes[depth - 1] : undefined;
   const held =
-    typeof rule.field === 'string'
+    item ??
+    (typeof rule.field === 'string'
       ? fieldEntry(rule.field, context.map, context.scopeModels[depth - 1])
-      : undefined;
+      : undefined);
   // SQL, and a rawWhere leaf, test the items of a list column or a Json array.
   const holdsItems =
     !held || (!isRelationEntry(held) && (held.isList === true || isJsonEntry(held)));
@@ -64,7 +67,7 @@ export const validateArrayRule = (
       'unsupported_prisma_array_operator',
       noCompiledForm('toPrisma', `'${operator}' over the array column '${rule.field}'`).message,
     );
-  if (isSql && shape !== 'none' && !holdsItems)
+  if (isSql && !holdsItems)
     pushIssue(
       context,
       `${path}.arrayOperator`,
@@ -82,7 +85,7 @@ export const validateArrayRule = (
     );
   }
 
-  // Every rail requires a count and a condition (check, and toPrisma's count step; toSql refuses the operator).
+  // Every rail requires a count and a condition (check, toPrisma's count step, and SQL).
   if (shape === 'count') {
     if (typeof rule.count !== 'number')
       pushIssue(context, `${path}.count`, 'missing_count', countRequired(operator).message);
@@ -111,7 +114,7 @@ export const validateArrayRule = (
       `Array operator '${operator}' does not accept condition`,
     );
   } else {
-    enterScope(context, depth, rule.field, inStep, readsItems);
+    enterScope(context, depth, rule.field, inStep, readsItems ? listItemEntry(held) : undefined);
     const { target } = context;
     if (readsItems) context.target = 'toSql';
     validateCondition(rule.condition, `${path}.condition`, context, depth + 1);

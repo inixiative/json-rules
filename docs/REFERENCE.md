@@ -554,10 +554,10 @@ bare `path` is always the root row.
 Every field and date operator reads it, under every array operator that takes a `condition`, over a
 list column (`Int[]`) or a Json array; `$$` is the element one level out. `check()` and `toSql()`
 run it, and so does `toPrisma()` in [`rawWhere` mode](#postgresql-rawwhere-mode-inixiativeprisma-raw-where);
-Prisma has no filter of its own for it. The SQL unnests the list on each row
+Prisma has no filter of its own for it. A date in a Json array compares in `check()` alone. The SQL unnests the list on each row
 (`EXISTS (SELECT 1 FROM unnest(ratings) …)`), which no index serves, so look for one exact item with
 `contains`. A plain value has no fields, so a condition that names one fails in `check()` and is
-refused by both compilers and by a lens. An item is a null, an object or a list where the array holds one,
+refused by both compilers and, on a list column or a tagged one, by a lens. An item is a null, an object or a list where the array holds one,
 and compares as a field holding it does.
 
 A ref deeper than the nesting (`$$.` at the top level, `$$$.` one array deep) throws in
@@ -957,8 +957,8 @@ Every type takes the emptiness and existence operators. The negations, and `in` 
   `?`, and an optional `bind` nobody supplied is no value, not a null to look for.
 - **Two searches have no Prisma form** and throw: a case-insensitive `contains` on a list, and
   `notContains`, `notStartsWith` or `notEndsWith` on text.
-- **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. No rule asks
-  whether some item is greater than a number.
+- **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. "Has
+  one over 5" is a condition on [the item itself, `$`](#scope-references).
 - **The app must save values of the type it lists.** `check()` reads the row as it is.
 
 ### A value the row doesn't carry
@@ -1379,7 +1379,7 @@ raises `"is not a valid date"` in `check()`, and as a rule value it throws on ev
 
 ### SQL Limitations
 
-- complex array element operators are not supported in `toSql()` output (`toWhereSql()`
+- array operators over a relation's rows are not supported in `toSql()` output (`toWhereSql()`
   compiles `any` / `all` / `none` / `empty` / `notEmpty` over a to-many relation as uncorrelated
   `<key> IN (SELECT …)` / `IS NOT TRUE` subqueries when named in `tables`, or joined `notEmpty` /
   `any` when absent):
@@ -1506,7 +1506,7 @@ getOperatorsForKind('Int', 'toPrisma');
 getOperatorsForKind('String', 'check', { positive: 'strict' }); // omits operators that hold on missing values
 getOperatorsForKind('String', 'check', { positive: 'guardedExclusions' }); // the same, plus notEquals and notIn, which need an exists beside them
 
-getArrayOperators('toSql'); // ['empty', 'notEmpty']
+getArrayOperators('toSql'); // ['all', 'any', 'none', 'atLeast', …, 'empty', 'notEmpty']
 getAggregateOperators(); // ['equals', 'notEquals', 'lessThan', …, 'notBetween', 'exists', 'notExists']
 aggregateModesForKind('Int', { compiled: true }); // ['sum', 'avg']
 isCompiledAggregateMode('pick'); // false
@@ -1537,6 +1537,7 @@ To ask whether a whole rule runs on a target (windows, scope refs and operators 
 import { parseScopeRef, readScopeRef } from '@inixiative/json-rules';
 
 parseScopeRef('$$.maxQty'); // { depth: 2, path: 'maxQty' }
+parseScopeRef('$'); // { depth: 1, path: '' }: the element itself
 parseScopeRef('maxQty'); // null: a bare ref
 
 // scopes run outermost first; `$.` is the last, `$$.` the one before it

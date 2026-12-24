@@ -40,8 +40,9 @@ const compileLeaf = (
 
 // why: a field of an item has no declared type, so only the item itself compiles.
 const requireItemField = (condition: object): void => {
-  if ('field' in condition && condition.field !== ITEM)
-    throw noCompiledForm('toSql', `'${condition.field}', a field of a list item,`);
+  if (!('field' in condition) || condition.field === ITEM) return;
+  rejectScopedField(condition, 'toSql');
+  throw noCompiledForm('toSql', `'${condition.field}', a field of a list item,`);
 };
 
 export const buildCondition = (condition: Condition, state: BuilderState): string => {

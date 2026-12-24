@@ -34,5 +34,8 @@ Prisma, we should be using Prisma Raw, no?").
 
 ## Not built
 
+- An item compared with another column (`{ field: '$', operator: 'equals', path: 'age' }`) in the
+  database. `check()` runs it. The unnested list sits in a subquery on the row, so raw SQL can read the
+  row's other columns. Aron, 2026-12-24: "we can come back to that later."
 - Checking `jsonTypes` in `validateFieldMaps`. A type JSON doesn't hold throws when a rule uses it.
 - Dates compared in the database. That needs one stored format the app holds every write to.

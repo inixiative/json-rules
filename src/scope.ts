@@ -7,7 +7,8 @@ const SCOPE_REF = /^(\$+)(?:\.(.*))?$/;
 /** The item a condition is checked on, itself. */
 export const ITEM = '$';
 
-const isWholeScope = (ref: string): boolean => /^\$+$/.test(ref);
+/** Whether a ref names a scope itself (`$`, `$$`), not a key in it (`$.name`; `$.` reads the key `''`). */
+export const isWholeScope = (ref: string): boolean => /^\$+$/.test(ref);
 
 /** A `$`-prefixed ref's depth (one per `$`) and the path after it, `''` where it has none (`$` is
  *  the item itself); `null` for a bare ref. */

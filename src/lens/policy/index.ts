@@ -27,6 +27,6 @@ export {
 export type { PathlessIssue, Policy, VisitClamp, VisitEffect } from './types.ts';
 export { clampConditions, isFieldShown, keeps } from './visitEffect.ts';
 export { visitPath } from './visitPath.ts';
-export { anchorScope, stepIntoField, type VisitScope } from './visitScope.ts';
+export { anchorScope, itemFieldIssue, stepIntoField, type VisitScope } from './visitScope.ts';
 export { visitSurface } from './visitSurface.ts';
 export { visitsOnSurface } from './visitsOnSurface.ts';

@@ -114,6 +114,36 @@ test('validateRule takes an item a list may hold', () => {
   expect([ok('tags', 7), ok('meta', Number.NaN), ok('name', 7)]).toEqual([false, false, false]);
 });
 
+describe('a coerceType on a known type', () => {
+  const as = (coerceType: string, rule: Condition) =>
+    ({ ...(rule as object), coerceType }) as Condition;
+
+  test('that contradicts it compiles nowhere, as on any column', () => {
+    for (const rule of [
+      as('String', answers('notContains', true)),
+      as('String', picks('contains', 'a')),
+      under('note', as('Int', answer('notBetween', [1, 5]))),
+      under('seats', as('String', answer('equals', '7'))),
+    ])
+      for (const target of ['toPrisma', 'toSql'] as const) {
+        expect(validateRule(rule, { ...schema, target }).ok).toBe(false);
+        for (const options of [{ lens }, schema])
+          expect(() => (target === 'toSql' ? toSql : toPrisma)(rule, options)).toThrow('overrides');
+      }
+  });
+
+  test('that repeats it reads the value as it', async () => {
+    const rule = under('seats', as('Int', answer('equals', '7')));
+    expect(await rails.run(rule, { lens })).toEqual(agree([4]));
+  });
+
+  test('of Json, the column itself, leaves the type to decide', async () => {
+    const rule = under('seats', as('Json', answer('equals', 7)));
+    expect(await rails.run(rule, { lens })).toEqual(agree([4]));
+    expect(codes(under('seats', as('Json', answer('equals', '7'))))).toEqual(['invalid_value']);
+  });
+});
+
 describe('a search an index serves', () => {
   test('a list is looked in for its item alone', () => {
     for (const rule of [topics('contains', 'Pay'), under('topics', answer('contains', 'Pay'))]) {

@@ -3,10 +3,10 @@ import { isPlainObject } from 'es-toolkit';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { isExistenceTest } from '../field';
 import type { FieldMapSet } from '../fieldMap/types';
-import { type MapStep, type MapVisit, visitBelow, walkMaps } from '../fieldMap/walk';
+import { type MapStep, type MapVisit, walkMaps } from '../fieldMap/walk';
 import { Operator } from '../operator';
-import type { RuleTarget } from '../operatorCatalog';
-import { formatPathSegments, pathSegments } from '../scope';
+import { FieldKind, type RuleTarget } from '../operatorCatalog';
+import { canonicalPath, formatPathSegments, pathSegments } from '../scope';
 import { conditionShape, conjuncts, mapCondition } from '../traverse';
 import type { Condition, DateRule, Rule } from '../types';
 import type { ValidationIssue } from '../validation';
@@ -14,13 +14,13 @@ import { jsonFitViolations } from './fieldFit';
 
 type Maps = FieldMapSet['maps'];
 
-/** On a rule whose Json column holds one known type in every row it reads: whether that is a list. */
-const READS_LIST = Symbol('readsList');
+/** What a rule's Json column holds in every row the rule reads. No mark: not known. */
+const HOLDS = Symbol('holds');
+type Marked = { [HOLDS]?: 'list' | 'value' };
 
-export const readsKnownType = (rule: object): boolean => READS_LIST in rule;
+export const readsKnownType = (rule: object): boolean => (rule as Marked)[HOLDS] !== undefined;
 
-export const readsList = (rule: { [READS_LIST]?: boolean } | object): boolean =>
-  READS_LIST in rule && rule[READS_LIST] === true;
+export const readsList = (rule: object): boolean => (rule as Marked)[HOLDS] === 'list';
 
 /** The model a rule reads, and what the `equals` rules beside it, or around it, hold each field to. */
 type Scope = { visit: MapVisit; held: ReadonlyMap<string, string> };
@@ -50,19 +50,23 @@ export const typeJsonRules = (
         const tag = step?.entry?.kind === 'scalar' ? jsonTagOf(step.entry) : null;
         const type = step && tag && typeOfRows(tag, step, rule.field, scope.held, maps);
         if (!type) return node;
-        issues.push(...jsonFitViolations(rule, type));
-        if (target !== 'check' && type.type === 'DateTime' && !isExistenceTest(rule as Rule))
-          issues.push({
-            path: rule.field,
-            code: 'unsupported_target',
-            message: `'${rule.field}' holds dates in JSON, as text the database can't compare as dates; use check(), or a DateTime column`,
-          });
-        return { ...node, [READS_LIST]: type.isList };
+        const { coerceType } = rule as Rule;
+        // A builder stamps the column's own kind, Json, which says nothing of what it holds.
+        const names = coerceType === FieldKind.Json ? undefined : coerceType;
+        issues.push(...jsonFitViolations({ ...rule, coerceType: names } as Rule, type));
+        const problem =
+          type.type === 'DateTime'
+            ? `'${rule.field}' holds dates in JSON, as text the database can't compare as dates; use check(), or a DateTime column`
+            : names !== undefined && names !== type.type
+              ? `coerceType '${names}' overrides the ${type.type ?? 'unknown type'} '${rule.field}' holds, but ${target} compares it as stored; use check()`
+              : undefined;
+        if (problem && target !== 'check' && !isExistenceTest(rule as Rule))
+          issues.push({ path: rule.field, code: 'unsupported_target', message: problem });
+        return { ...node, [HOLDS]: type.isList ? 'list' : 'value' };
       },
       arms: (node, { visit, held }) => ({ visit, held: heldBeside(node as Condition, held) }),
       below: (node, { visit }) => {
-        const step = lastStep(node.field, visit, maps);
-        const next = step?.entry && visitBelow(step.at, step.field, step.entry);
+        const next = lastStep(node.field, visit, maps)?.next;
         return next ? { visit: next, held: new Map() } : false;
       },
     },
@@ -100,8 +104,7 @@ const heldBeside = (group: Condition, outer: Scope['held']): Scope['held'] => {
     if (conditionShape(child) !== 'field') continue;
     const { field, operator, value, caseInsensitive } = child as Rule;
     if (operator !== Operator.equals || typeof value !== 'string') continue;
-    if (!resolveCaseInsensitive(caseInsensitive))
-      held.set(formatPathSegments(pathSegments(field)), value);
+    if (!resolveCaseInsensitive(caseInsensitive)) held.set(canonicalPath(field), value);
   }
   return held;
 };

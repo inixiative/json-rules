@@ -837,8 +837,8 @@ SQLite are case-insensitive by collation).
 
 ### A Json column whose type is known
 
-`Json` allows anything, so `contains` on one looks for text and for a list member at once, which no
-index serves, and Prisma has no form for `notContains`. A tag in the Prisma schema, read by
+`Json` allows anything, so `contains` on one looks for text and for a list member at once, which an
+index on the list can't answer, and Prisma has no form for `notContains`. A tag in the Prisma schema, read by
 `@inixiative/field-map`, says what the column holds:
 
 ```prisma

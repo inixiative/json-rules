@@ -5,7 +5,7 @@
 ## Intent
 
 A multi-select value is stored as a list in a Json column. `contains` there has to allow for text and
-for a list, so it compiles to both searches, and the text half can't use an index.
+for a list, so it compiles to both searches, and an index on the list can't answer both.
 
 Aron, 2026-12-23 (R-2026-12-23-13): "the issue is sometimes you wont know or it willd be mixed / we
 should support prisma map tagging w/ type or an identifier key?", and then "field map might need
@@ -30,12 +30,21 @@ this?".
 - **`equals` on a list still compares the whole list.** An app whose saved rules use `equals` to
   mean "has" rewrites them to `contains`; the gate's message says so.
 
-## Measured (Postgres, 60,000 rows of mixed types, GIN index)
+## Measured
 
-| search | time |
-|---|---|
-| member only (`@>`) | under 0.1 ms, by the index |
-| text or member | about 12 ms, a full scan |
+An attribute table in Postgres (PGlite): 400,000 values of mixed types under 4 keys, searched through
+`toPrisma`.
+
+| `contains` search | index on the key only | GIN on lists and trigram GIN on text, each led by the key |
+|---|---|---|
+| key given, value known to be a list | 28 ms | 2 ms |
+| key given, value known to be text | 33 ms | 1 ms |
+| key given, value may be either | 44–52 ms | 4 ms |
+| no key | 119 ms | 3 ms |
+
+With one plain GIN index on the value, a known list takes 1.8 ms and an unknown type 52 ms: the index
+goes unused. So the tag is what makes a list index enough on its own. A search over both needs a
+trigram index as well, about 32 MB here against about 2 MB for the lists.
 
 ## Not built
 

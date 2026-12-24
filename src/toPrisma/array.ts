@@ -58,8 +58,9 @@ const compileArrayRule = (
   options?: ToPrismaOptions,
   state?: PrismaBuildState,
 ): PrismaWhere => {
+  const shape = fieldShape(rule.field ? walkField(rule.field, options) : undefined);
   if (hasWindow(rule)) {
-    const rewritten = windowRewrite(rule);
+    const rewritten = isValueArrayShape(shape) ? null : windowRewrite(rule);
     if (!rewritten) throw windowUnsupported('toPrisma');
     return buildCondition(rewritten, options, state);
   }
@@ -79,7 +80,6 @@ const compileArrayRule = (
 
   refuseArrayOverSingleValue(rule, options);
 
-  const shape = fieldShape(rule.field ? walkField(rule.field, options) : undefined);
   if (rule.field && isValueArrayShape(shape))
     return buildValueArrayRule({ ...rule, field: rule.field }, shape, options);
 

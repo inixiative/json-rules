@@ -340,6 +340,13 @@ describe('jsonRules.prismaOptions.rawWhere engineGlobal & provenance', () => {
       expect(() => toPrisma(over(condition), { ...options, rawWhere: true })).toThrow();
       expect(codes(over(condition), true)).toEqual([code]);
     }
+    const filtered = {
+      field: 'tags',
+      arrayOperator: 'notEmpty',
+      filter: { field: '$', operator: 'exists' },
+    } as Condition;
+    expect(() => toPrisma(filtered, { ...options, rawWhere: true })).toThrow('Windowing');
+    expect(codes(filtered, true)).toContain('unsupported_prisma_array_operator');
     const reserved = over({ field: '$', operator: 'equals', value: { __rawWhere: 1 } });
     expect(() => toPrisma(reserved, { ...options, rawWhere: true })).toThrow('reserved');
     expect(codes(reserved, true)).not.toEqual([]);

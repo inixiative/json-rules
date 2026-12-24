@@ -1,4 +1,6 @@
 import { noCompiledForm } from '../errors';
+import type { FieldMapEntry } from '../fieldMap/types';
+import { fieldEntry } from '../fieldMap/walk';
 import { ITEM, parseScopeRef, scopeOutOfBounds } from '../scope';
 import { pushIssue } from './context';
 import type { ValidationContext } from './types';
@@ -65,4 +67,15 @@ export const validateFieldRef = (
         noCompiledForm('toSql', `'${rule.field}', a field of a list item,`).message,
       );
   } else if (missingMessage) pushIssue(context, `${path}.field`, 'field_required', missingMessage);
+};
+
+/** The entry a rule's field ends on, an item's own for `$`; undefined where the map doesn't say. */
+export const ruleFieldEntry = (
+  { field }: Record<string, unknown>,
+  context: ValidationContext,
+  depth: number,
+): FieldMapEntry | undefined => {
+  if (typeof field !== 'string') return undefined;
+  const item = field === ITEM ? context.itemScopes[depth - 1] : undefined;
+  return item ?? fieldEntry(field, context.map, context.scopeModels[depth - 1]);
 };

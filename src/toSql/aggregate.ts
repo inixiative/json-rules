@@ -1,4 +1,10 @@
-import { aggregateModeNotCompiled, unknownAggregateMode, windowUnsupported } from '../errors';
+import {
+  aggregateModeNotCompiled,
+  noCompiledForm,
+  unknownAggregateMode,
+  windowUnsupported,
+} from '../errors';
+import { holdsList } from '../fieldMap/entry';
 import { fieldShape } from '../fieldMap/shape';
 import { AGGREGATE_MODES, isCompiledAggregateMode } from '../operatorCatalog';
 import { fieldSegments } from '../scope';
@@ -49,6 +55,9 @@ const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): strin
       `Field '${rule.field}' is a relation — toSql() cannot aggregate relation lists. Use toPrisma() instead.`,
     );
   }
+
+  if (entry && !holdsList(entry))
+    throw noCompiledForm('toSql', `An aggregate over '${rule.field}'`, 'it is not a list');
 
   const itemPath = itemField ? fieldSegments(itemField) : [];
   if (itemPath.length > 1) {

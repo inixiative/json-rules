@@ -7,7 +7,7 @@ import type { Lens, LensNarrowing } from './types.ts';
 
 /** Stamp `coerceType` onto every field rule from the lens's field map: the rule carries its
  *  coercion; `check()` never infers types from values. A relation node's condition / filter stamp
- *  against the relation's model; below a Json boundary the kind is undeclared, so nothing is
+ *  against the relation's model, and a list column's against its items; below a Json boundary the kind is undeclared, so nothing is
  *  stamped. A date rule, an aggregate comparison (numeric by contract) and a rule that already
  *  names its coercion are left as they are. */
 export const coerceRule = (
@@ -32,10 +32,8 @@ export const coerceRule = (
       below: (node, scopes) => {
         if (!isRelationNode(node)) return false;
         const at = step(node.field, scopes);
-        const entry = at && !('issue' in at) ? at.walked?.entry : undefined;
-        return at && !('issue' in at) && entry && isRelationEntry(entry)
-          ? [...scopes, at.next]
-          : false;
+        if (!at || 'issue' in at || !at.walked) return false;
+        return isRelationEntry(at.walked.entry) || at.next.item ? [...scopes, at.next] : false;
       },
     },
     [anchorScope(policy)],

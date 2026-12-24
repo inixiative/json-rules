@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import type { Condition } from '../index';
 import {
   check,
+  coerceRule,
   describeRuleSources,
   listFields,
   simplifyCondition,
@@ -120,6 +121,13 @@ test("negating 'all' keeps an item of another type", () => {
     expect(check(negate(rule), { list })).not.toBe(check(rule, { list }) as true);
 });
 
+test("coerceRule stamps a list column's item", () => {
+  const stamped = coerceRule(over('scores', 'any', item('equals', '7')), lens);
+  expect(stamped).toMatchObject({ condition: { coerceType: 'Int' } });
+  expect(check(stamped, { scores: [7] })).toBe(true);
+  expect(toSql(stamped, schema).params).toEqual([7]);
+});
+
 test('a contradiction on an item simplifies to a rule check() still runs', () => {
   const rule = over('scores', 'none', { all: [item('greaterThan', 7), item('equals', 5)] });
   expect(simplifyCondition(rule)).toEqual(over('scores', 'none', false));
@@ -160,6 +168,15 @@ describe('what an item is not', () => {
           over('$', 'any', { field: '$$', operator: 'exists' } as Condition),
         ),
         'unsupported_sql_field',
+      ],
+      [
+        over('scores', 'any', {
+          field: '$',
+          aggregate: { mode: 'sum' },
+          operator: 'equals',
+          value: 1,
+        } as Condition),
+        'unsupported_sql_aggregate_field',
       ],
     ];
     for (const [rule, code] of cases) {

@@ -1,13 +1,11 @@
 import { conditionRequired, countRequired, noCompiledForm, unknownOperator } from '../errors';
-import { isJsonEntry, isRelationEntry, listItemEntry } from '../fieldMap/entry';
-import { fieldEntry } from '../fieldMap/walk';
+import { holdsList, isRelationEntry, listItemEntry } from '../fieldMap/entry';
 import { catalogEntry, getValueShape, isOperatorSupportedForTarget } from '../operatorCatalog';
-import { ITEM } from '../scope';
 import { validateCondition } from './condition';
 import { enterScope, pushIssue, targetSlug } from './context';
 import { validateGroupStep } from './groupStep';
 import { rawWhereTerminalFor } from './rawWhere';
-import { validateFieldRef } from './ref';
+import { ruleFieldEntry, validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
 
 import { arrayCountsInAStep, validateWindow } from './window';
@@ -40,15 +38,9 @@ export const validateArrayRule = (
   const shape = getValueShape(operator, 'array');
   const isPrisma = context.target === 'toPrisma';
   const isSql = context.target === 'toSql';
-  const item = rule.field === ITEM ? context.itemScopes[depth - 1] : undefined;
-  const held =
-    item ??
-    (typeof rule.field === 'string'
-      ? fieldEntry(rule.field, context.map, context.scopeModels[depth - 1])
-      : undefined);
+  const held = ruleFieldEntry(rule, context, depth);
   // SQL, and a rawWhere leaf, test the items of a list column or a Json array.
-  const holdsItems =
-    !held || (!isRelationEntry(held) && (held.isList === true || isJsonEntry(held)));
+  const holdsItems = !held || holdsList(held);
   const readsItems =
     shape !== 'none' && holdsItems && (isSql || rawWhereTerminalFor(rule, context, depth) !== null);
   const inStep = !readsItems && arrayCountsInAStep(rule, context.target);

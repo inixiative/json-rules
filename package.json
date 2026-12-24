@@ -52,7 +52,7 @@
     "@biomejs/biome": "2.5.2",
     "@electric-sql/pglite": "^0.6.0",
     "@electric-sql/pglite-socket": "0.3.4",
-    "@inixiative/config": "^0.5.322",
+    "@inixiative/config": "^0.5.325",
     "@inixiative/globals": "^0.1.1",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
@@ -79,7 +79,7 @@
   },
   "dependencies": {
     "@date-fns/tz": "^1.4.1",
-    "@inixiative/field-map": "^0.3.0",
+    "@inixiative/field-map": "^0.4.0",
     "date-fns": "^4.4.0",
     "fastest-levenshtein": "^1.0.16",
     "re2js": "^2.11.0"

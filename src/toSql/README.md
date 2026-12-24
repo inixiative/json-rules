@@ -68,7 +68,7 @@ themselves (`field: '$'`); over a relation's rows every array operator throws.
 //          (NULL, a JSON null and a non-array read as empty)
 
 { field: 'tags', arrayOperator: ArrayOperator.any, condition: { field: '$', operator: Operator.startsWith, value: 'a' } }
-// native → EXISTS (SELECT 1 FROM unnest("t0"."tags") AS item1(value) WHERE item1.value LIKE $1)
+// native → EXISTS (SELECT 1 FROM unnest("t0"."tags") AS item(value) WHERE item.value LIKE $1)
 ```
 
 ### Aggregate Rules

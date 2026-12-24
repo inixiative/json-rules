@@ -7,7 +7,6 @@ import {
 } from '../errors';
 import { listItemEntry } from '../fieldMap/entry';
 import type { FieldMapEntry } from '../fieldMap/types';
-import type { DeclaredWalk } from '../fieldMap/walk';
 import { arrayFitViolation } from '../lens/fieldFit';
 import { ArrayOperator } from '../operator';
 import { ITEM } from '../scope';
@@ -76,18 +75,16 @@ const itemsSql = (
   if (condition === undefined) throw conditionRequired(arrayOperator);
   const isNative = entry?.isList === true;
   const list = resolveFieldSql(field, state, { jsonb: !isNative });
-  const outer = state.item;
-  const depth = (outer?.depth ?? 0) + 1;
   const rows = isNative ? `unnest(${list})` : `jsonb_array_elements(${jsonArraySql(list)})`;
-  const items = `${rows} AS item${depth}(value)`;
-  const itemWalk: DeclaredWalk = {
+  const items = `${rows} AS item(value)`;
+  const outer = state.item;
+  state.item = {
     kind: 'direct',
     hops: [],
     entry: listItemEntry(entry),
     model: '',
     column: ITEM,
   };
-  state.item = { sql: `item${depth}.value`, depth, walk: itemWalk };
   const matches = buildCondition(condition, state);
   state.item = outer;
 

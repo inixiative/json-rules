@@ -1,4 +1,3 @@
-import { noCompiledForm } from '../errors';
 import type { FieldMapEntry } from '../fieldMap/types';
 import { fieldEntry } from '../fieldMap/walk';
 import { ITEM, parseScopeRef, scopeOutOfBounds } from '../scope';
@@ -14,9 +13,10 @@ export const validateRef = (
   columnCompare = false,
 ): void => {
   // A bare value path reads the root row: the scope `depth` levels out.
-  const parsed = parseScopeRef(ref) ?? (key === 'path' ? { depth, path: ref } : null);
-  if (!parsed) return;
   const isItem = context.itemScopes[depth - 1] !== undefined;
+  const bare = key === 'path' ? { depth, path: ref } : isItem ? { depth: 1, path: ref } : null;
+  const parsed = parseScopeRef(ref) ?? bare;
+  if (!parsed) return;
   const label = key === 'field' ? 'Field' : 'Path';
   if (parsed.depth > depth) {
     pushIssue(
@@ -59,13 +59,6 @@ export const validateFieldRef = (
 ): void => {
   if (typeof rule.field === 'string') {
     validateRef(rule.field, 'field', `${path}.field`, context, depth);
-    if (context.itemScopes[depth - 1] && !parseScopeRef(rule.field))
-      pushIssue(
-        context,
-        `${path}.field`,
-        'unsupported_sql_field',
-        noCompiledForm('toSql', `'${rule.field}', a field of a list item,`).message,
-      );
   } else if (missingMessage) pushIssue(context, `${path}.field`, 'field_required', missingMessage);
 };
 

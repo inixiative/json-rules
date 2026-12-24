@@ -44,8 +44,7 @@ export const resolveField = (
       shape: segments.length > 1 ? 'json-path' : 'unknown',
     };
   };
-  if (field === ITEM && state.item)
-    return valueSql(state.item.sql, fieldShape(state.item.walk), jsonb);
+  if (field === ITEM && state.item) return valueSql('item.value', fieldShape(state.item), jsonb);
   if (!state.map || !state.currentModel || !state.currentAlias) return asWritten();
   const { walk } = walkFieldUnwrappingForwardFk(field, state);
   if (!walk) return asWritten();

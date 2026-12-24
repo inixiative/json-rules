@@ -25,7 +25,7 @@ export type BuilderState = {
   // Call-scoped memo for walkFieldPath per (model, field)
   walkCache?: Map<string, MapWalkResult | undefined>;
   // The list item a condition is being compiled for: `$`.
-  item?: { sql: string; depth: number; walk: DeclaredWalk };
+  item?: DeclaredWalk;
   // Optional placeholder hook for rendering `{ strings, params }` fragments (toPrisma rawWhere).
   rawWhereParam?: (index: number) => string;
 };

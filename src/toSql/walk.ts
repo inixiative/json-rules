@@ -8,7 +8,7 @@ import type { BuilderState } from './types';
 
 /** Walk `field` through `state.map` at `state.currentModel`, memoized for one `toSql` compile. */
 export const walkField = (field: string, state: BuilderState): MapWalkResult | undefined => {
-  if (field === ITEM && state.item) return state.item.walk;
+  if (field === ITEM && state.item) return state.item;
   if (!state.map || !state.currentModel) return undefined;
   state.walkCache ??= new Map();
   return walkFieldCached(state.walkCache, field, state.map, state.currentModel);

@@ -1,8 +1,8 @@
 import { conditionRequired, countRequired, noCompiledForm, unknownOperator } from '../errors';
 import { holdsList, isRelationEntry, listItemEntry } from '../fieldMap/entry';
-import { catalogEntry, getValueShape, isOperatorSupportedForTarget } from '../operatorCatalog';
+import { catalogEntry, getValueShape } from '../operatorCatalog';
 import { validateCondition } from './condition';
-import { enterScope, pushIssue, targetSlug } from './context';
+import { enterScope, pushIssue } from './context';
 import { validateGroupStep } from './groupStep';
 import { rawWhereTerminalFor } from './rawWhere';
 import { ruleFieldEntry, validateFieldRef } from './ref';
@@ -67,15 +67,6 @@ export const validateArrayRule = (
       noCompiledForm('toSql', `'${operator}' over '${rule.field}'`, 'it is not a list column')
         .message,
     );
-
-  if (!isOperatorSupportedForTarget(operator, 'array', context.target)) {
-    pushIssue(
-      context,
-      `${path}.arrayOperator`,
-      `unsupported_${targetSlug(context.target)}_array_operator`,
-      `Array operator '${operator}' is not supported by ${context.target}()`,
-    );
-  }
 
   // Every rail requires a count and a condition (check, toPrisma's count step, and SQL).
   if (shape === 'count') {

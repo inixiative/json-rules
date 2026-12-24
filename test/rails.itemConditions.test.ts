@@ -106,12 +106,12 @@ describe('check() and toSql find the same rows', () => {
 
 test('the SQL unnests the list, typed as the column is', () => {
   expect(toSql(over('tags', 'any', pay), schema)).toEqual({
-    sql: 'EXISTS (SELECT 1 FROM unnest("t0"."tags") AS item1(value) WHERE item1.value LIKE $1)',
+    sql: 'EXISTS (SELECT 1 FROM unnest("t0"."tags") AS item(value) WHERE item.value LIKE $1)',
     params: ['Pay%'],
     joins: [],
   });
   expect(toSql(over('list', 'atLeast', item('equals', 'a'), 2)).sql).toBe(
-    `(SELECT COUNT(*) FROM jsonb_array_elements((CASE WHEN jsonb_typeof("list") = 'array' THEN "list" END)) AS item1(value) WHERE item1.value = $1::jsonb) >= $2`,
+    `(SELECT COUNT(*) FROM jsonb_array_elements((CASE WHEN jsonb_typeof("list") = 'array' THEN "list" END)) AS item(value) WHERE item.value = $1::jsonb) >= $2`,
   );
 });
 

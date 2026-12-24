@@ -325,7 +325,7 @@ describe('jsonRules.prismaOptions.rawWhere engineGlobal & provenance', () => {
     ).toMatchObject({
       strings: [
         '(SELECT COUNT(*) FROM unnest(',
-        '."tags") AS item1(value) WHERE item1.value LIKE ',
+        '."tags") AS item(value) WHERE item.value LIKE ',
         ') >= ',
         '',
       ],

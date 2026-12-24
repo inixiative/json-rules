@@ -20,6 +20,7 @@ import {
   clampConditions,
   LensRefusal,
   labelColumn,
+  type PathlessIssue,
   type Policy,
   type RelationHop,
   relationHops,
@@ -32,32 +33,33 @@ import { readPaths } from './readPaths.ts';
 import type { Lens } from './types.ts';
 
 /** A materialization path — a groupBy axis or a dotted label — descends to-one relations only
- *  (local or across a bridge) and must land on a scalar/enum column; `kind` names it in the error.
+ *  (local or across a bridge) and must land on a scalar/enum column; `kind` names it in the message.
  *  The one check: validateNarrowing reports it, and every posture's source plan refuses on it. */
-export const toOnePathError = (
+export const toOnePathIssue = (
   path: string,
   maps: Record<string, LensFieldMap>,
   { mapName, modelName }: Omit<MapVisit, 'relPath'>,
   kind: 'groupBy' | 'label',
-): string | null => {
+): PathlessIssue | null => {
+  const refuse = (why: string) => ({ code: 'invalid_source', message: `${kind} ${why}` });
   const segments = pathSegments(path);
-  if (!segments.length) return `${kind} '${path}' names no column`;
+  if (!segments.length) return refuse(`'${path}' names no column`);
   const { hops } = relationHops(maps, { mapName, modelName, relPath: [] }, segments);
   const toMany = toManyHop(hops.slice(0, segments.length - 1));
-  if (toMany) return `${kind} cannot traverse to-many relation '${segments[hops.indexOf(toMany)]}'`;
+  if (toMany) return refuse(`cannot traverse to-many relation '${toMany.relPath.at(-1)}'`);
   if (hops.length === segments.length)
-    return `${kind} must end on a scalar column, '${segments.at(-1)}' is a relation`;
+    return refuse(`must end on a scalar column, '${segments.at(-1)}' is a relation`);
   const at = hops.at(-1) ?? { mapName, modelName };
   const seg = segments[hops.length];
   const entry = fieldOf(own(maps, at.mapName), at.modelName, seg);
-  if (!entry) return `${kind} segment '${seg}' not on model '${at.modelName}'`;
-  if (isRelationEntry(entry)) return `${kind} relation '${seg}' has no resolvable target`;
-  return hops.length === segments.length - 1 ? null : `${kind} segment '${seg}' is not a relation`;
+  if (!entry) return refuse(`segment '${seg}' not on model '${at.modelName}'`);
+  if (isRelationEntry(entry)) return refuse(`relation '${seg}' has no resolvable target`);
+  return hops.length === segments.length - 1 ? null : refuse(`segment '${seg}' is not a relation`);
 };
 
 /** The clamps on every relation a source's axes and dotted label cross, as conditions on its rows.
  *  The compile joins every hop a path names, so each carries its clamps whether or not the lens
- *  turns it on, once however many paths cross it. A path `toOnePathError` faults is refused, as
+ *  turns it on, once however many paths cross it. A path with a `toOnePathIssue` is refused, as
  *  validateNarrowing reports it. */
 const traversalGuards = (
   policy: Policy,
@@ -68,8 +70,8 @@ const traversalGuards = (
   const { maps } = policy.lens;
   const crossed = new Map<string, RelationHop>();
   const cross = (kind: 'groupBy' | 'label', path: string): void => {
-    const problem = toOnePathError(path, maps, from, kind);
-    if (problem) throw new LensRefusal(`${kind} '${path}': ${problem}`, 'invalid_source');
+    const issue = toOnePathIssue(path, maps, from, kind);
+    if (issue) throw new LensRefusal(`${kind} '${path}': ${issue.message}`, issue.code);
     for (const hop of relationHops(maps, from, path).hops) crossed.set(hop.prefix, hop);
   };
   for (const axis of axes) cross('groupBy', axis);

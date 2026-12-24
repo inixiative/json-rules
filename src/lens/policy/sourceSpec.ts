@@ -2,6 +2,7 @@ import { isPlainObject } from 'es-toolkit';
 import { pathSegments } from '../../scope';
 import type { SourceEntry, SourceSpec } from '../types.ts';
 import { LensRefusal } from './lensRefusal.ts';
+import type { PathlessIssue } from './types.ts';
 
 /** A `groupBy` as its list of axes (a bare string is one axis). */
 export const normalizeGroupBy = (groupBy: string | string[] | undefined): string[] | undefined =>
@@ -19,14 +20,19 @@ export const isSourceSpec = (entry: SourceEntry): entry is SourceSpec =>
   isPlainObject(entry) &&
   ('where' in entry || 'label' in entry || 'groupBy' in entry || 'from' in entry);
 
-/** A `sources` entry as a `SourceSpec`: a bare `Condition` becomes its `where`; `{}` is neither, and
- *  refused. */
+/** Why an entry is no source: `{}` is neither a `Condition` nor a `SourceSpec`. */
+export const sourceEntryIssue = (entry: SourceEntry): PathlessIssue | null =>
+  isPlainObject(entry) && Object.keys(entry).length === 0
+    ? {
+        code: 'invalid_source',
+        message: 'sources: {} is not a Condition — use `true` for an unconstrained source',
+      }
+    : null;
+
+/** A `sources` entry as a `SourceSpec`: a bare `Condition` becomes its `where`. Refuses an entry
+ *  that is no source. */
 export const normalizeSource = (entry: SourceEntry): SourceSpec => {
-  if (isSourceSpec(entry)) return entry;
-  if (isPlainObject(entry) && Object.keys(entry).length === 0)
-    throw new LensRefusal(
-      'sources: {} is not a Condition — use `true` for an unconstrained source',
-      'invalid_source',
-    );
-  return { where: entry };
+  const issue = sourceEntryIssue(entry);
+  if (issue) throw new LensRefusal(issue.message, issue.code);
+  return isSourceSpec(entry) ? entry : { where: entry };
 };

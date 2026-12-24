@@ -1,6 +1,10 @@
 import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { Condition, OrderBy } from '../../types.ts';
+import type { ValidationIssue } from '../../validation';
 import type { Lens, LensNarrowing } from '../types.ts';
+
+/** An issue before the path it is reported at is known. */
+export type PathlessIssue = Omit<ValidationIssue, 'path'>;
 
 /** What a reader sees through a lens, down to one of its layers. The menu, the base lens every
  *  chain starts from, is no layer: it shows every column and relation its maps declare. */

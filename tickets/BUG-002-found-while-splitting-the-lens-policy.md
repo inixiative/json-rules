@@ -11,8 +11,17 @@ the same in each. The last eight were found fixing BUG-001.
   By path, `projectLens` refuses it.
 - **`materializeSources` needs every binding a visit's clamps name, even for a row an earlier clamp
   drops.** It checks them as one `allOf`; `projectRows` and `readLensValue` check them in turn.
-- **`validateNarrowing` throws a TypeError on some malformed stored layers** (`enumOmits:
-  { role: null }`, a `null` enum narrowing). It should report an issue.
+- **`validateNarrowing` throws a TypeError where a stored layer holds `null`** for `mapDefaults`, a
+  map's defaults, `models`, `enums` or a model default's `relations` (these two on a parent), a node,
+  an enum's narrowing, or a list in `enumPicks` / `enumOmits`; and where a value has the wrong type
+  (`omits: 'name'`, `label: 5`, `groupBy: 5`). It should report an issue.
+- **`validateNarrowing` accepts a key no node has.** `root: { omit: ['password'] }` is valid and hides
+  nothing: `omits` was meant. Refusing it changes what a lens allows, so it takes a ruling.
+- **`validateNarrowing` accepts three more things that do nothing:** an empty `groupBy: []`; `omits` of a
+  relation the parent never turned on; and a model default's relation object that picks a column the same
+  layer's default for that model hides.
+- **A refused clamp on a relation hides that a `label` reads a hidden column there.** `hiddenRelationPrefix`
+  and `shownLabelOrGroupBy` resolve the whole visit where its surface would do.
 - **The Prisma compile refuses some lenses `check()` runs:** an ordered or negated operator on a Json
   value, and a relation count inside a clamp carried across a bridge.
 - **`check()` reads a character of a string by index.** `meta.name[0]` is `"A"` for `"Ann"`; `toSql`
@@ -26,7 +35,8 @@ the same in each. The last eight were found fixing BUG-001.
   `{ field: 'createdAt', dateOperator: 'notWithin', value: { ago: { days: { path: 'age' } } } }` gives
   `could not determine data type of parameter`. `within` and the other date operators run.
 - **`validateRule` accepts a field that names no column** (`.`, `[]`) for `toSql` and `toPrisma`,
-  which both refuse it.
+  which both refuse it. It accepts an empty one (`field: ''`) for every target, and so does
+  `validateRuleInLens`, which rules-builder then has to check for itself.
 - **`posts.id` with `exists`, through a to-many relation, compiles to `{ posts: { is: {} } }`**, which
   Prisma rejects. `toPrisma` should refuse it, as it does other paths through a list.
 - **Prisma cuts a fractional number to fit an Int column.** `{ field: 'age', operator: 'equals', value:

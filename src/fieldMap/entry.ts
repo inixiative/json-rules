@@ -1,4 +1,4 @@
-import { own } from '@inixiative/field-map';
+import { type JsonTag, jsonTagOf, own } from '@inixiative/field-map';
 import type { FieldMapEntry } from './types';
 
 /**
@@ -8,6 +8,19 @@ import type { FieldMapEntry } from './types';
  */
 export const isJsonEntry = (entry: FieldMapEntry): boolean =>
   entry.kind === 'scalar' && entry.type === 'Json';
+
+/** What a Json column's `@json` or `@jsonArray` tag says it holds; null without one. */
+export const jsonTagOfEntry = (entry: FieldMapEntry | null | undefined): JsonTag | null =>
+  entry?.kind === 'scalar' ? jsonTagOf(entry) : null;
+
+/** On a rule whose Json column holds one known type in every row it reads (`typeJsonRules`):
+ *  whether that type is a list. */
+export const HOLDS_LIST = Symbol('holdsList');
+
+export const holdsKnownType = (rule: object): boolean => HOLDS_LIST in rule;
+
+export const holdsList = (rule: object): boolean =>
+  (rule as { [HOLDS_LIST]?: boolean })[HOLDS_LIST] === true;
 
 /** A relation to another model, in this source or across a bridge. */
 export const isRelationEntry = (entry: FieldMapEntry): boolean =>

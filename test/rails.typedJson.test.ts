@@ -1,0 +1,183 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import type { Condition } from '../index';
+import { check, describeRule, toPrisma, toSql, validateRule, validateRuleInLens } from '../index';
+import { agree, map, openRails } from './rails/harness';
+
+const SEED = `
+UPDATE users SET topics = '["Payroll","HR"]', answers = '[true,null]', picks = '["a"]' WHERE id = 1;
+UPDATE users SET topics = '["Pay"]', answers = '[false]', picks = '["b"]' WHERE id = 2;
+UPDATE users SET topics = '[]' WHERE id = 3;
+UPDATE users SET topics = 'null', picks = '[7,8]' WHERE id = 4;
+UPDATE users SET visits = '["2026-01-01"]' WHERE id = 1;
+UPDATE users SET kind = 'topics', answer = '["Payroll","HR"]' WHERE id = 1;
+UPDATE users SET kind = 'topics', answer = '["Pay"]' WHERE id = 2;
+UPDATE users SET kind = 'note', answer = '"Payroll"' WHERE id = 3;
+UPDATE users SET kind = 'seats', answer = '7' WHERE id = 4;
+UPDATE users SET kind = 'topics' WHERE id = 5;
+`;
+
+const jsonTypes = {
+  User: {
+    answer: { topics: 'String[]', note: 'String', seats: 'Int', due: 'DateTime' },
+    picks: { topics: 'String', seats: 'Int' },
+  },
+} as const;
+const typed = { ...map, jsonTypes };
+const lens = { maps: { app: typed }, mapName: 'app', model: 'User' };
+const schema = { map: typed, model: 'User' };
+
+let rails: Awaited<ReturnType<typeof openRails>>;
+beforeAll(async () => {
+  rails = await openRails(SEED);
+});
+
+const on =
+  (field: string) =>
+  (operator: string, value?: unknown): Condition =>
+    ({ field, operator, ...(value === undefined ? {} : { value }) }) as Condition;
+const [topics, answers, picks, answer] = ['topics', 'answers', 'picks', 'answer'].map(on);
+const under = (key: string, ...rules: Condition[]): Condition => ({
+  all: [on('kind')('equals', key), ...rules],
+});
+const prisma = (rule: Condition, options: object = {}) =>
+  JSON.stringify(toPrisma(rule, { ...schema, ...options }).steps);
+const sql = (rule: Condition) => toSql(rule, schema).sql;
+const codes = (rule: Condition) => validateRuleInLens(rule, lens).errors.map(({ code }) => code);
+
+describe('every rail finds the same rows', () => {
+  const cases: Array<[string, Condition, number[]]> = [
+    ['a list has an item, not text in one', topics('contains', 'Pay'), [2]],
+    ['has not', topics('notContains', 'Payroll'), [2, 3, 4, 5]],
+    ['has any of', { any: [topics('contains', 'Pay'), topics('contains', 'HR')] }, [1, 2]],
+    ['has all of', { all: [topics('contains', 'Payroll'), topics('contains', 'HR')] }, [1]],
+    ['is empty', topics('isEmpty'), [3, 4, 5]],
+    ['is not empty', topics('notEmpty'), [1, 2]],
+    ['exists', topics('exists'), [1, 2, 3]],
+    ['equals a whole list', topics('equals', ['Pay']), [2]],
+    ['equals one of several', topics('in', [['Pay'], []]), [2, 3]],
+    ['a list of booleans', answers('contains', true), [1]],
+    ['a whole list holding null', answers('equals', [true, null]), [1]],
+    ['a key says it is a list', under('topics', answer('contains', 'Pay')), [2]],
+    ['a key says it is a list, has not', under('topics', answer('notContains', 'Payroll')), [2, 5]],
+    [
+      'a key reaches a group beside it',
+      under('topics', { any: [answer('contains', 'Pay'), answer('contains', 'HR')] }),
+      [1, 2],
+    ],
+    ['a key says it is text', under('note', answer('contains', 'Pay')), [3]],
+    ['a key says it is a number', under('seats', answer('equals', 7)), [4]],
+    ['a number, or another', under('seats', answer('in', [7, 8])), [4]],
+    ['a number above', under('seats', answer('greaterThan', 5)), [4]],
+    ['a number not between', under('seats', answer('notBetween', [1, 5])), [4]],
+    ['no key', answer('contains', 'Payroll'), [1, 3]],
+    ['a key in another arm', { any: [under('topics'), answer('contains', 'Pay')] }, [1, 2, 3, 5]],
+    ['a key gives the items of a list', under('topics', picks('contains', 'a')), [1]],
+    ['number items', under('seats', picks('contains', 7)), [4]],
+    ['a list with no key', picks('notContains', 'a'), [2, 3, 4, 5]],
+  ];
+  for (const [name, rule, ids] of cases)
+    test(name, async () => {
+      expect(codes(rule)).toEqual([]);
+      expect(await rails.run(rule, { lens })).toEqual(agree(ids));
+    });
+
+  test('the complement of a comparison on a known number', async () => {
+    const rule = {
+      if: under('seats', answer('greaterThan', 5)),
+      then: false,
+      else: true,
+    } as Condition;
+    expect(describeRule(rule, lens).supportedTargets).toContain('toPrisma');
+    expect(await rails.run(rule, { lens })).toEqual(agree([1, 2, 3, 5]));
+  });
+});
+
+describe('a search an index serves', () => {
+  test('a list is looked in for its item alone', () => {
+    for (const rule of [topics('contains', 'Pay'), under('topics', answer('contains', 'Pay'))]) {
+      expect(prisma(rule)).toContain('{"array_contains":["Pay"]}');
+      expect(prisma(rule)).not.toContain('string_contains');
+      expect(sql(rule)).toContain('@>');
+      expect(sql(rule)).not.toContain('LIKE');
+    }
+  });
+
+  test('so is one whose key only a clamp holds', () => {
+    const narrowed = { parent: lens, root: { where: on('kind')('equals', 'topics') } };
+    const { steps } = toPrisma(answer('contains', 'Pay'), { lens: narrowed });
+    expect(JSON.stringify(steps)).not.toContain('string_contains');
+  });
+
+  test('a key matched in any case, or in another arm, says nothing', () => {
+    const has = answer('contains', 'Pay');
+    const loose = { field: 'kind', operator: 'equals', value: 'topics', caseInsensitive: true };
+    for (const rule of [{ all: [loose as Condition, has] }, { any: [under('topics'), has] }])
+      expect(prisma(rule)).toContain('string_contains');
+  });
+
+  test('a number search names the type', () => {
+    const equals = under('seats', answer('equals', 7));
+    expect(prisma(equals)).toContain('{"answer":{"gte":7,"lte":7}}');
+    expect(sql(equals)).toContain(`= 'number' AND`);
+    expect(sql(under('seats', answer('greaterThan', 5)))).toContain(`= 'number' AND`);
+    // SQLite and MySQL have no range over a whole Json column in Prisma.
+    expect(prisma(equals, { datasource: { provider: 'sqlite' } })).toContain('{"equals":7}');
+  });
+});
+
+describe('what the type rules out is refused', () => {
+  const refused: Array<[string, Condition, string]> = [
+    ['text operators on a list', topics('startsWith', 'P'), 'operator_kind_mismatch'],
+    ['an order on a list', topics('greaterThan', 'P'), 'operator_kind_mismatch'],
+    ['a number in a list of text', topics('contains', 5), 'invalid_value'],
+    ['one item compared with a whole list', topics('equals', 'Pay'), 'invalid_value'],
+    ['items where lists are listed', topics('in', ['Pay']), 'invalid_value'],
+    [
+      'text operators on a list its key names',
+      under('topics', answer('startsWith', 'P')),
+      'operator_kind_mismatch',
+    ],
+    ['text for a number', under('seats', answer('equals', '7')), 'invalid_value'],
+    ['text for number items', under('seats', picks('contains', 'a')), 'invalid_value'],
+  ];
+  for (const [name, rule, code] of refused)
+    test(name, () => {
+      expect(codes(rule)).toContain(code);
+      expect(describeRule(rule, lens).supportedTargets).not.toContain('toSql');
+      for (const target of ['toSql', 'toPrisma'] as const)
+        expect(validateRule(rule, { ...schema, target }).ok).toBe(false);
+      expect(() => toPrisma(rule, schema)).toThrow();
+      expect(() => toSql(rule, schema)).toThrow();
+    });
+
+  test('a type a rule spells itself', () => {
+    const rule = { ...(answer('contains', 'a') as object), coerceType: 'String[]' } as never;
+    expect(codes(under('topics', rule))).not.toEqual([]);
+    expect(validateRule(rule).ok).toBe(false);
+  });
+
+  test("a clamp that doesn't fit", () => {
+    const narrowed = { parent: lens, root: { where: topics('startsWith', 'P') } };
+    expect(validateRuleInLens(true, narrowed).ok).toBe(false);
+    expect(() => toPrisma(true, { lens: narrowed })).toThrow();
+  });
+
+  test('a type JSON has not', () => {
+    const wrong = { ...map, jsonTypes: { User: { picks: { topics: 'String[]' } } } } as const;
+    expect(() =>
+      toPrisma(under('topics', picks('contains', 'a')), { map: wrong, model: 'User' }),
+    ).toThrow('not a type a list in JSON holds');
+  });
+});
+
+test('dates in JSON are compared by check() alone', () => {
+  const after = { field: 'answer', dateOperator: 'after', value: '2026-01-01' } as Condition;
+  for (const rule of [on('visits')('contains', '2026-01-01'), under('due', after)]) {
+    expect(codes(rule)).toEqual([]);
+    expect(validateRule(rule, { ...schema, target: 'toSql' }).ok).toBe(false);
+    expect(() => toPrisma(rule, schema)).toThrow('holds dates in JSON');
+    expect(() => toSql(rule, schema)).toThrow('holds dates in JSON');
+  }
+  expect(check(under('due', after), { kind: 'due', answer: '2026-02-01' })).toBe(true);
+  expect(() => toSql(on('visits')('isEmpty'), schema)).not.toThrow();
+});

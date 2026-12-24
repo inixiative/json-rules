@@ -1,6 +1,7 @@
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { assertOrderableOperand, noCompiledForm } from '../errors';
 import { hasNoOperand, lowerStrings } from '../field';
+import { holdsList } from '../fieldMap/entry';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
@@ -37,6 +38,10 @@ export const buildJsonComparison = (
   const text = `(${jsonb} #>> '{}')`;
   const json = (v: unknown): string => `${nextParam(state, JSON.stringify(v))}::jsonb`;
   const ci = resolveCaseInsensitive(rule.caseInsensitive);
+  // why: the type is written out, not read off a parameter: Postgres uses an index over one type only
+  // where the query names it.
+  const isKind = (v: unknown): string =>
+    `${type} = '${typeof v === 'number' ? 'number' : 'string'}'`;
   const lc = (expr: string): string => (ci ? `LOWER(${expr})` : expr);
   const negated = NEGATED_OPERATORS.includes(rule.operator);
   const not = (expr: string): string => orNull(j, `NOT (${expr})`);
@@ -64,7 +69,8 @@ export const buildJsonComparison = (
     if (ci && Array.isArray(v)) {
       return `(${type} = 'array' AND LOWER((${jsonb})::text)::jsonb = ${lowered(v)})`;
     }
-    return `${jsonb} = ${json(v)}`;
+    const same = `${jsonb} = ${json(v)}`;
+    return typeof v === 'number' ? `(${isKind(v)} AND ${same})` : same;
   };
   /** A string operator reads a string: `pattern` is a LIKE pattern. */
   const like = (pattern: string): string =>
@@ -85,7 +91,9 @@ export const buildJsonComparison = (
   };
   // A string holds a string; an array holds any member.
   const contains = (v: unknown): string =>
-    typeof v === 'string' ? `(${like(`%${escapeLikePattern(v)}%`)} OR ${member(v)})` : member(v);
+    typeof v === 'string' && !holdsList(rule)
+      ? `(${like(`%${escapeLikePattern(v)}%`)} OR ${member(v)})`
+      : member(v);
 
   switch (rule.operator) {
     case Operator.equals:
@@ -111,7 +119,7 @@ export const buildJsonComparison = (
     case Operator.between:
     case Operator.notBetween: {
       const [low, high] = value as [unknown, unknown];
-      const within = `(${type} = jsonb_typeof(${json(low)}) AND ${jsonb} BETWEEN ${json(low)} AND ${json(high)})`;
+      const within = `(${isKind(low)} AND ${jsonb} BETWEEN ${json(low)} AND ${json(high)})`;
       return rule.operator === Operator.between ? within : not(within);
     }
     case Operator.contains:
@@ -134,7 +142,6 @@ export const buildJsonComparison = (
     }
   }
   const symbol = orderedSql(rule.operator, 'field')?.symbol;
-  if (symbol)
-    return `(${type} = jsonb_typeof(${json(value)}) AND ${jsonb} ${symbol} ${json(value)})`;
+  if (symbol) return `(${isKind(value)} AND ${jsonb} ${symbol} ${json(value)})`;
   throw new Error(`Operator '${rule.operator}' is not supported on a Json value in SQL`);
 };

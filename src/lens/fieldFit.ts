@@ -4,9 +4,13 @@ import { isJsonEntry, isRelationEntry } from '../fieldMap/entry.ts';
 import { entryKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import {
+  CONTAINS_OPERATORS,
+  EQUALITY_OPERATORS,
   FieldKind,
   leafCatalogEntry,
+  NO_VALUE_OPERATORS,
   NUMERIC_KINDS,
+  SET_OPERATORS,
   SINGLE_VALUE_SHAPES,
 } from '../operatorCatalog';
 import type { DateRule, Rule } from '../types';
@@ -136,6 +140,51 @@ export const leafFitViolations = (
       code: 'invalid_value',
       message: `value ${show(v)} does not fit ${label} (expected ${expected})`,
     }));
+};
+
+const LIST_OPERATORS: readonly string[] = [
+  ...CONTAINS_OPERATORS,
+  ...EQUALITY_OPERATORS,
+  ...SET_OPERATORS,
+  ...NO_VALUE_OPERATORS,
+];
+
+/** Operator and value against what a Json column holds: one value, or a list, which `contains` tests
+ *  for an item and `equals` compares whole. */
+export const jsonFitViolations = (
+  cond: Rule | DateRule,
+  { type, isList }: { type?: FieldKind; isList: boolean },
+): ValidationIssue[] => {
+  if (!isList) return leafFitViolations(cond, type);
+  const path = cond.field;
+  const operator = 'operator' in cond ? cond.operator : cond.dateOperator;
+  if (!LIST_OPERATORS.includes(operator))
+    return [
+      {
+        path,
+        code: 'operator_kind_mismatch',
+        message: `operator '${operator}' does not apply to the list '${path}'; test an item with 'contains'`,
+      },
+    ];
+  const { value } = cond as { value?: unknown };
+  if (value === undefined || value === null) return [];
+  const isItem = CONTAINS_OPERATORS.includes(operator);
+  const fits = isItem
+    ? type === undefined || LITERAL_FIT[type].fits(value)
+    : [value]
+        .flat(SET_OPERATORS.includes(operator) ? 1 : 0)
+        .every((v) => v === null || Array.isArray(v));
+  if (fits) return [];
+  const expected = isItem
+    ? `an item: ${LITERAL_FIT[type as FieldKind].expected}`
+    : `the whole list; test an item with 'contains'`;
+  return [
+    {
+      path,
+      code: 'invalid_value',
+      message: `value ${show(value)} does not fit the list '${path}' (expected ${expected})`,
+    },
+  ];
 };
 
 /** An array operator iterates its field, so the field must be a list: a to-many relation or

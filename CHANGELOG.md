@@ -1,3 +1,13 @@
+## 4.16.0 — a Json column whose type is known
+
+- **`contains` on a Json column tagged `/// @jsonArray(type: String)` looks for the list item alone.** Without the tag it looks for text and for an item at once, which an index on the list can't answer. Needs `@inixiative/field-map` 0.4.0, which reads the tag.
+- **`/// @json(typeBy: key)` and `/// @jsonArray(typeBy: key)` cover a column whose type differs by row.** The map's new `jsonTypes` says what each key holds: `{ Setting: { value: { topics: 'String[]', seats: 'Int' } } }`, or the items' type on a `@jsonArray`. A rule beside `key equals 'topics'` in the same `all` is read as that type. With no such `equals`, or a key with no type listed, a `@json` column is searched as before.
+- **What the type has no use for is refused:** `startsWith` on a list, a number looked for in a list of text, one item compared with the whole list.
+- **Prisma can negate a rule on a column whose type is known** (`notContains`, `notStartsWith`, `notBetween`, not greater than). On any other Json column that still throws.
+- **A comparison of dates in a tagged Json column throws in `toPrisma` and `toSql`.** JSON keeps a date as text. `check()` compares it.
+- **A search for a number in a Json column names the type,** so Postgres can use an index over the numbers alone. `toSql` writes `jsonb_typeof(value) = 'number'` on every Json column, and `toPrisma` on PostgreSQL and CockroachDB sends `equals 7` on a tagged one as `gte: 7, lte: 7`, to which Prisma adds the same.
+- **With a map, `validateRule` takes a number or a boolean for `contains` on a Json column.** It asked for text.
+
 ## 4.15.6 — lens fixes: names with a dot, and bridges
 
 - **A lens narrows a relation or bridge with a dot in its name** (`crm:Event.payload`). The `where`, `picks` and `omits` written under it were dropped, and `validateNarrowing` accepted the lens, so its reader saw every row and column there. `fieldMapFromJsonSchema` names nested objects this way, so a bridge to one is named so.

@@ -419,7 +419,23 @@ describe('clamps read any relation', () => {
 describe('fetch: exactly what is turned on, plus what clamps read', () => {
   test('toLensSelect selects no relation that is off', () => {
     expect(Object.keys(toLensSelect(base).select).sort()).toEqual(
-      ['age', 'createdAt', 'id', 'meta', 'name', 'orgId', 'role', 'score', 'tags'].sort(),
+      [
+        'age',
+        'answer',
+        'answers',
+        'createdAt',
+        'id',
+        'kind',
+        'meta',
+        'name',
+        'orgId',
+        'picks',
+        'role',
+        'score',
+        'tags',
+        'topics',
+        'visits',
+      ].sort(),
     );
   });
 

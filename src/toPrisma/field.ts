@@ -1,4 +1,4 @@
-import { resolveCaseInsensitive } from '../engineGlobals';
+import { prismaProvider, resolveCaseInsensitive } from '../engineGlobals';
 import { enumMatches } from '../enumMatch';
 import { noCompiledForm } from '../errors';
 import {
@@ -7,6 +7,7 @@ import {
   isNullMatchingExistenceTest,
   listMembership,
 } from '../field';
+import { holdsKnownType, holdsList, jsonTagOfEntry } from '../fieldMap/entry';
 import {
   acceptsEmptyString,
   comparesText,
@@ -275,7 +276,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     const leafFilter = at(comparisonFilterWithValue(targetRule, options, shape, value));
     if (!isJsonShape(shape) || operator !== Operator.contains) return leafFilter;
     const member = at({ array_contains: [jsonMember(rule, value, options, shape)] });
-    return typeof value === 'string' ? orWhere([leafFilter, member]) : member;
+    return typeof value === 'string' && !holdsList(rule) ? orWhere([leafFilter, member]) : member;
   };
   if (rule.operator === Operator.contains) return positive(Operator.contains);
 
@@ -288,7 +289,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     complemented = Operator.between;
   }
   if (complemented) {
-    if (isJsonShape(shape)) {
+    if (isJsonShape(shape) && !holdsKnownType(rule)) {
       const raw = tryRawWhereFieldRule(rule, options);
       if (raw) return raw;
       throw noCompiledForm(
@@ -299,6 +300,17 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     }
     return orWhere([notLeaf(positive(complemented)), ...arms()]);
   }
+
+  // why: Prisma adds "holds a number" to a Json range and not to `equals`, and Postgres uses an index
+  // over the numbers only where the query says so.
+  const provider = prismaProvider(options?.datasource?.provider);
+  if (
+    rule.operator === Operator.equals &&
+    typeof value === 'number' &&
+    jsonTagOfEntry(entry) &&
+    (provider === 'postgresql' || provider === 'cockroachdb')
+  )
+    return at({ gte: value, lte: value });
 
   const filter = at(comparisonFilterWithValue(rule, options, shape, value));
   // `equals null` is the is-null sentinel: a path through an absent relation is null too.

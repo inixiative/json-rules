@@ -103,6 +103,7 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | Verb | Owner | Rule (`test/verbs.test.ts`) |
 | --- | --- | --- |
 | traverse a condition tree / structural key | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`, `canonicalKey`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
+| read a tagged Json column's type | `src/lens/typeJsonRules.ts` | — (convention; not checked) Both compilers, the lens gate and `validateRule` go through it. |
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
 | read a path, a row by key; write keys back as one path | `src/scope.ts` (`readOwnPath`, `readPath`; `formatPathSegments` brackets a key where it needs it) | No `get` / `has` / `keyBy` / `groupBy` / `property` from `es-toolkit`, `es-toolkit/compat`, or `lodash-es`: read own properties through `src/scope.ts`. |
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |

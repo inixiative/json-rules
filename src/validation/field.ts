@@ -107,6 +107,11 @@ export const validateFieldRule = (
 
   // A rawWhere leaf compiles as SQL.
   const target = terminal ? 'toSql' : context.target;
+  // A list in Json may hold numbers or booleans, so `contains` takes one there.
+  if (CONTAINS_OPERATORS.includes(operator) && hasField && typeof rule.value !== 'string') {
+    const entry = fieldEntry(rule.field as string, context.map, model);
+    if (entry && isJsonEntry(entry) && ['number', 'boolean'].includes(typeof rule.value)) return;
+  }
   validateValueShape(shape, rule.value, operator, `${path}.value`, context, target);
 };
 

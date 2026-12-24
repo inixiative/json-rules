@@ -1,7 +1,9 @@
 import { UsageError } from '../errors';
+import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { CompileOptions, Condition } from '../types.ts';
 import { getLensRoot } from './chain.ts';
 import { LensRefusal } from './policy';
+import { typeJsonRules } from './typeJsonRules.ts';
 import { validateAndNarrowRule } from './validateRuleInLens.ts';
 
 /**
@@ -13,8 +15,10 @@ export const compileWithLens = <O extends CompileOptions, R>(
   rule: Condition,
   options: O | undefined,
   rail: 'toSql' | 'toPrisma',
-  compile: (condition: Condition, options: O | undefined) => R,
+  compileTyped: (condition: Condition, options: O | undefined) => R,
 ): R => {
+  const compile = (condition: Condition, compileOptions: O | undefined): R =>
+    compileTyped(typeForCompile(condition, compileOptions, rail), compileOptions);
   const under = compileUnderLens(rule, options, rail);
   if (under.options === options) return compile(under.condition, under.options);
   try {
@@ -32,6 +36,19 @@ export const compileWithLens = <O extends CompileOptions, R>(
       'unsupported_target',
     );
   }
+};
+
+const typeForCompile = (
+  condition: Condition,
+  options: CompileOptions | undefined,
+  rail: 'toSql' | 'toPrisma',
+): Condition => {
+  const map = resolveFieldMap(options?.map, options?.mapName, rail);
+  if (!map || !options?.model) return condition;
+  const from = { mapName: '', modelName: options.model, relPath: [] };
+  const { typed, issues } = typeJsonRules(condition, { '': map }, from, { compiles: true });
+  if (issues.length) throw new Error(`${rail}: ${issues.map((e) => e.message).join('; ')}`);
+  return typed;
 };
 
 /**

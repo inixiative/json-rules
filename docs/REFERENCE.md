@@ -635,7 +635,7 @@ format grows a node type, and it goes blind silently.
 | `clockUnit(rule)` | The finest clock unit the rule's answer can change by while its data stays the same: the smallest unit any relative date in the tree names (`{ ago: { hours: 2 } }` → `hour`, `{ this: 'week' }` → `week`, `isoWeek` → `week`), one of `CLOCK_UNITS` (`second` … `year`); throws on a unit finer than the engine's `jsonRules.clock.finestUnit`, as evaluating the rule does. `null` when it reads no clock: absolute dates, column compares and their offsets, weekday lists. A caller re-evaluates a stored rule on that tick instead of guessing from its JSON. |
 | `conditionShape(value)` | Classifies a condition node (`'all'`, `'any'`, `'if'`, `'field'`, `'date'`, `'array'`, `'aggregate'`, or `null`). |
 | `hasNoOperand(rule, value)` | Reports whether a field or date rule's operand or offset reads nothing (`null`/`undefined` where no row matches on any rail). |
-| `mapCondition(condition, opts, scope?)` | Rewrites a condition tree across every grammar slot (`all`/`any`, `if`/`then`/`else`, `condition`/`filter`) pre-order (`rewrite`) and post-order (`after`) without mutating the input. |
+| `mapCondition(condition, opts, scope?)` | Rewrites a condition tree across every grammar slot (`all`/`any`, `if`/`then`/`else`, `condition`/`filter`) pre-order (`rewrite`) and post-order (`after`) without mutating the input. `below` scopes a relation's conditions and `arms` a logical node's children. |
 | `mapLeafSources(node, fn)` | Rewrites every value-source slot on a field or date leaf (the leaf itself, its `offset`, and rolling date unit amounts). |
 
 ## Condition Composition and Simplification
@@ -829,10 +829,116 @@ use a different client's. Without `@prisma/client`, a Json null check throws.
 Prisma filters follow the column kind the map
 declares: on Json, `contains` becomes an OR of `string_contains` and `array_contains`,
 `startsWith` / `endsWith` become `string_starts_with` / `string_ends_with`, and `in`
-becomes one `equals` per value (`notContains`, `notStartsWith`, `notEndsWith` and a case-insensitive `contains` throw on Json; `notEquals` and `notIn` compile, keeping the null rows); on a scalar list, `contains` becomes `has` and emptiness
+becomes one `equals` per value (on an untagged Json column, `notContains`, `notStartsWith`, `notEndsWith` and a case-insensitive `contains` throw; `notEquals` and `notIn` compile, keeping the null rows); on a scalar list, `contains` becomes `has` and emptiness
 `isEmpty`; `caseInsensitive` adds `mode: 'insensitive'` when a string meets a text, Json or
 undeclared field, on a provider that takes it (PostgreSQL, CockroachDB, MongoDB; MySQL and
 SQLite are case-insensitive by collation).
+
+### A Json column whose type is known
+
+`Json` allows anything, so `contains` on one looks for text and for a list member at once, which an
+index on the list can't answer, and Prisma has no form for `notContains`. A tag in the Prisma schema,
+read by `@inixiative/field-map`, says what the column holds:
+
+| Tag | What each row holds |
+|---|---|
+| `@json(typeBy: key)` | One value or a list. The `key` column decides which, and of what. |
+| `@jsonArray(type: String)` | A list of `String`. |
+| `@jsonArray(typeBy: key)` | A list. The `key` column decides of what. |
+
+A column that always holds one plain value needs no tag: give it a column of its own type.
+
+#### One value column for every type
+
+Custom fields often keep every value in one Json column, beside the key that says what it is:
+
+```prisma
+model CustomFieldValue {
+  id    String @id
+  key   String
+  /// @json(typeBy: key)
+  value Json?
+
+  @@index([key])
+  @@index([value], type: Gin, where: raw("jsonb_typeof(value) = 'array'"))
+  @@index([key, value], where: raw("jsonb_typeof(value) = 'number'"))
+}
+```
+
+The app says what each key holds, on the map. Every type a key can have:
+
+```typescript
+const lens = createLens({
+  maps: {
+    app: {
+      ...prismaMap,
+      jsonTypes: {
+        CustomFieldValue: {
+          value: {
+            notes: 'String',
+            topics: 'String[]',
+            seats: 'Int',
+            ratings: 'Int[]',
+            score: 'Float',
+            scores: 'Float[]',
+            active: 'Boolean',
+            answers: 'Boolean[]',
+            dueDate: 'DateTime',
+            visits: 'DateTime[]',
+          },
+        },
+      },
+    },
+  },
+  mapName: 'app',
+  model: 'CustomFieldValue',
+});
+
+toPrisma(
+  { all: [
+    { field: 'key', operator: 'equals', value: 'topics' },
+    { field: 'value', operator: 'contains', value: 'Payroll' },
+  ] },
+  { lens },
+); // value: { array_contains: ['Payroll'] }
+```
+
+On a `@jsonArray(typeBy: key)` column the names are the items': `{ topics: 'String', ratings: 'Int' }`.
+
+The type picks the operators, and the search fits an index (Postgres):
+
+| Type | Operators | Index used |
+|---|---|---|
+| A list | `contains`, `notContains` (one item); `equals`, `notEquals`, `in`, `notIn` (the whole list) | lists, for `contains` |
+| `Int`, `Float` | equality, sets, and order (`greaterThan`, `between`, …) | numbers |
+| `String` | equality, sets, order, `contains`, `startsWith`, `endsWith`, `matches` | key |
+| `Boolean` | equality and sets | key |
+| `DateTime` | in `check()` only, below | |
+
+Every type takes the emptiness and existence operators. The negations, and `in` on numbers, read the key's index at most.
+
+- **One index serves every list.** `"7"`, `7` and `true` are different items in it, so lists of
+  strings, numbers and booleans need no index each.
+- **Split by type, not by key.** A key a user adds then needs no change to the database.
+- **A `@jsonArray` column needs only a plain `@@index([value], type: Gin)`,** as every row is a list.
+- **MySQL has no partial index.** Give lists a `@jsonArray(type: ...)` column of their own there.
+
+#### Rules
+
+- **The key is held** by an exact `equals` in the same `all`, or in one around it. A lens's `where` joins
+  the rule in one `all`, so a key it holds counts too. Without one, or for a key with no type listed, the
+  column is searched as an untagged one, and a `@jsonArray` column as a list of anything: the same
+  rows, slower.
+- **An operator or value the type has no use for is refused** by `validateRuleInLens`, `validateRule`
+  with a map and a compile target, and both compilers.
+- **Dates are text in JSON,** which the database can't compare as dates. A rule that compares one
+  works in `check()` and throws in `toPrisma` and `toSql`, on a single date and a list of them.
+- **A list may hold null,** and `equals: [true, null]` compares the whole list. `contains: null` has
+  nothing to look for, as on any field.
+- **A case-insensitive `contains` on a list has no Prisma form** and throws.
+- **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. No rule asks
+  whether some item is greater than a number.
+- **The app must save values of the type it lists.** `check()` reads the row as it is.
 
 ### A value the row doesn't carry
 

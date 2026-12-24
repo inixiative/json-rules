@@ -8,6 +8,17 @@
 - **A search for a number in a Json column names the type,** so Postgres can use an index over the numbers alone. `toSql` writes `jsonb_typeof(value) = 'number'` on every Json column, and `toPrisma` on PostgreSQL and CockroachDB sends `equals 7` on one whose type is known as `gte: 7, lte: 7`, to which Prisma adds the same.
 - **With a map, `validateRule` takes a number or a boolean for `contains` on a Json column or a list that holds them** (`Int[]`). It asked for text.
 
+## 4.15.7 — a bracketed path reads the same key on every rail
+
+- **`toSql` reads a Json key with a dot in its name.** `settings["billing.closed"]` was read as `settings.billing.closed`: a wrong answer with no error. A lens clamp on such a key let the rows it hides through, because a negated clamp keeps a row whose key is missing.
+- **`toSql` reads an element of a Json array.** `meta.list[0]` and `meta.list.0` read nothing in SQL, so `equals` matched no row, and a negated rule or clamp matched every row. A key that is a number compiles to `"meta"->'list'#>>'{0}'`, in an object too (`meta.2024`), so an expression index on the old form needs the new one; every other Json path compiles as before.
+- **The SQL that `toPrisma` writes for `rawWhere` reads both the same way.** It had the first bug and the second.
+- **`toPrisma` takes a name in brackets,** in a rule's `field`, its `path` and a relation's `aggregate.field`. `["name"]` was sent to Prisma as a field spelled with the brackets, and the query failed. `org["code"]` with `exists`, on a required column behind an optional relation, matched every row.
+- **A column with a dot in its name is one name in `toSql` and `toPrisma`,** and so is a relation in `toPrisma`. They were split at the dot and the query failed.
+- **`aggregate.field` in brackets, `["amount"]`, adds up `amount` in SQL.** It added nothing and gave 0. In `toPrisma` an unbracketed `line.total` no longer reads a column named `line.total`: `check()` reads `line`, then `total`.
+- **A quoted key may hold a line break.** `meta["a\nb"]`, with a real line break, read as the key with its quotes on.
+- **A field of dots and brackets alone is refused by both compilers:** `Field '.' names no column`. The query failed before.
+
 ## 4.15.6 — lens fixes: names with a dot, and bridges
 
 - **A lens narrows a relation or bridge with a dot in its name** (`crm:Event.payload`). The `where`, `picks` and `omits` written under it were dropped, and `validateNarrowing` accepted the lens, so its reader saw every row and column there. `fieldMapFromJsonSchema` names nested objects this way, so a bridge to one is named so.

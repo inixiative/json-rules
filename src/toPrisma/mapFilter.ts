@@ -1,12 +1,11 @@
 import { pastScalarError, toManyHopError } from '../errors';
 import { type FieldShape, isJsonShape, ruleShapeOfWalk } from '../fieldMap/shape';
 import { optionalToOneHops, toManyHop } from '../fieldMap/walk';
-import { pathSegments } from '../scope';
 import type { Rule } from '../types';
 import { prismaAnyNull } from './anyNull';
 import { overFetch } from './logical';
 import type { PrismaWhere, ToPrismaOptions } from './types';
-import { buildNestedFilter } from './utils';
+import { nestUnderPath } from './utils';
 import { walkField } from './walk';
 
 /** The filter value that matches a field's NULL: on Json, Prisma's AnyNull — a DB NULL, a JSON
@@ -21,7 +20,7 @@ export const nullOf = (shape: FieldShape): unknown => {
 export const hopArms = (field: string, options?: ToPrismaOptions): PrismaWhere[] => {
   const walk = walkField(field, options);
   if (!walk || walk.hops.length === 0) return [];
-  return optionalToOneHops(walk).map((hop) => buildNestedFilter(hop, { is: null }));
+  return optionalToOneHops(walk).map((hop) => nestUnderPath(hop, { is: null }));
 };
 
 /**
@@ -55,14 +54,14 @@ export const buildMapAwareFilter = (
   options?: ToPrismaOptions,
 ): PrismaWhere => {
   const walkResult = walkField(field, options);
-  if (!walkResult) return buildNestedFilter(field, filter);
+  if (!walkResult) return nestUnderPath(field, filter);
   const toMany = toManyHop(walkResult.hops);
   if (toMany) throw toManyHopError(field, toMany);
 
   switch (walkResult.kind) {
     case 'fallback':
     case 'direct':
-      return buildNestedFilter(field, filter);
+      return nestUnderPath(field, filter);
 
     case 'bridge':
       return overFetch();
@@ -73,8 +72,8 @@ export const buildMapAwareFilter = (
     case 'json-path': {
       // Merge the json path array into the leaf filter, then nest normally
       const jsonFilter = { path: walkResult.jsonPath, ...(filter as object) };
-      const fieldUpToJson = pathSegments(field).slice(0, walkResult.stopIndex).join('.');
-      return buildNestedFilter(fieldUpToJson, jsonFilter);
+      const segmentsToColumn = [...walkResult.hops.map((hop) => hop.field), walkResult.column];
+      return nestUnderPath(segmentsToColumn, jsonFilter);
     }
   }
 };

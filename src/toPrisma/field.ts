@@ -15,7 +15,7 @@ import {
   ruleShapeOfWalk,
 } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { rewriteForwardFkRule } from '../fieldMap/walk';
+import { type MapWalkResult, rewriteForwardFkRule } from '../fieldMap/walk';
 import { readsKnownType, readsList } from '../lens/typeJsonRules';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
@@ -60,15 +60,14 @@ const buildRelationRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhere =
 
 // Where a required, non-Json column holds a value: wherever the row it sits on is there.
 const requiredPresence = (
-  rule: Rule,
+  walk: MapWalkResult | undefined,
   shape: FieldShape,
-  entry: FieldMapEntry | undefined,
   options?: ToPrismaOptions,
 ): PrismaWhere | null => {
-  if (shape === 'list' || isJsonShape(shape) || entry?.isRequired !== true) return null;
-  const dot = rule.field.lastIndexOf('.');
-  if (dot === -1) return MATCH_ALL;
-  return buildMapAwareFilter(rule.field.slice(0, dot), { is: {} }, options);
+  if (walk?.kind !== 'direct' || walk.entry.isRequired !== true) return null;
+  if (shape === 'list' || isJsonShape(shape)) return null;
+  const lastHop = walk.hops.at(-1);
+  return lastHop ? buildMapAwareFilter(lastHop.prefix, { is: {} }, options) : MATCH_ALL;
 };
 
 const requiredPresenceWhere = (
@@ -150,7 +149,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
 
   // A required column (not Json, which can hold JSON null) is null only where the row it sits on
   // is missing, and Prisma takes no `null` on it: an existence test asks whether that row is there.
-  const presenceOfRequired = () => requiredPresence(rule, shape, entry, options);
+  const presenceOfRequired = () => requiredPresence(walk, shape, options);
   if (isExistenceTest(rule)) {
     const present = presenceOfRequired();
     if (present) return requiredPresenceWhere(rule, present, shape, entry, options);

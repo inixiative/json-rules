@@ -58,6 +58,11 @@ describe('every rail finds the same rows', () => {
     ['a list of booleans', answers('contains', true), [1]],
     ['a whole list holding null', answers('equals', [true, null]), [1]],
     ['a key says it is a list', under('topics', answer('contains', 'Pay')), [2]],
+    [
+      'names in brackets',
+      { all: [on('["kind"]')('equals', 'topics'), on('["answer"]')('contains', 'Pay')] },
+      [2],
+    ],
     ['a key says it is a list, has not', under('topics', answer('notContains', 'Payroll')), [2, 5]],
     [
       'a key reaches a group beside it',

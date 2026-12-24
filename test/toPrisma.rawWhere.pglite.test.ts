@@ -56,7 +56,7 @@ INSERT INTO users (id, name, age, score, "createdAt", meta, tags, "orgId") VALUE
   (1, 'Ann', 30, 1.5, '2026-10-05 10:00', '{"a":{"b":"x%y"},"n":3,"when":"2026-10-05T10:00:00Z","list":["Alpha","Beta"]}', '{Ann,beta}', 10),
   (2, 'bob', NULL, NULL, NULL, NULL, '{}', 11),
   (3, NULL, 5, 2, '2026-10-04 23:30', '{"a":null,"n":null,"when":"2025-05-01T00:00:00Z","list":[]}', '{}', 12),
-  (4, 'Dee', 40, 40.0, '2025-01-01', '{"a":{"b":"X%Y"},"n":10}', '{dee,gamma}', NULL),
+  (4, 'Dee', 40, 40.0, '2025-01-01', '{"a":{"b":"X%Y"},"n":10,"a.b":"alpha","k\\"\\nz":"alpha"}', '{dee,gamma}', NULL),
   (5, 'nullable', 7, 10.5, NULL, 'null', '{}', NULL);
 INSERT INTO posts (id, "authorId", views, title) VALUES
   (100, 1, 10, 'hello'),
@@ -297,6 +297,14 @@ describe.skipIf(!rawWhereModule)(
         dateOperator: DateOperator.after,
         value: { ago: { days: { path: 'age' } } },
       });
+    });
+
+    test('a Json key with a dot in it, and an array index', async () => {
+      const matches = (field: string, value: string) =>
+        expectAllRailsAgree({ field, operator: Operator.equals, value, caseInsensitive: true });
+      expect(await matches('meta["a.b"]', 'ALPHA')).toEqual([4]);
+      expect(await matches('meta.list[0]', 'ALPHA')).toEqual([1]);
+      expect(await matches('meta.k"\nz', 'ALPHA')).toEqual([4]);
     });
 
     test('case-insensitive lists & Json (including % wildcards) and negated Json string/range', async () => {

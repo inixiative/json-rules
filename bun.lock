@@ -6,7 +6,7 @@
       "name": "@inixiative/json-rules",
       "dependencies": {
         "@date-fns/tz": "^1.4.1",
-        "@inixiative/field-map": "^0.4.0",
+        "@inixiative/field-map": "^0.4.1",
         "date-fns": "^4.4.0",
         "fastest-levenshtein": "^1.0.16",
         "re2js": "^2.11.0",
@@ -15,7 +15,7 @@
         "@biomejs/biome": "2.5.2",
         "@electric-sql/pglite": "^0.6.0",
         "@electric-sql/pglite-socket": "0.3.4",
-        "@inixiative/config": "^0.5.325",
+        "@inixiative/config": "^0.5.329",
         "@inixiative/globals": "^0.1.1",
         "@prisma/adapter-pg": "7.10.1",
         "@prisma/client": "7.10.1",
@@ -129,9 +129,9 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.27.7", "", { "os": "win32", "cpu": "x64" }, "sha512-56hiAJPhwQ1R4i+21FVF7V8kSD5zZTdHcVuRFMW0hn753vVfQN8xlx4uOPT4xoGH0Z/oVATuR82AiqSTDIpaHg=="],
 
-    "@inixiative/config": ["@inixiative/config@0.5.325", "", { "peerDependencies": { "@biomejs/biome": ">=2.5.0", "tsup": ">=8.5.0", "typescript": ">=6.0.0" }, "optionalPeers": ["@biomejs/biome", "tsup", "typescript"], "bin": { "inixiative-config": "dist/cli.js" } }, "sha512-26hYxmGZBFO6IsBnm2Q5ofrqSomnhKHQDX06iZLqeKMgb3L+9hhTZpByb7LV6CJrlr/1F6q0UmgbsCIItDuTrA=="],
+    "@inixiative/config": ["@inixiative/config@0.5.329", "", { "peerDependencies": { "@biomejs/biome": ">=2.5.0", "tsup": ">=8.5.0", "typescript": ">=6.0.0" }, "optionalPeers": ["@biomejs/biome", "tsup", "typescript"], "bin": { "inixiative-config": "dist/cli.js" } }, "sha512-OJRzenvFCPGQr3KKUN2Pbn5GYUZB+lZCwM5div6UdWx0PvBZALhmeafgD7r1lZlaYyofzC+LjD7WLdK/jtUDMw=="],
 
-    "@inixiative/field-map": ["@inixiative/field-map@0.4.0", "", { "bin": { "field-map": "dist/cli.js" } }, "sha512-wxoAB1aTt46BO+EKf7VL6i9gGy1qGFxsr/kDfjTExIaaYkfXG0cwdPXkaaPkbBv2Ktnqyf3SngyNkK4Sxn5hkQ=="],
+    "@inixiative/field-map": ["@inixiative/field-map@0.4.1", "", { "bin": { "field-map": "dist/cli.js" } }, "sha512-zSCmunl6X3dmwcIKgLTv3P1VybOHdNfQzSmUHPjUFdm7aSIIo47+Bnbag+fnvJNebYfcORYxPz+swxW+VqHvwg=="],
 
     "@inixiative/globals": ["@inixiative/globals@0.1.1", "", {}, "sha512-uy0MrNPW5awK1OMqgYHUVG1lQ6ttyEE46uVjvWCKhQHGXR5l4TADeB+LNQdzHB2GE1ByF6wYtbRrvh1Nd1xkfA=="],
 

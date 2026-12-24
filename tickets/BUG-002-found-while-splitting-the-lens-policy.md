@@ -17,6 +17,12 @@ the same in each. The last eight were found fixing BUG-001.
   (`omits: 'name'`, `label: 5`, `groupBy: 5`). It should report an issue.
 - **`validateNarrowing` accepts a key no node has.** `root: { omit: ['password'] }` is valid and hides
   nothing: `omits` was meant. Refusing it changes what a lens allows, so it takes a ruling.
+- **A first layer's `where` may name a column the model doesn't have, and the lens still runs.**
+  `validateNarrowing` reports it (`not_in_lens`), but `projectRows` returns every row for `nope
+  notEquals 1` or `nope notExists`, and none for `nope equals 1`. The same `where` in a later layer
+  throws a `LensRefusal`. Refusing it in the first changes what a lens allows, so it takes a ruling.
+- **`validateNarrowing` accepts any `enumPicks` on an enum whose values the map doesn't list.**
+  `{ tier: ['bogus'] }` is valid over a map with no `enums.Tier`. Refusing it takes a ruling too.
 - **`validateNarrowing` accepts three more things that do nothing:** an empty `groupBy: []`; `omits` of a
   relation the parent never turned on; and a model default's relation object that picks a column the same
   layer's default for that model hides.

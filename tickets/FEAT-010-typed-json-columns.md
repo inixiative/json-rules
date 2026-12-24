@@ -28,7 +28,9 @@ things should be really straightforward."
 
 Aron, 2026-12-24: "I think plain dollar for the item itself seems totally fine." `field: '$'` in an
 array rule's `condition` is the item, on a Json list and a native one. It follows from `$.name`, and a
-rule that forgets its `field` is still an error, which leaving `field` out would have lost.
+rule that forgets its `field` is still an error, which leaving `field` out would have lost. Prisma has no
+filter for it, so `toPrisma` sends it through `rawWhere` (Aron: "For the things that we can't do in
+Prisma, we should be using Prisma Raw, no?").
 
 ## Not built
 

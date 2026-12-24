@@ -5,6 +5,7 @@ import { catalogEntry, getValueShape, isOperatorSupportedForTarget } from '../op
 import { validateCondition } from './condition';
 import { enterScope, pushIssue, targetSlug } from './context';
 import { validateGroupStep } from './groupStep';
+import { rawWhereTerminalFor } from './rawWhere';
 import { validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
 
@@ -36,19 +37,26 @@ export const validateArrayRule = (
   // What the operator reads, as the catalog says: nothing, a predicate per element, or a count of
   // the elements that match.
   const shape = getValueShape(operator, 'array');
-  const inStep = arrayCountsInAStep(rule, context.target);
+  const isPrisma = context.target === 'toPrisma';
+  const isSql = context.target === 'toSql';
+  const held =
+    typeof rule.field === 'string'
+      ? fieldEntry(rule.field, context.map, context.scopeModels[depth - 1])
+      : undefined;
+  // SQL, and a rawWhere leaf, test the items of a list column or a Json array.
+  const holdsItems =
+    !held || (!isRelationEntry(held) && (held.isList === true || isJsonEntry(held)));
+  const readsItems =
+    shape !== 'none' && holdsItems && (isSql || rawWhereTerminalFor(rule, context, depth) !== null);
+  const inStep = !readsItems && arrayCountsInAStep(rule, context.target);
   if (inStep) validateGroupStep(rule, 'Count operators', path, context, depth);
   // An array a column holds (a scalar list, a Json array) has no Prisma filter over its elements:
   // only its unfiltered emptiness compiles.
-  const held =
-    context.target !== 'check' && typeof rule.field === 'string'
-      ? fieldEntry(rule.field, context.map, context.scopeModels[depth - 1])
-      : undefined;
   if (
-    context.target === 'toPrisma' &&
+    isPrisma &&
     held &&
     !isRelationEntry(held) &&
-    (shape !== 'none' || rule.filter !== undefined)
+    ((shape !== 'none' && !readsItems) || rule.filter !== undefined)
   )
     pushIssue(
       context,
@@ -56,11 +64,6 @@ export const validateArrayRule = (
       'unsupported_prisma_array_operator',
       noCompiledForm('toPrisma', `'${operator}' over the array column '${rule.field}'`).message,
     );
-
-  // SQL tests the items of a list column or a Json array, not a relation's rows.
-  const isSql = context.target === 'toSql';
-  const holdsItems =
-    !held || (!isRelationEntry(held) && (held.isList === true || isJsonEntry(held)));
   if (isSql && shape !== 'none' && !holdsItems)
     pushIssue(
       context,
@@ -108,8 +111,11 @@ export const validateArrayRule = (
       `Array operator '${operator}' does not accept condition`,
     );
   } else {
-    enterScope(context, depth, rule.field, inStep, isSql && holdsItems);
+    enterScope(context, depth, rule.field, inStep, readsItems);
+    const { target } = context;
+    if (readsItems) context.target = 'toSql';
     validateCondition(rule.condition, `${path}.condition`, context, depth + 1);
+    context.target = target;
   }
 
   if (shape !== 'count' && rule.count !== undefined)

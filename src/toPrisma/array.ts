@@ -24,6 +24,7 @@ import { buildCountStep } from './countStep';
 import { emptinessWhere } from './emptiness';
 import { andWhere, matchAll, matchNothing, orWhere, overFetch } from './logical';
 import { buildMapAwareFilter, hopArms } from './mapFilter';
+import { tryRawWhereArrayRule } from './rawWhere/compile';
 import { buildCondition } from './recurse';
 import type { PrismaBuildState, PrismaWhere, ToPrismaOptions } from './types';
 import { settleLeaf } from './valueSource';
@@ -78,6 +79,10 @@ const compileArrayRule = (
 
   refuseArrayOverSingleValue(rule, options);
 
+  const shape = fieldShape(rule.field ? walkField(rule.field, options) : undefined);
+  if (rule.field && isValueArrayShape(shape))
+    return buildValueArrayRule({ ...rule, field: rule.field }, shape, options);
+
   const presence = countPresence(rule);
   if (presence) return compileArrayRule(presence, options, state);
 
@@ -100,8 +105,6 @@ const compileArrayRule = (
     throw fieldlessArrayError('toPrisma');
   }
   const { field } = rule;
-  const shape = fieldShape(walkField(field, options));
-  if (isValueArrayShape(shape)) return buildValueArrayRule(rule, field, shape, options);
   const where = buildMapAwareFilter(field, buildArrayLeafFilter(rule, options, state), options);
   const constant = constantArrayRule(rule);
   if (constant === null) return where;
@@ -133,13 +136,13 @@ const constantArrayRule = (rule: ArrayRule): boolean | null => {
 const isValueArrayShape = (shape: FieldShape): boolean => shape === 'list' || isJsonShape(shape);
 
 /** An array held in a column — a scalar list or a Json array. An absent or NULL one is empty,
- *  as in check(); Prisma has no filter over its elements. */
+ *  as in check(); Prisma has no filter over its elements, which take rawWhere. */
 const buildValueArrayRule = (
-  rule: ArrayRule,
-  field: string,
+  rule: ArrayRule & { field: string },
   shape: FieldShape,
   options?: ToPrismaOptions,
 ): PrismaWhere => {
+  const { field } = rule;
   switch (rule.arrayOperator) {
     case ArrayOperator.empty:
       return emptinessWhere(field, shape, { empty: true, emptyString: false }, options);
@@ -151,6 +154,8 @@ const buildValueArrayRule = (
       return andWhere([notEmpty, buildMapAwareFilter(field, { array_contains: [] }, options)]);
     }
     default: {
+      const raw = tryRawWhereArrayRule(rule, options);
+      if (raw) return raw;
       const kind = shape === 'list' ? 'list' : 'Json array';
       const hint = shape === 'list' ? "test a list's membership with 'contains'" : undefined;
       throw noCompiledForm('toPrisma', `'${rule.arrayOperator}' over the ${kind} '${field}'`, hint);

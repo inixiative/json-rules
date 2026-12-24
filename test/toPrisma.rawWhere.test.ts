@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { engineGlobals } from '@inixiative/globals';
 import {
   ArrayOperator,
+  type Condition,
   createLens,
   DateOperator,
   describeRule,
@@ -303,6 +304,45 @@ describe('jsonRules.prismaOptions.rawWhere engineGlobal & provenance', () => {
       { kind: 'value', value: '{"path":"secret"}' },
       { kind: 'self' },
     ]);
+  });
+
+  test("a condition on a list's items: compiled and valid when on, refused when off", () => {
+    const over = (condition: unknown): Condition =>
+      ({ field: 'tags', arrayOperator: 'atLeast', count: 2, condition }) as Condition;
+    const rule = over({ field: '$', operator: 'startsWith', value: 'b' });
+    const options = { map: MAP, model: 'User' };
+    const codes = (candidate: Condition, rawWhere: boolean) =>
+      validateRule(candidate, { ...options, target: 'toPrisma', rawWhere }).errors.map(
+        ({ code }) => code,
+      );
+
+    expect(() => toPrisma(rule, { ...options, rawWhere: false })).toThrow(
+      "'atLeast' over the list",
+    );
+    expect(codes(rule, false)).toContain('unsupported_prisma_array_operator');
+    expect(
+      rawWherePayloadOf(toPrisma(rule, { ...options, rawWhere: true }).steps[0]),
+    ).toMatchObject({
+      strings: [
+        '(SELECT COUNT(*) FROM unnest(',
+        '."tags") AS item1(value) WHERE item1.value LIKE ',
+        ') >= ',
+        '',
+      ],
+      params: [{ kind: 'self' }, { kind: 'value', value: 'b%' }, { kind: 'value', value: 2 }],
+    });
+    expect(codes(rule, true)).toEqual([]);
+
+    for (const [condition, code] of [
+      [{ field: 'name', operator: 'exists' }, 'unsupported_sql_field'],
+      [{ field: '$', operator: 'equals', path: 'name' }, 'unsupported_sql_path'],
+    ] as const) {
+      expect(() => toPrisma(over(condition), { ...options, rawWhere: true })).toThrow();
+      expect(codes(over(condition), true)).toEqual([code]);
+    }
+    const reserved = over({ field: '$', operator: 'equals', value: { __rawWhere: 1 } });
+    expect(() => toPrisma(reserved, { ...options, rawWhere: true })).toThrow('reserved');
+    expect(codes(reserved, true)).not.toEqual([]);
   });
 
   test('rejects any __-prefixed key in rule values (validateRule and toPrisma)', () => {

@@ -114,6 +114,12 @@ test('the SQL unnests the list, typed as the column is', () => {
   );
 });
 
+test("negating 'all' keeps an item of another type", () => {
+  const rule = over('list', 'all', item('greaterThan', 5));
+  for (const list of [['a'], [null], [8, { x: 1 }], [8], []])
+    expect(check(negate(rule), { list })).not.toBe(check(rule, { list }) as true);
+});
+
 test('a contradiction on an item simplifies to a rule check() still runs', () => {
   const rule = over('scores', 'none', { all: [item('greaterThan', 7), item('equals', 5)] });
   expect(simplifyCondition(rule)).toEqual(over('scores', 'none', false));

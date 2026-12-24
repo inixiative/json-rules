@@ -34,7 +34,8 @@ the same in each. The last eight were found fixing BUG-001.
   `{ field: 'createdAt', dateOperator: 'notWithin', value: { ago: { days: { path: 'age' } } } }` gives
   `could not determine data type of parameter`. `within` and the other date operators run.
 - **`validateRule` accepts a field that names no column** (`.`, `[]`) for `toSql` and `toPrisma`,
-  which both refuse it.
+  which both refuse it. It accepts an empty one (`field: ''`) for every target, and so does
+  `validateRuleInLens`, which rules-builder then has to check for itself.
 - **`posts.id` with `exists`, through a to-many relation, compiles to `{ posts: { is: {} } }`**, which
   Prisma rejects. `toPrisma` should refuse it, as it does other paths through a list.
 - **Prisma cuts a fractional number to fit an Int column.** `{ field: 'age', operator: 'equals', value:

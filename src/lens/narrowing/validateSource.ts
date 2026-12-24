@@ -41,7 +41,7 @@ export const validateSource = (
   validateWhere(layer, checkedNode, spec.where, path);
   if (spec.from === 'mapDefaults' && !checkedNode.isDefault)
     reportIssue(layer, path, modelSourceIssue(layer.composed, checkedNode, field));
-  // Last, since a refused clamp on the node ends either.
+  // Last, since a clamp refused in this layer or above it ends them.
   validateGroupBy(layer, checkedNode, path, field, spec);
   validateLabelAndGroupByShown(layer, checkedNode, path, field, spec);
 };

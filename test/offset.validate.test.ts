@@ -262,7 +262,9 @@ describe('lens gate — offset and magnitude refs', () => {
 
   test('a magnitude must name a number', () => {
     const result = gate({ ...autoResolve, value: { ago: { seconds: { path: '$.rule.name' } } } });
-    expect(result.errors.map((e) => [e.path, e.code])).toEqual([['$.rule.name', 'not_in_lens']]);
+    expect(result.errors.map((e) => [e.path, e.code])).toEqual([
+      ['$.rule.name', 'operator_kind_mismatch'],
+    ]);
   });
 
   test('a numeric offset needs a numeric field', () => {

@@ -8,6 +8,7 @@ import { throwIfInvalid, validationResult } from './result';
 import type { ValidateRuleOptions, ValidationResult } from './types';
 
 export { coerceTypeNameIssue } from './coerceType';
+export { refuseUnknownKeys } from './context';
 export { throwIfInvalid, validationResult } from './result';
 export type { ValidateRuleOptions, ValidationIssue, ValidationResult } from './types';
 export {

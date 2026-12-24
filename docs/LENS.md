@@ -257,7 +257,8 @@ Later layers:
   runtime.
 - **Clamp on what the parent shows.** A later layer's `where` (and source eligibility `where`)
   may cross only relations its parent shows; otherwise a delegate's clamp would probe what it
-  can't see. Layer 1's clamps read the schema. `validateNarrowing` reports a clamp that crosses
+  can't see. Layer 1's clamps read the schema: a column layer 1 itself hides, a Json key and any
+  relation are fine, a path the maps don't have is refused. `validateNarrowing` reports a clamp that crosses
   more; at runtime the gate refuses it (`not_in_lens`), and every other posture (`narrowRule`,
   `{ lens }` compiles, `toLensSelect`, `projectRows`, `readLensValue`, the sources) throws
   instead of applying it.
@@ -479,7 +480,15 @@ validateNarrowing({ parent: lens, root: { picks: ['id', 'org'] } });
 // { ok: false, errors: [{ path: 'root.picks', code: 'wrong_kind', ... }] }
 ```
 
-The codes are `not_in_lens`, `not_visible`, `conflicting_selection`, `wrong_kind`,
+A name that would narrow nothing is an error too: a key no layer, node or source takes, and
+`enumPicks` / `enumOmits` on an enum whose values the map doesn't list.
+
+```ts
+validateNarrowing({ parent: lens, root: { omit: ['password'] } }); // `omits` was meant
+// { ok: false, errors: [{ path: 'root.omit', code: 'unknown_key', ... }] }
+```
+
+The codes are `unknown_key`, `not_in_lens`, `not_visible`, `conflicting_selection`, `wrong_kind`,
 `value_not_allowed`, `invalid_source`, `invalid_order_by` and `invalid_binding`, plus the lens gate's
 own codes for a `where`.
 

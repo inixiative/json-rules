@@ -1,6 +1,7 @@
 import { own } from '@inixiative/field-map';
 import { isRelationEntry } from '../../fieldMap/entry';
-import { modelSourceIssue, normalizeSource, sourceEntryIssue } from '../policy';
+import { refuseUnknownKeys } from '../../validation';
+import { modelSourceIssue, normalizeSource, SOURCE_SPEC_KEYS, sourceEntryIssue } from '../policy';
 import type { SourceEntry } from '../types.ts';
 import { labelIssue } from './labelIssue.ts';
 import { reportIssue } from './reportIssue.ts';
@@ -35,6 +36,7 @@ export const validateSource = (
   if (malformed) return;
 
   const spec = normalizeSource(entry);
+  refuseUnknownKeys(spec, SOURCE_SPEC_KEYS, 'a source', path, layer);
   reportIssue(layer, path, sourcePointerIssue(checkedNode, spec));
   reportIssue(layer, path, labelIssue(layer, checkedNode, spec));
   reportIssue(layer, path, reservedNameIssue(field, spec));

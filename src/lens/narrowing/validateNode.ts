@@ -1,3 +1,6 @@
+import { keysOf } from '../../unknownKeys';
+import { refuseUnknownKeys } from '../../validation';
+import type { ModelNarrowing } from '../types.ts';
 import { collectRefusals } from './collectRefusals.ts';
 import { nodeBelow } from './nodeBelow.ts';
 import { reportIssue } from './reportIssue.ts';
@@ -8,10 +11,22 @@ import { validateSelection } from './validateSelection.ts';
 import { validateSource } from './validateSource.ts';
 import { validateWhere } from './validateWhere.ts';
 
+const NODE_KEYS = keysOf<ModelNarrowing>({
+  picks: true,
+  omits: true,
+  enumPicks: true,
+  enumOmits: true,
+  where: true,
+  sources: true,
+  relations: true,
+  orderBy: true,
+});
+
 /** One node of the layer, then the relation objects under it. */
 export const validateNode = (layer: CheckedLayer, checkedNode: CheckedNode): void => {
   const { node, path, isDefault, relPath } = checkedNode;
   const onRootRow = !isDefault && relPath.length === 0;
+  refuseUnknownKeys(node, NODE_KEYS, 'a node', path, layer);
   validateSelection(layer, checkedNode);
   validateEnumSelection(layer, checkedNode);
   collectRefusals(layer, () =>

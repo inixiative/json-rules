@@ -1,5 +1,6 @@
 import { isPlainObject } from 'es-toolkit';
 import { pathSegments } from '../../scope';
+import { keysOf } from '../../unknownKeys';
 import type { SourceEntry, SourceSpec } from '../types.ts';
 import { LensRefusal } from './lensRefusal.ts';
 import type { PathlessIssue } from './types.ts';
@@ -14,11 +15,17 @@ export const labelColumn = (label: string): string | null => {
   return segments.length === 1 ? segments[0] : null;
 };
 
-/** A `sources` entry is a `SourceSpec` when it carries `where`, `label`, `groupBy` or `from`; else
- *  it's a bare `Condition`. */
+export const SOURCE_SPEC_KEYS = keysOf<SourceSpec>({
+  where: true,
+  label: true,
+  groupBy: true,
+  from: true,
+});
+
+/** A `sources` entry is a `SourceSpec` when it carries one of its keys; else it's a bare
+ *  `Condition`. */
 export const isSourceSpec = (entry: SourceEntry): entry is SourceSpec =>
-  isPlainObject(entry) &&
-  ('where' in entry || 'label' in entry || 'groupBy' in entry || 'from' in entry);
+  isPlainObject(entry) && SOURCE_SPEC_KEYS.some((key) => key in entry);
 
 /** Why an entry is no source: `{}` is neither a `Condition` nor a `SourceSpec`. */
 export const sourceEntryIssue = (entry: SourceEntry): PathlessIssue | null =>

@@ -143,7 +143,7 @@ const visit = (
         if (!fits)
           issues.push({
             path: ref,
-            code: 'not_in_lens',
+            code: 'operator_kind_mismatch',
             message: `${role === 'whole' ? 'a calendar unit reads a whole number' : 'an offset or magnitude reads a number'}, not ${kind}`,
           });
       }

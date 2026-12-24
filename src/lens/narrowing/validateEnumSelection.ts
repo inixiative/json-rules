@@ -25,7 +25,11 @@ export const validateEnumSelection = (layer: CheckedLayer, checkedNode: CheckedN
         continue;
       }
       const declared = declaredEnumValues(entry, registry);
-      if (!declared) continue;
+      if (!declared) {
+        const message = `the map lists no values for enum '${entry.type}'`;
+        reportIssue(layer, `${path}.${field}`, { code: 'not_in_lens', message });
+        continue;
+      }
       const allowed = allowedValues.get(field) ?? [];
       validateEnumValues(layer, `${path}.${field}`, values, declared, allowed);
     }

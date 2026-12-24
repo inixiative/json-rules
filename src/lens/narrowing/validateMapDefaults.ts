@@ -1,8 +1,10 @@
 import { modelOf, own } from '@inixiative/field-map';
 import { offPathVisit, type Policy, policyAbove, policyBelow, visitsOnSurface } from '../policy';
+import { DEFAULTS_KEYS } from './narrowingKeys.ts';
 import { reportIssue } from './reportIssue.ts';
 import type { CheckedLayer } from './types.ts';
 import { validateEnumDefaults } from './validateEnumDefaults.ts';
+import { validateKeys } from './validateKeys.ts';
 import { validateNode } from './validateNode.ts';
 
 /** The layer's `mapDefaults`: each model's node, wherever the model is visited, and the values it
@@ -18,6 +20,7 @@ export const validateMapDefaults = (layer: CheckedLayer): void => {
       reportIssue(layer, `mapDefaults.${mapName}`, { code: 'not_in_lens', message: 'not in lens' });
       continue;
     }
+    validateKeys(layer, defaults, DEFAULTS_KEYS, "a map's defaults", `mapDefaults.${mapName}`);
     validateEnumDefaults(layer, mapName, defaults.enums ?? {}, fieldMap.enums);
 
     for (const [modelName, node] of Object.entries(defaults.models ?? {})) {

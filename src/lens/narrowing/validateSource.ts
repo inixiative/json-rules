@@ -3,11 +3,13 @@ import { isRelationEntry } from '../../fieldMap/entry';
 import { modelSourceIssue, normalizeSource, sourceEntryIssue } from '../policy';
 import type { SourceEntry } from '../types.ts';
 import { labelIssue } from './labelIssue.ts';
+import { SOURCE_KEYS } from './narrowingKeys.ts';
 import { reportIssue } from './reportIssue.ts';
 import { reservedNameIssue } from './reservedNameIssue.ts';
 import { sourcePointerIssue } from './sourcePointerIssue.ts';
 import type { CheckedLayer, CheckedNode } from './types.ts';
 import { validateGroupBy } from './validateGroupBy.ts';
+import { validateKeys } from './validateKeys.ts';
 import { validateLabelAndGroupByShown } from './validateLabelAndGroupByShown.ts';
 import { validateWhere } from './validateWhere.ts';
 
@@ -35,6 +37,7 @@ export const validateSource = (
   if (malformed) return;
 
   const spec = normalizeSource(entry);
+  validateKeys(layer, spec, SOURCE_KEYS, 'a source', path);
   reportIssue(layer, path, sourcePointerIssue(checkedNode, spec));
   reportIssue(layer, path, labelIssue(layer, checkedNode, spec));
   reportIssue(layer, path, reservedNameIssue(field, spec));

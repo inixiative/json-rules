@@ -5,10 +5,9 @@
 - **A search for a number in a Json column names the type,** so Postgres can use an index over the numbers alone. `toSql` writes `jsonb_typeof(value) = 'number'`, and `toPrisma` on PostgreSQL and CockroachDB sends `equals 7` as `gte: 7, lte: 7`, to which Prisma adds the same.
 - **`contains: null` finds a list that holds null,** on every rail, and `notContains: null` one that doesn't. The first found nothing and the second only absent lists. A null read from a `path` still has nothing to look for. A whole list compared with `equals` may hold null.
 - **A comparison of dates in a tagged Json column throws in `toPrisma` and `toSql`.** JSON keeps a date as text. `check()` compares it.
-- **`validateFieldMaps` checks `jsonTypes`,** and `validateRule` takes any item for `contains` / `notContains` where the map declares a list or Json.
+- **`validateFieldMaps` checks `jsonTypes`,** and `validateRule` takes for `contains` / `notContains` any item that fits the list or Json the map declares, and a null wherever the map doesn't rule out a list.
 - **Prisma reads the text of a whole Json column without its quotes.** `startsWith` and `endsWith` matched no row, `contains '"Pay'` matched a text that starts with `Pay`, and a case-insensitive search failed in Postgres. Searches now go to the value's root path (`path: []`, or `'$'` on MySQL and SQLite).
 - **`validateRuleInLens` refuses an operator a list has no answer for** (`startsWith`, `matches`, `greaterThan`, `between`), on a list column too. It passed the gate and then threw while compiling.
-- New type: `JsonListKind`.
 
 ## 4.15.6 — lens fixes: names with a dot, and bridges
 

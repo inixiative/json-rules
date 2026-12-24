@@ -10,6 +10,7 @@ import {
   validateNarrowing,
   validateRule,
   validateRuleInLens,
+  validateValue,
 } from '../index';
 import { agree, map, openRails } from './rails/harness';
 
@@ -169,11 +170,29 @@ UPDATE users SET meta = '7' WHERE id = 4;`);
     }
   });
 
-  test('and any item, are what validateRule takes where the map declares a list', () => {
+  test('is what validateRule takes, as it does an item that fits the declared list', () => {
     const ok = (field: string, value: unknown) =>
       validateRule({ field, operator: 'contains', value } as Condition, { map, model: 'User' }).ok;
-    for (const value of [null, true, 7]) expect(ok('answers', value)).toBe(true);
-    for (const value of [null, 7]) expect(ok('name', value)).toBe(false);
+    for (const field of ['answers', 'tags', 'meta', 'meta.x'])
+      expect([field, ok(field, null)]).toEqual([field, true]);
+    expect([ok('answers', true), ok('meta', 7), ok('meta.x', 7)]).toEqual([true, true, true]);
+    for (const [field, value] of [
+      ['answers', 7],
+      ['tags', 7],
+      ['tags', ['a']],
+      ['meta', Number.NaN],
+      ['name', null],
+      ['name', 7],
+      ['posts', 3],
+    ] as const)
+      expect([field, value, ok(field, value)]).toEqual([field, value, false]);
+    const outer = { field: '$$.topics', operator: 'contains', value: null };
+    const nested = { field: 'posts', arrayOperator: 'any', condition: outer } as Condition;
+    expect(validateRule(nested, { map, model: 'User' }).errors).toEqual([]);
+    const rule = answers('contains', null);
+    expect(validateRule(rule).ok).toBe(true);
+    expect(validateNarrowing({ parent: lens, root: { where: rule } }).errors).toEqual([]);
+    expect(validateValue({ if: rule, then: 1, else: 2 }).errors).toEqual([]);
   });
 
   test('a text column still has nothing to look for', async () => {
@@ -466,6 +485,7 @@ describe('a Json column another column decides the type of', () => {
     expect(codes('seats', { field: 'answer.x', arrayOperator: 'empty' })).toEqual(['not_in_lens']);
     expect(codes('seats', sum)).toEqual(['invalid_array_operator']);
     expect(codes('topics', sum)).toEqual(['aggregate_kind_mismatch']);
+    expect(codes('topics', { ...sum, coerceType: 'Int' })).toEqual([]);
     const empty = {
       all: [kind('seats'), { field: 'answer', arrayOperator: 'empty' }],
     } as Condition;

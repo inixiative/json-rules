@@ -1,9 +1,11 @@
+import { isJSONValue } from 'es-toolkit';
 import { columnCompareProblem } from '../columnCompare';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { noCompiledForm, unknownOperator } from '../errors';
-import { isJsonEntry } from '../fieldMap/entry';
-import { comparesText } from '../fieldMap/shape';
-import { fieldEntry } from '../fieldMap/walk';
+import { isJsonEntry, jsonTagOfEntry } from '../fieldMap/entry';
+import { comparesText, fieldShape, isJsonShape, valueKind } from '../fieldMap/shape';
+import { fieldEntry, type MapWalkResult, walkWith } from '../fieldMap/walk';
+import { fitsItem } from '../lens/fieldFit';
 import { CONTAINS_OPERATORS, catalogEntry, getValueShape, SET_OPERATORS } from '../operatorCatalog';
 import { fieldScopeRef } from '../scope';
 import { columnCompare, columnCompareError } from '../toPrisma/columnRef';
@@ -107,12 +109,25 @@ export const validateFieldRule = (
 
   // A rawWhere leaf compiles as SQL.
   const target = terminal ? 'toSql' : context.target;
-  // A list the map declares holds items of any kind, null included.
-  if (CONTAINS_OPERATORS.includes(operator) && hasField) {
-    const entry = fieldEntry(rule.field as string, context.map, model);
-    if (entry && (entry.isList || isJsonEntry(entry))) return;
-  }
+  if (
+    CONTAINS_OPERATORS.includes(operator) &&
+    hasField &&
+    takesItem(walkWith(rule.field as string, context.map, model), rule.value)
+  )
+    return;
   validateValueShape(shape, rule.value, operator, `${path}.value`, context, target);
+};
+
+/** Whether `contains` may look for `value` as a list's item: one that fits the items the map declares,
+ *  any JSON value in Json of no known type, and a null wherever the map doesn't rule out a list. */
+const takesItem = (walk: MapWalkResult | undefined, value: unknown): boolean => {
+  const shape = fieldShape(walk);
+  if (shape === 'unknown') return value === null;
+  if (!isJsonShape(shape) && shape !== 'list') return false;
+  const entry = walk?.kind === 'direct' ? walk.entry : undefined;
+  const tag = jsonTagOfEntry(entry);
+  const kind = tag && 'type' in tag ? tag.type : entry && shape === 'list' && valueKind(entry);
+  return kind ? fitsItem(value, kind) : isJSONValue(value);
 };
 
 // What toPrisma reads off a literal against the column it names, as its compile does: a list

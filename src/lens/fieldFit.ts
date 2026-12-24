@@ -7,7 +7,6 @@ import { entryKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import {
   CONTAINS_OPERATORS,
-  coerceTypeKind,
   FieldKind,
   LIST_OPERATORS,
   leafCatalogEntry,
@@ -54,6 +53,10 @@ const LITERAL_FIT: Record<FieldKind, { expected: string; fits: (v: unknown) => b
   Bytes: { expected: 'a value', fits: () => true },
 };
 
+/** Whether a literal is an item a list of this kind may hold: null, or one of the kind. */
+export const fitsItem = (v: unknown, kind: FieldKind): boolean =>
+  v === null || LITERAL_FIT[kind].fits(v);
+
 const show = (v: unknown): string =>
   typeof v === 'string'
     ? `'${v}'`
@@ -71,7 +74,7 @@ export const leafFitViolations = (
   cond: Rule | DateRule,
   declared: FieldKind | undefined,
 ): ValidationIssue[] => {
-  const coerceType = 'coerceType' in cond ? coerceTypeKind(cond.coerceType) : undefined;
+  const coerceType = 'coerceType' in cond ? cond.coerceType : undefined;
   const kind = coerceType ?? declared;
   if (kind === undefined || kind === FieldKind.Json) return [];
 
@@ -164,12 +167,8 @@ const listLiteralViolations = (cond: Rule, kind: FieldKind): ValidationIssue[] =
   const { field, operator } = cond;
   const { value } = cond as { value?: unknown };
   if (value === undefined) return [];
-  const { expected, fits: fitsKind } = LITERAL_FIT[kind];
-  // As written, or read as the rule's own coerceType reads it.
-  const fits = (v: unknown) =>
-    v === null ||
-    fitsKind(v) ||
-    (cond.coerceType !== undefined && fitsKind(applyCoercion(v, kind)));
+  const { expected } = LITERAL_FIT[kind];
+  const fits = (v: unknown) => fitsItem(v, kind);
   const isItem = CONTAINS_OPERATORS.includes(operator);
   const fitsList = (v: unknown) => v === null || (Array.isArray(v) && v.every(fits));
   const operands = SET_OPERATORS.includes(operator) && Array.isArray(value) ? value : [value];

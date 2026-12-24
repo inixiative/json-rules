@@ -10,7 +10,7 @@ import { jsonTagOfEntry } from '../fieldMap/entry.ts';
 import type { FieldMapEntry, FieldMapSet } from '../fieldMap/types';
 import { type MapStep, type MapVisit, visitBelow, walkMaps } from '../fieldMap/walk.ts';
 import { Operator } from '../operator';
-import { isNumericAggregateMode, NO_VALUE_OPERATORS, NUMERIC_KINDS } from '../operatorCatalog';
+import { isNumericAggregateMode, NO_VALUE_OPERATORS } from '../operatorCatalog';
 import {
   canonicalPath,
   fieldScopeRef,
@@ -27,6 +27,7 @@ import {
 } from '../traverse';
 import type { Condition, DateRule, Rule } from '../types.ts';
 import type { ValidationIssue } from '../validation';
+import { numericAggregateKindIssue } from '../value/aggregateType';
 import { jsonFitViolations } from './fieldFit.ts';
 
 type Maps = FieldMapSet['maps'];
@@ -105,7 +106,8 @@ const stampLeaf = (
   }
   if (kind === 'array' || kind === 'aggregate') {
     const misfit = type && itemsMisfit(node, type);
-    return misfit ? refuse(...misfit) : node;
+    if (misfit) issues.push(misfit);
+    return node;
   }
   if (coerceType !== undefined && coerceType !== (type && formatJsonType(type)))
     return refuse(
@@ -125,16 +127,18 @@ const stampLeaf = (
 };
 
 // An array or aggregate rule reads a list's items, and a sum or average adds numbers.
-const itemsMisfit = (
-  node: ConditionNode,
-  { type, isList }: JsonType,
-): [ValidationIssue['code'], string] | undefined => {
+const itemsMisfit = (node: ConditionNode, { type, isList }: JsonType): ValidationIssue | null => {
+  const field = node.field as string;
   if (!isList)
-    return ['invalid_array_operator', `'${node.field}' holds one ${type}, not a list of them`];
+    return {
+      path: field,
+      code: 'invalid_array_operator',
+      message: `'${field}' holds one ${type}, not a list of them`,
+    };
   const mode = (node.aggregate as { mode?: unknown } | undefined)?.mode;
-  return isNumericAggregateMode(mode) && !NUMERIC_KINDS.includes(type)
-    ? ['aggregate_kind_mismatch', `${mode} adds numbers, not the ${type} items of '${node.field}'`]
-    : undefined;
+  return isNumericAggregateMode(mode)
+    ? numericAggregateKindIssue(mode, type, node.coerceType, field, field)
+    : null;
 };
 
 /** The type the map gives a key's held value. */

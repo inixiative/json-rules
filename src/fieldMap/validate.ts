@@ -1,5 +1,4 @@
-import { isJsonTypeName, own } from '@inixiative/field-map';
-import { isJsonListKind } from '../operatorCatalog';
+import { own, parseJsonType } from '@inixiative/field-map';
 import { throwIfInvalid, type ValidationResult, validationResult } from '../validation';
 import { endpointKey } from './endpointKey.ts';
 import { jsonTagOfEntry } from './entry.ts';
@@ -33,12 +32,15 @@ export const validateFieldMaps = (set: FieldMapSet): ValidationResult => {
           continue;
         }
         for (const [value, name] of Object.entries(types))
-          if (!isJsonTypeName(name) || (tag.isList && isJsonListKind(name)))
+          try {
+            parseJsonType(name, tag.isList);
+          } catch (error) {
             errors.push({
               path: `${path}.${value}`,
-              message: `'${name}' is not a type ${tag.isList ? 'a list in ' : ''}JSON holds`,
+              message: (error as Error).message,
               code: 'invalid_json_types',
             });
+          }
       }
   return validationResult(errors);
 };

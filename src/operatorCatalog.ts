@@ -1,4 +1,3 @@
-import { isJsonTypeName, type JsonTypeName, parseJsonType } from '@inixiative/field-map';
 import { unknownOperator } from './errors';
 import { ArrayOperator, DateOperator, Operator } from './operator';
 import type { AggregateMode, CategorizationMatch, Positive, ValueAggregateMode } from './types';
@@ -50,18 +49,6 @@ export type RuleTarget = (typeof RuleTarget)[keyof typeof RuleTarget];
 /** Whether a name is a FieldKind (own-property: `toString` is not). */
 export const isFieldKind = (name: unknown): name is FieldKind =>
   typeof name === 'string' && Object.hasOwn(FieldKind, name);
-
-/** A list of one kind of plain value, as `stampJsonTypes` writes one into a rule: `String[]`. */
-type JsonListKind = Extract<JsonTypeName, `${string}[]`>;
-
-export const isJsonListKind = (name: unknown): name is JsonListKind =>
-  isJsonTypeName(name) && parseJsonType(name).isList;
-
-/** The kind a `coerceType` reads each value as: a list's is its items'. */
-export const coerceTypeKind = (
-  coerceType: FieldKind | JsonListKind | undefined,
-): FieldKind | undefined =>
-  isJsonListKind(coerceType) ? parseJsonType(coerceType).type : coerceType;
 
 export const ALL_TARGETS: readonly RuleTarget[] = ['check', 'toPrisma', 'toSql'];
 const NON_SQL_TARGETS: readonly RuleTarget[] = ['check', 'toPrisma'];

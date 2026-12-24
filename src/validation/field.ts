@@ -6,7 +6,13 @@ import { isJsonEntry, jsonTagOfEntry } from '../fieldMap/entry';
 import { comparesText, fieldShape, isJsonShape, valueKind } from '../fieldMap/shape';
 import { fieldEntry, type MapWalkResult, walkWith } from '../fieldMap/walk';
 import { fitsItem } from '../lens/fieldFit';
-import { CONTAINS_OPERATORS, catalogEntry, getValueShape, SET_OPERATORS } from '../operatorCatalog';
+import {
+  CONTAINS_OPERATORS,
+  catalogEntry,
+  getValueShape,
+  type RuleTarget,
+  SET_OPERATORS,
+} from '../operatorCatalog';
 import { fieldScopeRef } from '../scope';
 import { columnCompare, columnCompareError } from '../toPrisma/columnRef';
 import {
@@ -112,17 +118,21 @@ export const validateFieldRule = (
   if (
     CONTAINS_OPERATORS.includes(operator) &&
     hasField &&
-    takesItem(walkWith(rule.field as string, context.map, model), rule.value)
+    takesItem(walkWith(rule.field as string, context.map, model), rule.value, target)
   )
     return;
   validateValueShape(shape, rule.value, operator, `${path}.value`, context, target);
 };
 
 /** Whether `contains` may look for `value` as a list's item: one that fits the items the map declares,
- *  any JSON value in Json of no known type, and a null wherever the map doesn't rule out a list. */
-const takesItem = (walk: MapWalkResult | undefined, value: unknown): boolean => {
+ *  any JSON value in Json of no known type, and a null in an undeclared field, which only check() finds. */
+const takesItem = (
+  walk: MapWalkResult | undefined,
+  value: unknown,
+  target: RuleTarget,
+): boolean => {
   const shape = fieldShape(walk);
-  if (shape === 'unknown') return value === null;
+  if (shape === 'unknown') return value === null && target === 'check';
   if (!isJsonShape(shape) && shape !== 'list') return false;
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
   const tag = jsonTagOfEntry(entry);

@@ -191,6 +191,9 @@ UPDATE users SET meta = '7' WHERE id = 4;`);
     expect(validateRule(nested, { map, model: 'User' }).errors).toEqual([]);
     const rule = answers('contains', null);
     expect(validateRule(rule).ok).toBe(true);
+    // Without a map neither compiler looks for a null item.
+    for (const target of ['toSql', 'toPrisma'] as const)
+      expect(validateRule(rule, { target }).ok).toBe(false);
     expect(validateNarrowing({ parent: lens, root: { where: rule } }).errors).toEqual([]);
     expect(validateValue({ if: rule, then: 1, else: 2 }).errors).toEqual([]);
   });

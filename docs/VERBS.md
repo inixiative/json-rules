@@ -21,7 +21,7 @@ modules allowed to implement it, and every exported function must appear in this
 | compose | `andCondition`, `orCondition` | AND / OR conditions, folding `true` / `false` (and plain empty `all` / `any`), flattening plain nested groups of the same kind, and dropping structurally duplicate arms in first-seen order. |
 | simplify | `simplifyCondition` | Algebraically simplify a condition for evaluation or compilation (`check`, `toSql`, `toPrisma`): folds constants and `if`/`then`/`else`, flattens and deduplicates groups, absorbs redundant clauses, prunes dead null / negated-date / `exists` checks, merges/intersects same-field `equals` / `in` literals, tightens ordered numeric/Date/`sum`/`avg` intervals, merges plain same-field `arrayOperator` arms, and factors common conjuncts out of `any`. Not for authoring UIs. |
 | classify | `isMatchAll`, `isMatchNothing` | Whether a compiled WHERE is the constant that holds on every row, or on none — the same test `andWhere` / `orWhere` fold by, so a consumer asks the library instead of comparing shapes (a lens source a `false` turned off compiles to match-nothing). |
-| classify | `hasNoOperand` | Whether a field or date rule's operand or offset reads nothing (null/undefined on a date rule, an ordered, string, pattern, set, or range operator, or a null offset), so no row matches on any rail. |
+| classify | `hasNoOperand` | Whether a field or date rule's operand or offset reads nothing (null/undefined on a date rule, an ordered, string, pattern, set, or range operator, or a null offset), so no row matches on any rail. `contains` / `notContains` against null counts, though a list's null items still match it. |
 | classify | `conditionShape` | Which condition node shape a value is (`all`, `any`, `if`, `field`, `date`, `array`, `aggregate`), or null when it is not a plain object or names more than one. |
 | validate | `validateRule`, `validateRuleInLens`, `validateNarrowing`, `validateFieldMaps` | Return `{ ok, errors: { path, message, code }[] }`. |
 | validate | `validateValue` | A value expression's shape: return `{ ok, errors }` like the rule validators. |
@@ -41,7 +41,7 @@ modules allowed to implement it, and every exported function must appear in this
 | project | `projectRows` | Rows cut to what a lens shows: hidden columns, relations that are off or omitted, and hidden rows removed. |
 | project | `lensVisit` | One visit as `projectLens` (by path) gives it, at a relation path from the anchor, resolved on demand (nothing enumerated); null when a relation on the path isn't shown. |
 | walk | `walkLensPath` | Resolve a dotted path through a lens, hop by hop; it crosses only relations turned on. |
-| walk | `mapCondition`, `mapLeafSources` | Rewrite a condition tree across every grammar slot (`all` / `any`, `if` / `then` / `else`, `condition` / `filter`), pre-order (`rewrite`) and post-order (`after`), without mutating the input; rewrite every value-source slot on a field or date leaf (the leaf itself, its `offset`, and rolling date unit amounts). |
+| walk | `mapCondition`, `mapLeafSources` | Rewrite a condition tree across every grammar slot (`all` / `any`, `if` / `then` / `else`, `condition` / `filter`), pre-order (`rewrite`) and post-order (`after`), with a scope for a relation's conditions (`below`) and a logical node's own (`arms`), without mutating the input; rewrite every value-source slot on a field or date leaf (the leaf itself, its `offset`, and rolling date unit amounts). |
 | read | `readLensValue` | One value off a row, as a lens shows it: gated path, clamps checked per row, own properties only. |
 | walk | `getLensRoot` | The base lens a narrowing chain is rooted at. |
 | describe | `describeRule` | A rule's sources, bridge crossings, compile targets and `modelVisits` (`{ mapName, model, path }`) under a lens. |
@@ -81,7 +81,7 @@ Realm-wide settings are the `jsonRules.*` ones of `engineGlobals`, from `@inixia
 `src/engineGlobals.ts` registers and reads them. `Operator`, `DateOperator`,
 `ArrayOperator`, `FieldKind`, `RuleTarget`, `ValueShape`, `ConditionShape`, `NUMERIC_KINDS`, `ALL_KINDS`,
 `CLOCK_UNITS`, `RELATIVE_UNITS`, `PERIOD_UNITS`, `AGGREGATE_MODES`, `VALUE_AGGREGATE_MODES`, `ORDERED_VALUE_KINDS` and `DISTINCT_VALUE_KINDS` are
-the catalog's constants; `JsonListKind` is a list as a field rule's `coerceType` names one (`'String[]'`); `SqlDialect` names the inline predicates' dialects and
+the catalog's constants; `SqlDialect` names the inline predicates' dialects and
 `SourceOptionOrder` the order a source's options come back in.
 
 Two error classes say whose input is wrong (each sets `name`, so `instanceof` or `error.name`
@@ -108,6 +108,7 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |
 | walk a field path | `src/fieldMap/walk.ts` (`walkMaps`, under `walkFieldPath`, `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |
 | cross a relation under a lens | `src/lens/policy/` (`visitSurface`: each layer over the policy above it. The first narrowing turns relations on, every layer's `omits` hides, a model-default tree enters each model once under each path spelled in `root`; `resolveVisit` adds the clamps, sources and order; read by `resolvePolicyPath`, `hiddenRelationPrefix` and `visitsOnSurface`) | — (convention; not checked) The exposure is computed in one place. The menu, the policy above the first narrowing, shows every relation, so only that narrowing's own `where`, `orderBy` and source `where`s cross one that is off. |
+| stamp a tagged Json column's type | `src/lens/stampJsonTypes.ts` | — (convention; not checked) The lens gate, a narrowing's `where` and both compilers read a held key's type from it. |
 | compare a column with a column on Prisma | `src/toPrisma/columnRef.ts` (`columnCompare`, `{ __field }` resolved by `executePrismaPlan`), `src/columnCompare.ts` (`columnCompareProblem`) | — (convention; not checked) `toPrisma` and `validateRule` judge Prisma support through it. |
 | classify a field-map entry | `src/fieldMap/entry.ts` (`isJsonEntry`, `isRelationEntry`, `declaredEnumValues`) | No `kind === 'object' \|\| … 'bridge'` (or its negation) elsewhere. |
 | name a bridge endpoint | `src/fieldMap/endpointKey.ts` | `map:Model` built nowhere else. |

@@ -1,11 +1,4 @@
-import {
-  isJsonTypeName,
-  type JsonScalarType,
-  type JsonTag,
-  jsonTagOf,
-  own,
-  parseJsonType,
-} from '@inixiative/field-map';
+import { isJsonTypeName, type JsonTag, jsonTagOf, own, parseJsonType } from '@inixiative/field-map';
 import type { Rule } from '../types';
 import type { FieldMapEntry } from './types';
 
@@ -21,25 +14,20 @@ export const isJsonEntry = (entry: FieldMapEntry): boolean =>
 export const jsonTagOfEntry = (entry: FieldMapEntry | null | undefined): JsonTag | null =>
   entry?.kind === 'scalar' ? jsonTagOf(entry) : null;
 
-/** What a Json column is known to hold; no `type` where it is a list of items not known. */
-export type KnownJsonType = { readonly type?: JsonScalarType; readonly isList: boolean };
-
-/** What a Json column holds in the rows a rule reads: what its tag says, or, where another column
- *  decides, what the rule's `coerceType` says. Null when neither does. */
-export const jsonTypeOf = (
+/** Whether a Json column holds lists in the rows a rule reads: its tag says so, or, where another
+ *  column decides, the `coerceType` stamped on the rule does. Null when neither tells. */
+export const holdsJsonList = (
   entry: FieldMapEntry | undefined,
-  coerceType?: Rule['coerceType'],
-): KnownJsonType | null => {
+  coerceType: Rule['coerceType'],
+): boolean | null => {
   const tag = jsonTagOfEntry(entry);
-  if (!tag) return null;
-  if ('type' in tag) return tag;
-  if (isJsonTypeName(coerceType)) return parseJsonType(coerceType);
-  return tag.isList ? { isList: true } : null;
+  if (!tag || tag.isList) return tag && true;
+  return isJsonTypeName(coerceType) ? parseJsonType(coerceType).isList : null;
 };
 
-/** Whether a path may continue into a field: a Json column not declared to hold plain values. */
-export const isUntypedJsonEntry = (entry: FieldMapEntry): boolean =>
-  isJsonEntry(entry) && jsonTypeOf(entry) === null;
+/** Whether a path may continue into a field: a Json column not declared to hold lists. */
+export const allowsJsonSubPath = (entry: FieldMapEntry): boolean =>
+  isJsonEntry(entry) && !jsonTagOfEntry(entry)?.isList;
 
 /** A relation to another model, in this source or across a bridge. */
 export const isRelationEntry = (entry: FieldMapEntry): boolean =>

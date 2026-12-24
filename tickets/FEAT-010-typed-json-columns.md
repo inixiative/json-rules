@@ -13,11 +13,8 @@ this?".
 
 ## What was built
 
-- `/// @jsonArray(type: String)`: every row holds a list of that type.
-- `/// @json(typeBy: key)`: another column decides, one value or a list, and the map's `jsonTypes`
-  lists what each of its values means.
-- `/// @jsonArray(typeBy: key)`: every row holds a list, and the other column decides of what.
-- With none, both searches, as before.
+The three tags in `docs/REFERENCE.md`, "A Json column whose type is known". An untagged column keeps
+both searches, as before.
 
 Aron, 2026-12-23, on the final form: "JSON would only have `keyBy`, and JSON array would have `type`
 and `keyBy`. I think we should probably only support one type, right? Not the piped version." (He then

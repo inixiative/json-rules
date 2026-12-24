@@ -261,7 +261,7 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     if (isJsonShape(shape) || isBoolean) {
       const key = rule.operator === Operator.in ? 'equals' : 'not';
       const perValue = values.map((v) =>
-        at(equalityFilter(key, v, queryMode(rule, options, shape, v), shape)),
+        at(equalityFilter(key, v, queryMode(rule, options, shape, v), shape, options)),
       );
       listed = rule.operator === Operator.in ? orWhere(perValue) : andWhere(perValue);
     } else {

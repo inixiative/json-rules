@@ -634,8 +634,8 @@ format grows a node type, and it goes blind silently.
 | `bindRule(rule, bindings)` | Substitutes covered binds with their values, leaving uncovered tokens in place (partial resolution). |
 | `clockUnit(rule)` | The finest clock unit the rule's answer can change by while its data stays the same: the smallest unit any relative date in the tree names (`{ ago: { hours: 2 } }` → `hour`, `{ this: 'week' }` → `week`, `isoWeek` → `week`), one of `CLOCK_UNITS` (`second` … `year`); throws on a unit finer than the engine's `jsonRules.clock.finestUnit`, as evaluating the rule does. `null` when it reads no clock: absolute dates, column compares and their offsets, weekday lists. A caller re-evaluates a stored rule on that tick instead of guessing from its JSON. |
 | `conditionShape(value)` | Classifies a condition node (`'all'`, `'any'`, `'if'`, `'field'`, `'date'`, `'array'`, `'aggregate'`, or `null`). |
-| `hasNoOperand(rule, value)` | Reports whether a field or date rule's operand or offset reads nothing (`null`/`undefined` where no row matches on any rail). |
-| `mapCondition(condition, opts, scope?)` | Rewrites a condition tree across every grammar slot (`all`/`any`, `if`/`then`/`else`, `condition`/`filter`) pre-order (`rewrite`) and post-order (`after`) without mutating the input. |
+| `hasNoOperand(rule, value)` | Reports whether a field or date rule's operand or offset reads nothing (`null`/`undefined` where no row matches on any rail). `contains` / `notContains` against null counts, though a list's null items still match it. |
+| `mapCondition(condition, opts, scope?)` | Rewrites a condition tree across every grammar slot (`all`/`any`, `if`/`then`/`else`, `condition`/`filter`) pre-order (`rewrite`) and post-order (`after`) without mutating the input. `below` scopes a relation's conditions and `arms` a logical node's own. |
 | `mapLeafSources(node, fn)` | Rewrites every value-source slot on a field or date leaf (the leaf itself, its `offset`, and rolling date unit amounts). |
 
 ## Condition Composition and Simplification
@@ -830,7 +830,7 @@ Prisma filters follow the column kind the map
 declares: on Json, `contains` becomes an OR of `string_contains` and `array_contains`,
 `startsWith` / `endsWith` become `string_starts_with` / `string_ends_with` (each at the value's
 root path, where Prisma reads a string without its quotes), and `in`
-becomes one `equals` per value (`notContains`, `notStartsWith`, `notEndsWith` and a case-insensitive `contains` throw on Json; `notEquals` and `notIn` compile, keeping the null rows); on a scalar list, `contains` becomes `has` and emptiness
+becomes one `equals` per value (on an untagged Json column, `notContains`, `notStartsWith`, `notEndsWith` and a case-insensitive `contains` throw; `notEquals` and `notIn` compile, keeping the null rows); on a scalar list, `contains` becomes `has` and emptiness
 `isEmpty`; `caseInsensitive` adds `mode: 'insensitive'` when a string meets a text, Json or
 undeclared field, on a provider that takes it (PostgreSQL, CockroachDB, MongoDB; MySQL and
 SQLite are case-insensitive by collation).
@@ -930,10 +930,15 @@ Every type takes the emptiness and existence operators. The negations read the k
   in the `filter` of the array rule the rule sits in. Without one, or for a key with no type listed,
   the column compiles as an untagged one, and a `@jsonArray` column as a list of anything.
 - **An operator or value the type has no use for is refused** by `validateRuleInLens` and both
-  compilers. So is a path into a value whose type is known.
+  compilers, an array operator or a sum included. So is a path into a value whose type is known.
+- **A case-insensitive `contains` on a list has no Prisma form** and throws.
+- **`validateFieldMaps` reports a `jsonTypes` name that fits nothing:** a model or column with no
+  such tag, or a type JSON doesn't hold.
 - **`null` is an item a list may hold,** of any type: `contains: null` finds the lists that hold one,
-  and `equals: [true, null]` compares the whole list. Prisma has no form for it on a native list
-  column (`String[]`).
+  and `equals: [true, null]` compares the whole list. In Json that may not be a list,
+  `notContains: null` finds lists without one and absent values, not text or numbers. Prisma has no
+  form for it on a native list column (`String[]`), and without a field map neither compiler looks
+  for one.
 - **Dates are text in JSON,** which the database can't compare as dates. A rule that compares one
   works in `check()` and throws in `toPrisma` and `toSql`, on a single date and a list of them. A
   rule that reads no date (`isEmpty`, `contains: null`) compiles.
@@ -941,9 +946,6 @@ Every type takes the emptiness and existence operators. The negations read the k
   whether some item is greater than a number.
 - **The app must save values of the type it lists.** `check()` reads the row as it is, and a search
   looks only for the listed type.
-- **A rule may name the type itself** with `coerceType: 'String[]'`, where the tag or the held key
-  says the same. Anywhere else the lens and both compilers refuse it: its rows may hold other types,
-  which Prisma's `NOT` drops and `check()` keeps.
 
 ### A value the row doesn't carry
 

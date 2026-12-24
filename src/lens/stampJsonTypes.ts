@@ -6,13 +6,18 @@ import {
   parseJsonType,
 } from '@inixiative/field-map';
 import { resolveCaseInsensitive } from '../engineGlobals';
-import { listCoerceTypeMisplaced } from '../errors';
 import { jsonTagOfEntry } from '../fieldMap/entry.ts';
 import type { FieldMapEntry, FieldMapSet } from '../fieldMap/types';
 import { type MapStep, type MapVisit, visitBelow, walkMaps } from '../fieldMap/walk.ts';
 import { Operator } from '../operator';
-import { isJsonListKind, NO_VALUE_OPERATORS } from '../operatorCatalog';
-import { canonicalPath, fieldScopeRef, formatPathSegments, pathSegments } from '../scope';
+import { isNumericAggregateMode, NO_VALUE_OPERATORS, NUMERIC_KINDS } from '../operatorCatalog';
+import {
+  canonicalPath,
+  fieldScopeRef,
+  formatPathSegments,
+  pathSegments,
+  readScopeRef,
+} from '../scope';
 import {
   type ConditionNode,
   conditionShape,
@@ -39,7 +44,7 @@ type Stamped = {
 };
 
 /**
- * Check each field and date rule on a tagged Json column against the type its rows hold, and stamp
+ * Check each rule on a tagged Json column against the type its rows hold, and stamp
  * that type on a field rule whose column has a `typeBy: key`: the one the map's `jsonTypes` gives the
  * value `key` is held to, by an `equals` in the same `all` or one around it, or in the `filter` of the
  * array rule it sits in. A rule whose key isn't held, or is held to a value with no type listed, is
@@ -51,18 +56,23 @@ type Stamped = {
  */
 export const stampJsonTypes = (condition: Condition, maps: Maps, from: MapVisit): Stamped => {
   const found: Found = { issues: [], dateFields: [] };
-  const stamped = mapCondition<TypedScope>(
+  const stamped = mapCondition<readonly TypedScope[]>(
     condition,
     {
-      rewrite: (node, scope) => stampLeaf(node, scope, maps, found),
-      arms: (node, { visit, held }) => ({ visit, held: heldValuesOf(node as Condition, held) }),
-      below: (node, { visit }) => {
-        const step = isRelationNode(node) ? lastStep(node.field, visit, maps) : null;
+      rewrite: (node, scopes) => stampLeaf(node, scopes, maps, found),
+      arms: (node, scopes) => {
+        const { visit, held } = scopes[scopes.length - 1];
+        return [...scopes.slice(0, -1), { visit, held: heldValuesOf(node as Condition, held) }];
+      },
+      below: (node, scopes) => {
+        const step = isRelationNode(node) ? lastStep(node.field, scopes, maps) : null;
         const next = step && !step.isInside && visitBelow(step.at, step.field, step.entry);
-        return next ? { visit: next, held: heldValuesOf(node.filter as Condition) } : false;
+        return next
+          ? [...scopes, { visit: next, held: heldValuesOf(node.filter as Condition) }]
+          : false;
       },
     },
-    { visit: from, held: new Map() },
+    [{ visit: from, held: new Map() }],
   );
   return { stamped, ...found };
 };
@@ -71,28 +81,31 @@ type Found = Omit<Stamped, 'stamped'>;
 
 const stampLeaf = (
   node: ConditionNode,
-  { visit, held }: TypedScope,
+  scopes: readonly TypedScope[],
   maps: Maps,
   { issues, dateFields }: Found,
 ): ConditionNode => {
-  if (!['field', 'date'].includes(conditionShape(node) as string)) return node;
-  const step = lastStep(node.field, visit, maps);
+  const kind = conditionShape(node) as string;
+  if (!['field', 'date', 'array', 'aggregate'].includes(kind)) return node;
+  const step = lastStep(node.field, scopes, maps);
   const tag = jsonTagOfEntry(step?.entry);
   if (!step || !tag) return node;
   const rule = node as unknown as Rule | DateRule;
   const coerceType = 'coerceType' in rule ? rule.coerceType : undefined;
   const key = 'typeBy' in tag ? formatPathSegments([...step.prefix, tag.typeBy]) : null;
-  const type = 'typeBy' in tag ? typeHeld(tag, step, held.get(key as string), maps) : tag;
+  const type = 'typeBy' in tag ? typeHeld(tag, step, step.held.get(key as string), maps) : tag;
   const refuse = (code: ValidationIssue['code'], message: string): ConditionNode => {
     issues.push({ path: rule.field, code, message });
     return node;
   };
   if (step.isInside) {
-    if (isJsonListKind(coerceType))
-      return refuse('invalid_coerce_type', listCoerceTypeMisplaced(coerceType).message);
-    if (type)
-      return refuse('not_in_lens', `'${rule.field}' is a path into ${formatJsonType(type)}`);
-    return node;
+    return type
+      ? refuse('not_in_lens', `'${rule.field}' is a path into ${formatJsonType(type)}`)
+      : node;
+  }
+  if (kind === 'array' || kind === 'aggregate') {
+    const misfit = type && itemsMisfit(node, type);
+    return misfit ? refuse(...misfit) : node;
   }
   if (coerceType !== undefined && coerceType !== (type && formatJsonType(type)))
     return refuse(
@@ -109,6 +122,19 @@ const stampLeaf = (
   return key === null || 'dateOperator' in rule
     ? node
     : { ...node, coerceType: formatJsonType(type) };
+};
+
+// An array or aggregate rule reads a list's items, and a sum or average adds numbers.
+const itemsMisfit = (
+  node: ConditionNode,
+  { type, isList }: JsonType,
+): [ValidationIssue['code'], string] | undefined => {
+  if (!isList)
+    return ['invalid_array_operator', `'${node.field}' holds one ${type}, not a list of them`];
+  const mode = (node.aggregate as { mode?: unknown } | undefined)?.mode;
+  return isNumericAggregateMode(mode) && !NUMERIC_KINDS.includes(type)
+    ? ['aggregate_kind_mismatch', `${mode} adds numbers, not the ${type} items of '${node.field}'`]
+    : undefined;
 };
 
 /** The type the map gives a key's held value. */
@@ -128,20 +154,27 @@ const typeHeld = (
 const comparesValue = (rule: Rule | DateRule): boolean =>
   'dateOperator' in rule || !(NO_VALUE_OPERATORS.includes(rule.operator) || rule.value === null);
 
-type LastStep = MapStep & { entry: FieldMapEntry; prefix: string[]; isInside: boolean };
+type LastStep = MapStep & {
+  entry: FieldMapEntry;
+  held: HeldValues;
+  prefix: string[];
+  isInside: boolean;
+};
 
-// The last column or relation a field read at `visit` names, the segments before it, and whether the
-// field goes on inside it; null when the field reads another scope or isn't declared.
-const lastStep = (field: unknown, visit: MapVisit, maps: Maps): LastStep | null => {
+// The last column or relation a field names, the segments before it, what the scope it reads holds, and
+// whether the field goes on inside it; null when it isn't declared or in reach.
+const lastStep = (field: unknown, scopes: readonly TypedScope[], maps: Maps): LastStep | null => {
   if (typeof field !== 'string' || field === '') return null;
-  const { depth, path } = fieldScopeRef(field);
-  if (depth !== 1) return null;
-  const segments = pathSegments(path);
+  const target = readScopeRef(field, scopes);
+  if ('outOfBounds' in target) return null;
+  const { visit, held } = target.scope;
+  const segments = pathSegments(target.path);
   const step = [...walkMaps(maps, visit, segments)].at(-1);
   if (!step?.entry) return null;
   return {
     ...step,
     entry: step.entry,
+    held,
     prefix: segments.slice(0, step.index),
     isInside: step.index !== segments.length - 1,
   };

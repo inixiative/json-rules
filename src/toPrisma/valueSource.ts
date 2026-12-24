@@ -1,7 +1,7 @@
 import { resolveDateConfig } from '../date';
 import type { ResolvedDateConfig } from '../dateExpr';
 import { noCompiledForm } from '../errors';
-import { fieldShape, isJsonShape, isNullItemTest } from '../fieldMap/shape';
+import { fieldShape, isJsonShape, isListShape, isNullItemTest } from '../fieldMap/shape';
 import { type Settle, settleWith } from '../negate';
 import { ORDERED_OPERATORS } from '../operatorCatalog';
 import { checkOnlyScopeRef, parseScopeRef } from '../scope';
@@ -51,14 +51,15 @@ export const settleLeaf = (options?: ToPrismaOptions): Settle => {
       hasPath(leaf as ValueSourceFields<unknown>)
     )
       return leaf;
-    // The complement of an ordered comparison keeps the values of other types, which Prisma's
+    // The complement of an ordered comparison, or of a search for a null item, keeps the values of other types, which Prisma's
     // Json filters can't test for.
     const sourced = leaf.value !== undefined || typeof leaf.bind === 'string';
     if (sourced && !('aggregate' in leaf) && typeof leaf.operator === 'string') {
       const rule = leaf as unknown as Rule;
       const shape = fieldShape(walkField(rule.field, options), rule.coerceType);
-      if (isNullItemTest(rule, readSource(rule), shape)) return leaf;
-      if (ORDERED_OPERATORS.includes(rule.operator) && isJsonShape(shape))
+      const asksForNullItem = isNullItemTest(rule, readSource(rule), shape);
+      if (asksForNullItem && isListShape(shape)) return leaf;
+      if (asksForNullItem || (ORDERED_OPERATORS.includes(rule.operator) && isJsonShape(shape)))
         throw noCompiledForm(
           'toPrisma',
           `The complement of '${leaf.operator}' on the Json value '${leaf.field}'`,

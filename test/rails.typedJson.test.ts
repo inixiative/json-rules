@@ -125,12 +125,35 @@ describe('a null in a list', () => {
       expect(await rails.run(rule)).toEqual(agree(ids));
     });
 
-  test('read from a bind too, and in an untagged column', async () => {
+  test('is found in Json that may not be a list, where only a list can lack one', async () => {
+    const other = await openRails(`
+UPDATE users SET meta = '["x",null]' WHERE id = 1;
+UPDATE users SET meta = '["x"]' WHERE id = 2;
+UPDATE users SET meta = '"abc"' WHERE id = 3;
+UPDATE users SET meta = '7' WHERE id = 4;`);
+    const meta = (operator: string): Condition =>
+      ({ field: 'meta', operator, value: null }) as Condition;
+    expect(await other.run(meta('contains'))).toEqual(agree([1]));
+    const lacks = await other.run(meta('notContains'));
+    expect([lacks.check, lacks.sql]).toEqual([
+      [2, 5],
+      [2, 5],
+    ]);
+    expect(lacks.prisma).toContain('notContains');
+    // Prisma has no form for the complement of either.
+    for (const [operator, ids] of [
+      ['contains', [2, 3, 4, 5]],
+      ['notContains', [1, 3, 4]],
+    ] as const) {
+      const without = await other.run({ if: meta(operator), then: false } as Condition);
+      expect([without.check, without.sql]).toEqual([[...ids], [...ids]]);
+      expect(without.prisma).toContain('values of other types');
+    }
+  });
+
+  test('is read from a bind too', async () => {
     const rule = { field: 'answers', operator: 'contains', bind: 'item' } as Condition;
     expect(await rails.run(bindRule(rule, { item: null }))).toEqual(agree([1, 3]));
-    const other = await openRails(`UPDATE users SET meta = '["x",null]' WHERE id = 1;`);
-    const meta = { field: 'meta', operator: 'contains', value: null } as Condition;
-    expect(await other.run(meta)).toEqual(agree([1]));
   });
 
   test('in a list column too, where Prisma has no form for it', async () => {
@@ -144,6 +167,13 @@ describe('a null in a list', () => {
       expect(prisma).toContain('A list holding null');
       expect(validateRule(tags, { target: 'toPrisma', map, model: 'User' }).ok).toBe(false);
     }
+  });
+
+  test('and any item, are what validateRule takes where the map declares a list', () => {
+    const ok = (field: string, value: unknown) =>
+      validateRule({ field, operator: 'contains', value } as Condition, { map, model: 'User' }).ok;
+    for (const value of [null, true, 7]) expect(ok('answers', value)).toBe(true);
+    for (const value of [null, 7]) expect(ok('name', value)).toBe(false);
   });
 
   test('a text column still has nothing to look for', async () => {
@@ -289,6 +319,12 @@ describe('a Json column another column decides the type of', () => {
     expect(sql).toContain(`= 'number' AND "t0"."answer" >`);
   });
 
+  test('a number is searched for as it is on a provider with no range over Json', () => {
+    const rule = { all: [kind('seats'), answer('equals', 7)] };
+    const compiled = toPrisma(rule, { lens, datasource: { provider: 'sqlite' } });
+    expect(JSON.stringify(compiled.steps)).toContain('{"answer":{"equals":7}}');
+  });
+
   test('beside its key, a list is looked in for its member alone', async () => {
     const rule = { all: [kind('topics'), answer('contains', 'Pay')] };
     const { where, sql } = await underLens(rule);
@@ -365,28 +401,15 @@ describe('a Json column another column decides the type of', () => {
     expect((await underLens(loose)).where).toContain('string_contains');
   });
 
-  test('a rule may name the type itself, where its key says the same', async () => {
-    const has = answer('contains', 'Pay');
-    const typed = { ...(has as object), coerceType: 'String[]' } as Condition;
-    expect(validateRule(typed).ok).toBe(true);
-    const rule = { all: [kind('topics'), typed] };
-    expect(await rails.run(rule, { lens })).toEqual(agree([2]));
-    for (const refused of [typed, { all: [kind('note'), typed] }, { any: [kind('topics'), typed] }])
-      expect(validateRuleInLens(refused, lens).errors[0]?.code).toBe('invalid_coerce_type');
-    expect(check({ ...(typed as object), field: 'x' } as Condition, { x: 'Payroll' })).not.toBe(
-      true,
-    );
-  });
-
   test('a clamp is typed and checked as a rule is', async () => {
     const under = (where: Condition) => ({ parent: lens, root: { where } });
-    const claimed = {
+    const mistyped = {
       ...(answer('notContains', 'Pay') as object),
-      coerceType: 'String[]',
+      coerceType: 'Int',
     } as Condition;
     for (const where of [
-      claimed,
-      { all: [kind('note'), claimed] },
+      mistyped,
+      { all: [kind('topics'), mistyped] },
       { all: [kind('topics'), answer('startsWith', 'P')] },
     ]) {
       expect(validateNarrowing(under(where)).ok).toBe(false);
@@ -394,7 +417,7 @@ describe('a Json column another column decides the type of', () => {
       expect(() => toPrisma(true, { lens: under(where) })).toThrow();
       expect(() => toSql(true, { lens: under(where) })).toThrow();
     }
-    const held = under({ all: [kind('topics'), claimed] });
+    const held = under({ all: [kind('topics'), answer('notContains', 'Pay')] });
     expect(validateNarrowing(held).ok).toBe(true);
     expect(await rails.run(true, { lens: held })).toEqual(agree([1, 5]));
   });
@@ -406,8 +429,7 @@ describe('a Json column another column decides the type of', () => {
         where: { all: [kind('topics'), { field: 'id', operator: 'greaterThan', value: 0 }] },
       },
     } as LensNarrowing;
-    const typed = { ...(answer('contains', 'Pay') as object), coerceType: 'String[]' } as Condition;
-    expect(await rails.run(typed, { lens: nested })).toEqual(agree([2]));
+    expect(await rails.run(answer('contains', 'Pay'), { lens: nested })).toEqual(agree([2]));
     expect(await rails.run(answer('notContains', 'Payroll'), { lens: nested })).toEqual(
       agree([2, 5]),
     );
@@ -432,6 +454,39 @@ describe('a Json column another column decides the type of', () => {
     );
   });
 
+  test('an array or a sum reads the items its key gives', () => {
+    const codes = (held: string, rule: object) =>
+      validateRuleInLens(
+        { all: [kind(held), { field: 'answer', ...rule } as Condition] },
+        lens,
+      ).errors.map(({ code }) => code);
+    const sum = { aggregate: { mode: 'sum' }, operator: 'greaterThan', value: 5 };
+    expect(codes('topics', { arrayOperator: 'notEmpty' })).toEqual([]);
+    expect(codes('seats', { arrayOperator: 'empty' })).toEqual(['invalid_array_operator']);
+    expect(codes('seats', { field: 'answer.x', arrayOperator: 'empty' })).toEqual(['not_in_lens']);
+    expect(codes('seats', sum)).toEqual(['invalid_array_operator']);
+    expect(codes('topics', sum)).toEqual(['aggregate_kind_mismatch']);
+    const empty = {
+      all: [kind('seats'), { field: 'answer', arrayOperator: 'empty' }],
+    } as Condition;
+    expect(() => toPrisma(empty, { lens })).toThrow('not a list');
+    expect(() => toSql(empty, { lens })).toThrow('not a list');
+  });
+
+  test('a column of an outer row is checked too', () => {
+    const related = { parent: lens, root: { relations: { posts: {} } } };
+    const code = (rule: object) =>
+      validateRuleInLens(
+        { field: 'posts', arrayOperator: 'any', condition: rule } as Condition,
+        related,
+      ).errors[0]?.code;
+    expect(code({ field: '$$.topics', operator: 'startsWith', value: 'P' })).toBe(
+      'operator_kind_mismatch',
+    );
+    expect(code({ field: '$$.topics', operator: 'contains', value: 3 })).toBe('invalid_value');
+    expect(code({ field: '$$.topics', operator: 'contains', value: 'P' })).toBeUndefined();
+  });
+
   test('a key held in one arm says nothing of another', async () => {
     const has = answer('contains', 'Pay');
     const rule = { any: [{ all: [kind('topics'), has] }, has] };
@@ -439,14 +494,9 @@ describe('a Json column another column decides the type of', () => {
     expect(await rails.run(rule, { lens })).toEqual(agree([2, 3]));
   });
 
-  test('a list type on any other column is refused', () => {
-    for (const field of ['name', 'tags', 'meta']) {
-      const rule = { field, operator: 'contains', value: 'a', coerceType: 'String[]' } as Condition;
-      expect(validateRuleInLens(rule, lens).errors[0]?.code).toBe('invalid_coerce_type');
-      expect(() => toPrisma(rule, { lens })).toThrow();
-      expect(() => toPrisma(rule, { map, model: 'User' })).toThrow('String[]');
-      expect(() => toSql(rule, { map, model: 'User' })).toThrow('String[]');
-    }
+  test('a rule never names a list type itself', () => {
+    const typed = { ...(answer('contains', 'a') as object), coerceType: 'String[]' };
+    expect(validateRule(typed).errors[0]?.code).toBe('invalid_coerce_type');
   });
 
   test('a type its key does not give, and a path into a known type, are refused', () => {
@@ -459,15 +509,13 @@ describe('a Json column another column decides the type of', () => {
     expect(code({ field: 'answer.length', operator: 'equals', value: 2 })).toBe('not_in_lens');
     const inside = { field: 'answer.sub', operator: 'contains', value: 'a' };
     expect(code(inside, 'unlisted')).toBeUndefined();
-    expect(code({ ...inside, coerceType: 'String[]' }, 'unlisted')).toBe('invalid_coerce_type');
     expect(code({ field: 'answer', dateOperator: 'isToday' })).toBe('operator_kind_mismatch');
   });
 
   test("a later layer's where reads a key held above it", () => {
     const above = { parent: lens, root: { where: kind('topics') } };
     const layer = (where: Condition) => validateNarrowing({ parent: above, root: { where } });
-    const notHeld = { ...(answer('notContains', 'HR') as object), coerceType: 'String[]' };
-    expect(layer(notHeld as Condition).errors).toEqual([]);
+    expect(layer(answer('notContains', 'HR')).errors).toEqual([]);
     expect(layer(answer('greaterThan', 5)).errors[0]?.code).toBe('operator_kind_mismatch');
   });
 
@@ -484,9 +532,8 @@ describe('a Json column another column decides the type of', () => {
       parent: lens,
       root: { where: kind('topics'), sources: { name: where } },
     });
-    const notHeld = { ...(answer('notContains', 'HR') as object), coerceType: 'String[]' };
-    expect(validateNarrowing(layer(notHeld as Condition)).errors).toEqual([]);
-    expect(toSourceQueries(layer(notHeld as Condition))).toHaveLength(1);
+    expect(validateNarrowing(layer(answer('notContains', 'HR'))).errors).toEqual([]);
+    expect(toSourceQueries(layer(answer('notContains', 'HR')))).toHaveLength(1);
     const misfit = validateNarrowing(layer(answer('greaterThan', 5))).errors;
     expect(misfit.map(({ path }) => path)).toEqual(['root.sources.name']);
   });

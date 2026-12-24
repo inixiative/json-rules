@@ -3,18 +3,16 @@ import { parseDateValue, resolveDateConfig } from './date';
 import { DEFAULT_ZONE } from './dateExpr';
 import { resolveCaseInsensitive, resolveFuzzy } from './engineGlobals';
 import { isEqualValue } from './equal';
+import { isNullItemTest } from './fieldMap/shape';
 import { fuzzyContains } from './fuzzy';
 import { bigIntToNumber, isOrderedValue, orderPair, readOrderedPair, readSet } from './number';
 import { addOffset, offsetAmount } from './offset';
 import { Operator } from './operator';
 import {
-  CONTAINS_OPERATORS,
-  coerceTypeKind,
   DATE_RANGE_OPERATORS,
   EQUALITY_OPERATORS,
   type FieldKind,
   HOLDS_ON_ABSENT_OPERATORS,
-  isJsonListKind,
   NEGATED_OPERATORS,
   NO_VALUE_OPERATORS,
   NUMERIC_KINDS,
@@ -55,7 +53,7 @@ const hasNullOffset = (offset: unknown): boolean =>
  * arithmetic never do: a date rule with a missing operand, partial-null range, or null offset; or
  * a field rule whose ordered, string, pattern, set, or range comparison reads nothing (or a range
  * missing an end), or whose offset moved nothing. `equals` / `notEquals` against a plain null stay
- * the is-null sentinel.
+ * the is-null sentinel. `contains` / `notContains` against null still finds a list's null items.
  */
 export const hasNoOperand = (
   rule: (Pick<Rule, 'operator'> | Pick<DateRule, 'dateOperator'>) & { offset?: unknown },
@@ -189,11 +187,9 @@ export const checkField = (
     (read === undefined || (hasPath(condition) && readPath(condition.path, scopes) === undefined))
   )
     return condition.error || `${condition.field} is unknown`;
-  const isMisread = isJsonListKind(condition.coerceType) && !Array.isArray(read);
-  const raw = isMisread ? null : (read ?? null);
+  const raw = read ?? null;
   // A Date compares as DateTime even unstamped, as the compilers read a DateTime column.
-  const kind =
-    coerceTypeKind(condition.coerceType) ?? (raw instanceof Date ? 'DateTime' : undefined);
+  const kind = condition.coerceType ?? (raw instanceof Date ? 'DateTime' : undefined);
   // Only a DateTime coercion reads the zone.
   const zone =
     kind === 'DateTime'
@@ -215,11 +211,8 @@ export const checkField = (
 
   // A list may hold null, so there a null is an item to look for; one read off another field is absent.
   const asksForNullItem =
-    value === null &&
-    condition.offset === undefined &&
     !hasPath(condition) &&
-    CONTAINS_OPERATORS.includes(condition.operator) &&
-    Array.isArray(fieldValue);
+    isNullItemTest(condition, value, Array.isArray(fieldValue) ? 'list' : undefined);
   if (needsValue && !asksForNullItem && hasNoOperand(condition, value)) {
     if (NEGATED_OPERATORS.includes(condition.operator) && fieldValue == null) return true;
     return condition.error || `${condition.field} has no comparison value`;

@@ -4,13 +4,7 @@ import { noCompiledForm, unknownOperator } from '../errors';
 import { isJsonEntry } from '../fieldMap/entry';
 import { comparesText } from '../fieldMap/shape';
 import { fieldEntry } from '../fieldMap/walk';
-import {
-  CONTAINS_OPERATORS,
-  catalogEntry,
-  getValueShape,
-  isJsonListKind,
-  SET_OPERATORS,
-} from '../operatorCatalog';
+import { CONTAINS_OPERATORS, catalogEntry, getValueShape, SET_OPERATORS } from '../operatorCatalog';
 import { fieldScopeRef } from '../scope';
 import { columnCompare, columnCompareError } from '../toPrisma/columnRef';
 import {
@@ -58,7 +52,7 @@ export const validateFieldRule = (
       `Operator '${operator}' is not supported by ${context.target}()`,
     );
 
-  if (!isJsonListKind(rule.coerceType)) validateCoerceTypeName(rule, path, context);
+  validateCoerceTypeName(rule, path, context);
 
   const shape = getValueShape(operator, 'field');
 
@@ -113,6 +107,11 @@ export const validateFieldRule = (
 
   // A rawWhere leaf compiles as SQL.
   const target = terminal ? 'toSql' : context.target;
+  // A list the map declares holds items of any kind, null included.
+  if (CONTAINS_OPERATORS.includes(operator) && hasField) {
+    const entry = fieldEntry(rule.field as string, context.map, model);
+    if (entry && (entry.isList || isJsonEntry(entry))) return;
+  }
   validateValueShape(shape, rule.value, operator, `${path}.value`, context, target);
 };
 

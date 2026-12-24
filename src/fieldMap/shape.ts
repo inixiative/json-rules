@@ -1,7 +1,7 @@
-import { listCoerceTypeMisplaced, relationsNotValue } from '../errors';
-import { CONTAINS_OPERATORS, FieldKind, isFieldKind, isJsonListKind } from '../operatorCatalog';
+import { relationsNotValue } from '../errors';
+import { CONTAINS_OPERATORS, FieldKind, isFieldKind } from '../operatorCatalog';
 import type { Rule } from '../types';
-import { isJsonEntry, jsonTypeOf } from './entry';
+import { holdsJsonList, isJsonEntry } from './entry';
 import type { FieldMapEntry } from './types';
 import type { MapWalkResult } from './walk';
 
@@ -36,8 +36,8 @@ export const fieldShape = (
   if (walk.entry.kind === 'object') return walk.entry.isList ? 'relations' : 'relation';
   if (walk.entry.isList) return 'list';
   if (walk.entry.kind === 'enum') return 'enum';
-  const json = jsonTypeOf(walk.entry, coerceType);
-  if (json) return json.isList ? 'json-list' : 'json-scalar';
+  const isJsonList = holdsJsonList(walk.entry, coerceType);
+  if (isJsonList !== null) return isJsonList ? 'json-list' : 'json-scalar';
   return kindShape(walk.entry.type);
 };
 
@@ -58,7 +58,7 @@ export const acceptsEmptyString = (
   coerceType: Rule['coerceType'],
   entry: FieldMapEntry | undefined,
 ): boolean => {
-  if (entry && isJsonEntry(entry)) return !jsonTypeOf(entry, coerceType)?.isList;
+  if (entry && isJsonEntry(entry)) return !holdsJsonList(entry, coerceType);
   if (entry) return entry.kind === 'scalar' && entry.type === 'String';
   return coerceType === undefined || coerceType === 'String' || coerceType === 'Json';
 };
@@ -117,17 +117,12 @@ export const comparesText = (shape: FieldShape | undefined, operand: unknown): b
 const holdsString = (v: unknown): boolean =>
   typeof v === 'string' || (Array.isArray(v) && v.some(holdsString));
 
-/** A rule's field shape from an already-computed walk. A list `coerceType` names what a Json column
- *  holds: anywhere else no rail could honor it. */
+/** A rule's field shape from an already-computed walk. */
 export const ruleShapeOfWalk = (
   walk: MapWalkResult | undefined,
   coerceType: Rule['coerceType'],
 ): FieldShape => {
   const shape = fieldShape(walk, coerceType);
-  if (isJsonListKind(coerceType)) {
-    if (shape !== 'json-list') throw listCoerceTypeMisplaced(coerceType);
-    return shape;
-  }
   return shape === 'unknown' && coerceType !== undefined ? kindShape(coerceType) : shape;
 };
 

@@ -132,7 +132,10 @@ export const buildJsonComparison = (
     case Operator.contains:
       return contains(value);
     case Operator.notContains:
-      return not(contains(value));
+      // A null is an item to be without: only a list, or nothing at all, is.
+      return value === null
+        ? orNull(j, `(${type} = 'array' AND NOT (${contains(value)}))`)
+        : not(contains(value));
     case Operator.startsWith:
       return like(`${escapeLikePattern(String(value))}%`);
     case Operator.endsWith:

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { LensFieldMap } from '../src/fieldMap/types';
-import { assertValidFieldMaps } from '../src/fieldMap/validate';
+import { assertValidFieldMaps, validateFieldMaps } from '../src/fieldMap/validate';
 
 describe('validateFieldMaps', () => {
   test('passes for clean set', () => {
@@ -132,4 +132,33 @@ describe('assertValidFieldMaps — a single map', () => {
     };
     expect(() => assertValidFieldMaps({ maps: { fieldMap: fm } })).toThrow(/fieldMap:FanUser/);
   });
+});
+
+test('jsonTypes names tagged columns and types JSON holds', () => {
+  const errors = (types: object) =>
+    validateFieldMaps({
+      maps: {
+        app: {
+          models: {
+            Setting: {
+              fields: {
+                key: { kind: 'scalar', type: 'String' },
+                value: { kind: 'scalar', type: 'Json', annotations: { json: { typeBy: 'key' } } },
+                picks: {
+                  kind: 'scalar',
+                  type: 'Json',
+                  annotations: { jsonArray: { typeBy: 'key' } },
+                },
+              },
+            },
+          },
+          jsonTypes: types,
+        },
+      },
+    } as never).errors.map(({ path }) => path);
+  expect(errors({ Setting: { value: { a: 'String[]' }, picks: { a: 'String' } } })).toEqual([]);
+  expect(errors({ Settng: { value: { a: 'String' } } })).toEqual(['app:Settng.value']);
+  expect(errors({ Setting: { key: { a: 'String' } } })).toEqual(['app:Setting.key']);
+  expect(errors({ Setting: { value: { a: 'Text' } } })).toEqual(['app:Setting.value.a']);
+  expect(errors({ Setting: { picks: { a: 'String[]' } } })).toEqual(['app:Setting.picks.a']);
 });

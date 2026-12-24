@@ -34,11 +34,14 @@ export const equalityFilter = (
   value: unknown,
   mode: { mode?: 'insensitive' },
   shape: FieldShape,
+  options: ToPrismaOptions | undefined,
 ): PrismaWhere => {
   // why: Prisma adds "holds a number" to a Json range and not to `equals`, and Postgres uses an index
   // over the numbers only where the query says so.
-  if (key === 'equals' && shape === 'json-scalar' && typeof value === 'number')
-    return { gte: value, lte: value };
+  if (key === 'equals' && shape === 'json-scalar' && typeof value === 'number') {
+    const provider = prismaProvider(options?.datasource?.provider);
+    if (provider === 'postgresql' || provider === 'cockroachdb') return { gte: value, lte: value };
+  }
   if (mode.mode && isJsonShape(shape) && Array.isArray(value)) {
     throw noCompiledForm(
       'toPrisma',
@@ -122,11 +125,11 @@ export const comparisonFilterWithValue = (
   switch (rule.operator) {
     case Operator.equals: {
       const v = value ?? nullOf(shape);
-      return equalityFilter('equals', v, ci(v), shape);
+      return equalityFilter('equals', v, ci(v), shape, options);
     }
     case Operator.notEquals: {
       const v = value ?? nullOf(shape);
-      return equalityFilter('not', v, ci(v), shape);
+      return equalityFilter('not', v, ci(v), shape, options);
     }
     // A field's set membership is built by buildFieldRule; an aggregate's `having` takes it here.
     case Operator.in:

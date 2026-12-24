@@ -156,6 +156,10 @@ const QUERY_MODE_PROVIDERS: ReadonlySet<PrismaProvider> = new Set([
 export const supportsQueryMode = (provider: PrismaProvider): boolean =>
   QUERY_MODE_PROVIDERS.has(provider);
 
+/** Whether Prisma takes `gte` / `lte` on a whole Json column. */
+export const supportsJsonRange = (provider: PrismaProvider): boolean =>
+  provider === 'postgresql' || provider === 'cockroachdb';
+
 // A rule's explicit flag wins; otherwise fall back to the engine-global default.
 export const resolveCaseInsensitive = (ruleFlag?: boolean): boolean =>
   ruleFlag ?? engineGlobals.get('jsonRules.string.caseInsensitive');

@@ -148,6 +148,32 @@ export const prismaMap = {
           isId: false,
           isUnique: false,
         },
+        answer: {
+          kind: 'scalar',
+          type: 'Json',
+          isRequired: false,
+          isList: false,
+          isId: false,
+          isUnique: false,
+          annotations: {
+            json: {
+              typeBy: 'kind',
+            },
+          },
+        },
+        answers: {
+          kind: 'scalar',
+          type: 'Json',
+          isRequired: false,
+          isList: false,
+          isId: false,
+          isUnique: false,
+          annotations: {
+            jsonArray: {
+              type: 'Boolean?',
+            },
+          },
+        },
         createdAt: {
           kind: 'scalar',
           type: 'DateTime',
@@ -162,6 +188,14 @@ export const prismaMap = {
           isRequired: true,
           isList: false,
           isId: true,
+          isUnique: false,
+        },
+        kind: {
+          kind: 'scalar',
+          type: 'String',
+          isRequired: false,
+          isList: false,
+          isId: false,
           isUnique: false,
         },
         meta: {
@@ -197,6 +231,19 @@ export const prismaMap = {
           isId: false,
           isUnique: false,
         },
+        picks: {
+          kind: 'scalar',
+          type: 'Json',
+          isRequired: false,
+          isList: false,
+          isId: false,
+          isUnique: false,
+          annotations: {
+            jsonArray: {
+              typeBy: 'kind',
+            },
+          },
+        },
         posts: {
           kind: 'object',
           type: 'Post',
@@ -229,6 +276,32 @@ export const prismaMap = {
           isList: true,
           isId: false,
           isUnique: false,
+        },
+        topics: {
+          kind: 'scalar',
+          type: 'Json',
+          isRequired: false,
+          isList: false,
+          isId: false,
+          isUnique: false,
+          annotations: {
+            jsonArray: {
+              type: 'String',
+            },
+          },
+        },
+        visits: {
+          kind: 'scalar',
+          type: 'Json',
+          isRequired: false,
+          isList: false,
+          isId: false,
+          isUnique: false,
+          annotations: {
+            jsonArray: {
+              type: 'DateTime',
+            },
+          },
         },
       },
     },

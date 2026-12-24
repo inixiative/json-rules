@@ -1,3 +1,4 @@
+import { typeJsonRules } from '../lens/typeJsonRules';
 import type { Condition } from '../types';
 import { validateCondition } from './condition';
 import { newContext } from './context';
@@ -32,6 +33,12 @@ export const validateRule = (
         : condition,
       context,
     );
+  const { target, map } = context;
+  if (target !== 'check' && map && options.model && context.errors.length === 0) {
+    const from = { mapName: '', modelName: options.model, relPath: [] };
+    const { issues } = typeJsonRules(condition as Condition, { '': map }, from, target);
+    context.errors.push(...issues);
+  }
   return validationResult(context.errors);
 };
 

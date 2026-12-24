@@ -1,8 +1,8 @@
 import { resolveDateConfig } from '../date';
 import type { ResolvedDateConfig } from '../dateExpr';
 import { noCompiledForm } from '../errors';
-import { holdsKnownType } from '../fieldMap/entry';
 import { fieldShape, isJsonShape } from '../fieldMap/shape';
+import { readsKnownType } from '../lens/typeJsonRules';
 import { type Settle, settleWith } from '../negate';
 import { ORDERED_OPERATORS } from '../operatorCatalog';
 import { checkOnlyScopeRef, parseScopeRef } from '../scope';
@@ -60,7 +60,7 @@ export const settleLeaf = (options?: ToPrismaOptions): Settle => {
       !('aggregate' in leaf) &&
       typeof leaf.operator === 'string' &&
       ORDERED_OPERATORS.includes(leaf.operator) &&
-      !holdsKnownType(leaf)
+      !readsKnownType(leaf)
     ) {
       const shape = fieldShape(walkField(String(leaf.field), options));
       if (isJsonShape(shape))

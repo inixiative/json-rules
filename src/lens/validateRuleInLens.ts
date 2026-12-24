@@ -311,8 +311,7 @@ export const validateAndNarrowRule = (
     // A clamp may hold the key a Json column's type reads, so types are checked once it is in.
     if (narrowed !== undefined)
       issues.push(
-        ...typeJsonRules(narrowed, policy.lens.maps, anchorVisit(policy.lens), { compiles: false })
-          .issues,
+        ...typeJsonRules(narrowed, policy.lens.maps, anchorVisit(policy.lens), 'check').issues,
       );
     return { gate: validationResult(issues), narrowed };
   } catch (error) {

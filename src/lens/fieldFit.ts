@@ -5,10 +5,9 @@ import { entryKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import {
   CONTAINS_OPERATORS,
-  EQUALITY_OPERATORS,
   FieldKind,
+  LIST_OPERATORS,
   leafCatalogEntry,
-  NO_VALUE_OPERATORS,
   NUMERIC_KINDS,
   SET_OPERATORS,
   SINGLE_VALUE_SHAPES,
@@ -33,7 +32,7 @@ const NUMERIC_STRING = /^-?\d+(\.\d+)?$/;
 // What a literal must be to compare against a column of each kind — JSON values only, the
 // ones every rail accepts. Json and Bytes carry no value-taking
 // operator the catalog allows, so any passes.
-const LITERAL_FIT: Record<FieldKind, { expected: string; fits: (v: unknown) => boolean }> = {
+export const LITERAL_FIT: Record<FieldKind, { expected: string; fits: (v: unknown) => boolean }> = {
   String: { expected: 'a string', fits: (v) => typeof v === 'string' },
   Enum: { expected: 'a string', fits: (v) => typeof v === 'string' },
   Int: { expected: 'an integer', fits: Number.isSafeInteger },
@@ -142,49 +141,39 @@ export const leafFitViolations = (
     }));
 };
 
-const LIST_OPERATORS: readonly string[] = [
-  ...CONTAINS_OPERATORS,
-  ...EQUALITY_OPERATORS,
-  ...SET_OPERATORS,
-  ...NO_VALUE_OPERATORS,
-];
-
 /** Operator and value against what a Json column holds: one value, or a list, which `contains` tests
  *  for an item and `equals` compares whole. */
 export const jsonFitViolations = (
   cond: Rule | DateRule,
-  { type, isList }: { type?: FieldKind; isList: boolean },
+  { type = FieldKind.Json, isList }: { type?: FieldKind; isList: boolean },
 ): ValidationIssue[] => {
   if (!isList) return leafFitViolations(cond, type);
-  const path = cond.field;
   const operator = 'operator' in cond ? cond.operator : cond.dateOperator;
-  if (!LIST_OPERATORS.includes(operator))
-    return [
-      {
-        path,
-        code: 'operator_kind_mismatch',
-        message: `operator '${operator}' does not apply to the list '${path}'; test an item with 'contains'`,
-      },
-    ];
-  const { value } = cond as { value?: unknown };
-  if (value === undefined || value === null) return [];
-  const isItem = CONTAINS_OPERATORS.includes(operator);
-  const fits = isItem
-    ? type === undefined || LITERAL_FIT[type].fits(value)
-    : [value]
-        .flat(SET_OPERATORS.includes(operator) ? 1 : 0)
-        .every((v) => v === null || Array.isArray(v));
-  if (fits) return [];
-  const expected = isItem
-    ? `an item: ${LITERAL_FIT[type as FieldKind].expected}`
-    : `the whole list; test an item with 'contains'`;
-  return [
-    {
-      path,
-      code: 'invalid_value',
-      message: `value ${show(value)} does not fit the list '${path}' (expected ${expected})`,
-    },
+  const { field, value } = cond as Rule;
+  const refuse = (code: ValidationIssue['code'], message: string) => [
+    { path: field, code, message },
   ];
+  if (!LIST_OPERATORS.includes(operator))
+    return refuse(
+      'operator_kind_mismatch',
+      `operator '${operator}' does not apply to the list '${field}'; test an item with 'contains'`,
+    );
+  if (value === undefined || value === null) return [];
+  const { expected, fits } = LITERAL_FIT[type];
+  if (CONTAINS_OPERATORS.includes(operator))
+    return fits(value)
+      ? []
+      : refuse(
+          'invalid_value',
+          `value ${show(value)} does not fit an item of the list '${field}' (expected ${expected})`,
+        );
+  const lists = SET_OPERATORS.includes(operator) && Array.isArray(value) ? value : [value];
+  return lists.every((v) => v === null || Array.isArray(v))
+    ? []
+    : refuse(
+        'invalid_value',
+        `'${operator}' compares the whole list '${field}', not ${show(value)}; test an item with 'contains'`,
+      );
 };
 
 /** An array operator iterates its field, so the field must be a list: a to-many relation or

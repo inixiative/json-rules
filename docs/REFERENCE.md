@@ -935,7 +935,8 @@ Every type takes the emptiness and existence operators. The negations, and `in` 
   works in `check()` and throws in `toPrisma` and `toSql`, on a single date and a list of them.
 - **A list may hold null,** and `equals: [true, null]` compares the whole list. `contains: null` has
   nothing to look for, as on any field.
-- **A case-insensitive `contains` on a list has no Prisma form** and throws.
+- **Two searches have no Prisma form** and throw: a case-insensitive `contains` on a list, and
+  `notContains`, `notStartsWith` or `notEndsWith` on text.
 - **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. No rule asks
   whether some item is greater than a number.
 - **The app must save values of the type it lists.** `check()` reads the row as it is.

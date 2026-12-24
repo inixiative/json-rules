@@ -46,7 +46,7 @@ const typeForCompile = (
   const map = resolveFieldMap(options?.map, options?.mapName, rail);
   if (!map || !options?.model) return condition;
   const from = { mapName: '', modelName: options.model, relPath: [] };
-  const { typed, issues } = typeJsonRules(condition, { '': map }, from, { compiles: true });
+  const { typed, issues } = typeJsonRules(condition, { '': map }, from, rail);
   if (issues.length) throw new Error(`${rail}: ${issues.map((e) => e.message).join('; ')}`);
   return typed;
 };

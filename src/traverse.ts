@@ -94,7 +94,8 @@ export const someCondition = <S = undefined>(
 
 // Rewrite twin. `rewrite` sees a shallow clone before its children rebuild (pre-order, so a
 // substitution's own children are still walked); `after` sees it once they have (to wrap it
-// without walking the wrapper); `arms` gives a logical node's children their scope. Never mutates the input, and returns it when nothing changed.
+// without walking the wrapper); `arms` gives a logical node's children their scope. Never mutates
+// the input, and returns it when nothing changed.
 export const mapCondition = <S = undefined>(
   condition: Condition,
   opts: {

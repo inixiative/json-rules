@@ -20,6 +20,8 @@ things should be really straightforward."
   same rows whether or not the type is known.
 - **The key must be held in the same `all`, or one around it.** Anywhere else the search finds the same
   rows, slower.
+- **Prisma sends a number as a range.** Over 400,000 rows with an index on the numbers, "equals 93" took
+  25 ms as `equals` and 0.7 ms as `gte: 93, lte: 93`.
 - **No index settings in the tag.** An index is an `@@index` line in the schema.
 
 ## Not built

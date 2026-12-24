@@ -1,7 +1,13 @@
 import { compileFieldLiteral } from '../compileLiteral';
-import { prismaProvider, resolveCaseInsensitive, supportsQueryMode } from '../engineGlobals';
+import {
+  prismaProvider,
+  resolveCaseInsensitive,
+  supportsJsonRange,
+  supportsQueryMode,
+} from '../engineGlobals';
 import { assertNotFuzzy, assertOrderableOperand, noCompiledForm } from '../errors';
 import { comparesText, type FieldShape, isJsonShape, ruleShapeOfWalk } from '../fieldMap/shape';
+import { readsKnownType } from '../lens/typeJsonRules';
 import { orderPair, readPair } from '../number';
 import { Operator } from '../operator';
 import { comparatorOf, ORDERED_OPERATORS } from '../operatorCatalog';
@@ -109,6 +115,11 @@ export const comparisonFilterWithValue = (
   switch (rule.operator) {
     case Operator.equals: {
       const v = value ?? nullOf(shape);
+      // why: Prisma adds "holds a number" to a Json range and not to `equals`, and Postgres uses an
+      // index over the numbers only where the query says so.
+      const provider = prismaProvider(options?.datasource?.provider);
+      if (typeof v === 'number' && readsKnownType(rule) && supportsJsonRange(provider))
+        return { gte: v, lte: v };
       return equalityFilter('equals', v, ci(v), shape);
     }
     case Operator.notEquals: {

@@ -1,11 +1,11 @@
-import { type JsonTag, type JsonType, own, parseJsonType } from '@inixiative/field-map';
+import { type JsonTag, type JsonType, jsonTagOf, own, parseJsonType } from '@inixiative/field-map';
 import { isPlainObject } from 'es-toolkit';
 import { resolveCaseInsensitive } from '../engineGlobals';
-import { HOLDS_LIST, jsonTagOfEntry } from '../fieldMap/entry';
+import { isExistenceTest } from '../field';
 import type { FieldMapSet } from '../fieldMap/types';
 import { type MapStep, type MapVisit, visitBelow, walkMaps } from '../fieldMap/walk';
 import { Operator } from '../operator';
-import { NO_VALUE_OPERATORS } from '../operatorCatalog';
+import type { RuleTarget } from '../operatorCatalog';
 import { formatPathSegments, pathSegments } from '../scope';
 import { conditionShape, conjuncts, mapCondition } from '../traverse';
 import type { Condition, DateRule, Rule } from '../types';
@@ -13,6 +13,14 @@ import type { ValidationIssue } from '../validation';
 import { jsonFitViolations } from './fieldFit';
 
 type Maps = FieldMapSet['maps'];
+
+/** On a rule whose Json column holds one known type in every row it reads: whether that is a list. */
+const READS_LIST = Symbol('readsList');
+
+export const readsKnownType = (rule: object): boolean => READS_LIST in rule;
+
+export const readsList = (rule: { [READS_LIST]?: boolean } | object): boolean =>
+  READS_LIST in rule && rule[READS_LIST] === true;
 
 /** The model a rule reads, and what the `equals` rules beside it, or around it, hold each field to. */
 type Scope = { visit: MapVisit; held: ReadonlyMap<string, string> };
@@ -27,9 +35,10 @@ export const typeJsonRules = (
   condition: Condition,
   maps: Maps,
   from: MapVisit,
-  { compiles }: { compiles: boolean },
+  target: RuleTarget,
 ): { typed: Condition; issues: ValidationIssue[] } => {
   const issues: ValidationIssue[] = [];
+  // What isn't a rule is the compiler's to refuse, by name.
   if (!isPlainObject(condition)) return { typed: condition, issues };
   const typed = mapCondition<Scope>(
     condition,
@@ -38,17 +47,17 @@ export const typeJsonRules = (
         if (!['field', 'date'].includes(conditionShape(node) as string)) return node;
         const rule = node as unknown as Rule | DateRule;
         const step = lastStep(rule.field, scope.visit, maps);
-        const tag = jsonTagOfEntry(step?.entry);
+        const tag = step?.entry?.kind === 'scalar' ? jsonTagOf(step.entry) : null;
         const type = step && tag && typeOfRows(tag, step, rule.field, scope.held, maps);
         if (!type) return node;
         issues.push(...jsonFitViolations(rule, type));
-        if (compiles && type.type === 'DateTime' && comparesValue(rule))
+        if (target !== 'check' && type.type === 'DateTime' && !isExistenceTest(rule as Rule))
           issues.push({
             path: rule.field,
             code: 'unsupported_target',
             message: `'${rule.field}' holds dates in JSON, as text the database can't compare as dates; use check(), or a DateTime column`,
           });
-        return { ...node, [HOLDS_LIST]: type.isList };
+        return { ...node, [READS_LIST]: type.isList };
       },
       arms: (node, { visit, held }) => ({ visit, held: heldBeside(node as Condition, held) }),
       below: (node, { visit }) => {
@@ -96,6 +105,3 @@ const heldBeside = (group: Condition, outer: Scope['held']): Scope['held'] => {
   }
   return held;
 };
-
-const comparesValue = (rule: Rule | DateRule): boolean =>
-  'dateOperator' in rule || !(NO_VALUE_OPERATORS.includes(rule.operator) || rule.value === null);

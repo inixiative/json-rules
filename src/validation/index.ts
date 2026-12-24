@@ -35,7 +35,7 @@ export const validateRule = (
   const { target, map } = context;
   if (target !== 'check' && map && options.model && context.errors.length === 0) {
     const from = { mapName: '', modelName: options.model, relPath: [] };
-    const { issues } = typeJsonRules(condition as Condition, { '': map }, from, { compiles: true });
+    const { issues } = typeJsonRules(condition as Condition, { '': map }, from, target);
     context.errors.push(...issues);
   }
   return validationResult(context.errors);

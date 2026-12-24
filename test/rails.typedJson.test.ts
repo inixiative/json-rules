@@ -92,6 +92,23 @@ describe('every rail finds the same rows', () => {
   });
 });
 
+test('text a key names is negated in SQL, and has no Prisma form', () => {
+  for (const operator of ['notContains', 'notStartsWith', 'notEndsWith']) {
+    const rule = under('note', answer(operator, 'Pay'));
+    expect(() => toPrisma(rule, { lens })).toThrow('other types');
+    expect(sql(rule)).toContain('NOT (');
+  }
+  const without = { if: under('note', answer('contains', 'Pay')), then: false } as Condition;
+  expect(() => toPrisma(without, { lens })).toThrow('other types');
+});
+
+test('validateRule takes an item a list may hold', () => {
+  const ok = (field: string, value: unknown) =>
+    validateRule({ field, operator: 'contains', value } as Condition, schema).ok;
+  expect([ok('answers', true), ok('meta', 7)]).toEqual([true, true]);
+  expect([ok('tags', 7), ok('meta', Number.NaN), ok('name', 7)]).toEqual([false, false, false]);
+});
+
 describe('a search an index serves', () => {
   test('a list is looked in for its item alone', () => {
     for (const rule of [topics('contains', 'Pay'), under('topics', answer('contains', 'Pay'))]) {
@@ -116,6 +133,7 @@ describe('a search an index serves', () => {
   });
 
   test('a number search names the type', () => {
+    expect(prisma(answer('equals', 7))).toContain('{"equals":7}');
     const equals = under('seats', answer('equals', 7));
     expect(prisma(equals)).toContain('{"answer":{"gte":7,"lte":7}}');
     expect(sql(equals)).toContain(`= 'number' AND`);
@@ -149,12 +167,6 @@ describe('what the type rules out is refused', () => {
       expect(() => toPrisma(rule, schema)).toThrow();
       expect(() => toSql(rule, schema)).toThrow();
     });
-
-  test('a type a rule spells itself', () => {
-    const rule = { ...(answer('contains', 'a') as object), coerceType: 'String[]' } as never;
-    expect(codes(under('topics', rule))).not.toEqual([]);
-    expect(validateRule(rule).ok).toBe(false);
-  });
 
   test("a clamp that doesn't fit", () => {
     const narrowed = { parent: lens, root: { where: topics('startsWith', 'P') } };

@@ -35,7 +35,7 @@ export const readScopeRef = <S>(
   return { scope: scopes[scopes.length - parsed.depth], path: parsed.path };
 };
 
-const SEGMENT = /\[(\d+)\]|\[(["'])(.*?)\2\]|([^.[\]]+)/g;
+const SEGMENT = /\[(\d+)\]|\[(["'])(.*?)\2\]|([^.[\]]+)/gs;
 
 /** The keys a path reads, in order, as `check()` reads them: dotted names, bracket indices and
  *  quoted keys (`ids[1]` → `['ids', '1']`, `meta["a.b"]` → `['meta', 'a.b']`). `''` is `['']`. */
@@ -47,6 +47,14 @@ export const pathSegments = (path: string): string[] => {
       return path.split('.');
   }
   return [...path.matchAll(SEGMENT)].map((m) => m[1] ?? m[3] ?? m[4]);
+};
+
+/** The segments of a field a compiler writes: it needs a column, and dots and brackets alone (`.`,
+ *  `[]`) name none. */
+export const fieldSegments = (field: string): string[] => {
+  const segments = pathSegments(field);
+  if (segments.length === 0) throw new Error(`Field '${field}' names no column`);
+  return segments;
 };
 
 /** The path that reads these keys: `pathSegments` back again. A key a dotted name can't spell is

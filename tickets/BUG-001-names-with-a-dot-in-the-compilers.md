@@ -1,6 +1,8 @@
 # BUG-001: names with a dot in `toSql` and `toPrisma`
 
-**Status:** open. The Json key in `toSql` is a wrong answer, not an error: do it first.
+**Status:** done (4.15.7). Fixing it found three more wrong answers of the same kind: `meta.list[0]`
+read nothing in `toSql`, the SQL written for `rawWhere` had both Json bugs, and `org["code"]` with
+`exists` matched every row in `toPrisma`.
 
 Found 2026-12-23 while splitting `src/lens/policy.ts` (#94). A key with a dot in its name is written
 in brackets: `settings["billing.closed"]`, `["full.name"]`, `["home.org"].name`. `check()` reads all

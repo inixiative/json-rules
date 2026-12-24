@@ -104,6 +104,7 @@ Error is a rule-shape problem the validators report (`validateRule`).
 | --- | --- | --- |
 | traverse a condition tree / structural key | `src/traverse.ts` (`visitCondition`, `someCondition`, `mapCondition`, `elementRefs`, `valueRefs`, `canonicalKey`) | No `'all' in` / `.all.map(` descent elsewhere — except the evaluators and compilers, whose descent is their semantics. |
 | read a field-map record | `@inixiative/field-map` (`own`, `modelOf`, `fieldOf`) | No `.models[` / `.fields[` / `.maps[` read anywhere in json-rules: own-property only. |
+| split a path into its segments | `src/scope.ts` (`pathSegments`; `fieldSegments` refuses a field that names no column) | No `.split('.')` elsewhere. |
 | read a path, a row by key; write keys back as one path | `src/scope.ts` (`readOwnPath`, `readPath`; `formatPathSegments` brackets a key where it needs it) | No `get` / `has` / `keyBy` / `groupBy` / `property` from `es-toolkit`, `es-toolkit/compat`, or `lodash-es`: read own properties through `src/scope.ts`. |
 | read a binding | `src/valueSource.ts`, `src/bindings.ts` | `Object.hasOwn(bindings` only there. |
 | walk a field path | `src/fieldMap/walk.ts` (`walkMaps`, under `walkFieldPath`, `resolvePolicyPath` and `relationHops`) | No hand-split path walked against a map elsewhere. |

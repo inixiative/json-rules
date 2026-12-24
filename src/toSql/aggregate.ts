@@ -1,11 +1,12 @@
 import { aggregateModeNotCompiled, unknownAggregateMode, windowUnsupported } from '../errors';
 import { fieldShape } from '../fieldMap/shape';
 import { AGGREGATE_MODES, isCompiledAggregateMode } from '../operatorCatalog';
+import { fieldSegments } from '../scope';
 import type { AggregateRule, Rule } from '../types';
 import { hasWindow, isNullOverNoValues } from '../window';
 import { buildFieldRule } from './field';
 import { resolveFieldSql } from './join';
-import { jsonKey } from './quoting';
+import { jsonPathSql } from './quoting';
 import type { BuilderState } from './types';
 import { walkField } from './walk';
 
@@ -49,7 +50,8 @@ const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): strin
     );
   }
 
-  if (itemField?.includes('.')) {
+  const itemPath = itemField ? fieldSegments(itemField) : [];
+  if (itemPath.length > 1) {
     throw new Error(
       `aggregate.field '${itemField}' contains a nested path — toSql() only supports flat field names. Use check() for nested paths.`,
     );
@@ -75,7 +77,7 @@ const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): strin
 
   if (itemField) {
     // JSONB object array
-    const extract = `(elem->>${jsonKey(itemField)})::numeric`;
+    const extract = `(${jsonPathSql('elem', itemPath)})::numeric`;
     const agg = total(extract);
     return `(SELECT ${agg} FROM jsonb_array_elements(${field}) AS elem)`;
   }

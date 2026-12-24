@@ -44,7 +44,7 @@ const ownColumn = (
   path: string,
   map: LensFieldMap,
   model: string,
-): { entry: FieldMapEntry; path: string } | string => {
+): { entry: FieldMapEntry; name: string; path: string } | string => {
   const { path: columnPath, walk } = walkFieldUnwrappingForwardFk(path, map, model);
   if (walk?.kind !== 'direct' || walk.hops.length > 0)
     return `'${path}' is not a column of ${model} (a relation hop or an undeclared path)`;
@@ -52,7 +52,7 @@ const ownColumn = (
   if (isRelationEntry(entry)) return `'${path}' is a relation`;
   if (isJsonEntry(entry)) return `'${path}' is a Json column`;
   if (entry.isList) return `'${path}' is a list column`;
-  return { entry, path: columnPath };
+  return { entry, name: walk.column, path: columnPath };
 };
 
 /**
@@ -100,7 +100,7 @@ export const columnCompare = (
     return { problem: 'a case-insensitive column comparison compiles to ILIKE' };
   return {
     key: op,
-    ref: emit({ __field: { model, field: column.path } }),
+    ref: emit({ __field: { model, field: column.name } }),
     field: field.entry,
     column: column.entry,
     columnPath: column.path,

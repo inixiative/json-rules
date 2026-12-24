@@ -9,11 +9,14 @@ import { check, toPrisma, toSql } from '../index';
 const rule = (r: object): Condition => r as never;
 
 describe('path reads', () => {
-  test('a bracket index reads the root row; toSql reads it as `$.` does', () => {
+  test('a bracket index reads the root row; toSql refuses it as the Json path it is', () => {
     const r = rule({ field: 'n', operator: 'equals', path: 'ids[1]' });
     expect(check(r, { n: 2, ids: [1, 2] })).toBe(true);
     expect(check(r, { n: 1, ids: [1, 2] })).not.toBe(true);
-    expect(toSql(r)).toEqual(toSql(rule({ field: 'n', operator: 'equals', path: '$.ids[1]' })));
+    for (const path of ['ids[1]', '$.ids[1]', 'ids.1'])
+      expect(() => toSql(rule({ field: 'n', operator: 'equals', path }))).toThrow(
+        'a Json value read per row',
+      );
     expect(() => toPrisma(r)).toThrow('Prisma rail');
   });
 

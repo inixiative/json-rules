@@ -13,6 +13,7 @@ import { orWhere, overFetch } from '../logical';
 import { hopArms } from '../mapFilter';
 import { assertNoReservedKeys, emitRawWhere } from '../sentinels';
 import type { PrismaWhere, ToPrismaOptions } from '../types';
+import { nestUnderPath } from '../utils';
 import { buildRawWherePayload } from './payload';
 import { compileTerminal, rewriteSameModelPath } from './terminal';
 
@@ -23,9 +24,8 @@ const wrapHops = (
   keepAbsentHops: boolean,
   options: ToPrismaOptions,
 ): PrismaWhere => {
-  if (hops.length === 0) return leaf;
-  const nested = hops.reduceRight<PrismaWhere>(
-    (inner, hop) => ({ [hop.field]: { is: inner } }),
+  const nested = nestUnderPath(
+    hops.flatMap((hop) => [hop.field, 'is']),
     leaf,
   );
   return keepAbsentHops ? orWhere([nested, ...hopArms(field, options)]) : nested;

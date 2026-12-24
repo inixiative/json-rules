@@ -2,7 +2,8 @@ import { modelOf } from '@inixiative/field-map';
 import { pastScalarError, toManyHopError } from '../errors';
 import { type FieldShape, fieldShape } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
-import { forwardFkColumns, type MapHop, toManyHop } from '../fieldMap/walk';
+import { columnSegments, forwardFkColumns, type MapHop, toManyHop } from '../fieldMap/walk';
+import { fieldSegments } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { escapeIdentifier } from './escape';
 import { quoteField } from './quoting';
@@ -36,10 +37,13 @@ export const resolveField = (
   { jsonb = false }: { jsonb?: boolean } = {},
 ): FieldSql => {
   // As written, a dotted path is a JSON path.
-  const asWritten = (): FieldSql => ({
-    sql: quoteField(field, undefined, jsonb),
-    shape: field.includes('.') ? 'json-path' : 'unknown',
-  });
+  const asWritten = (): FieldSql => {
+    const segments = fieldSegments(field);
+    return {
+      sql: quoteField(segments, undefined, jsonb),
+      shape: segments.length > 1 ? 'json-path' : 'unknown',
+    };
+  };
   if (!state.map || !state.currentModel || !state.currentAlias) return asWritten();
   const { walk } = walkFieldUnwrappingForwardFk(field, state);
   if (!walk) return asWritten();
@@ -73,8 +77,7 @@ export const resolveField = (
     if (!keys || !joined) return asWritten();
     return { sql: `${escapeIdentifier(joined)}.${escapeIdentifier(keys[0].there)}`, shape };
   }
-  const column = walk.kind === 'json-path' ? [walk.column, ...walk.jsonPath] : [walk.column];
-  const sql = quoteField(column.join('.'), alias, jsonb);
+  const sql = quoteField(columnSegments(walk), alias, jsonb);
   // A JSON null in a Json column is null, as check() reads it.
   return { sql: shape === 'json' && !jsonb ? `NULLIF(${sql}, 'null'::jsonb)` : sql, shape };
 };

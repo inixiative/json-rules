@@ -1,4 +1,4 @@
-import { fieldOf } from '@inixiative/field-map';
+import { fieldOf, separatedKey } from '@inixiative/field-map';
 import { isPlainObject } from 'es-toolkit';
 import type { LensFieldMap } from '../../fieldMap/types';
 import { isMatchAll, isMatchNothing, matchNothing } from '../logical';
@@ -139,7 +139,7 @@ export const guaranteedPresentToOnePaths = (
   const out = [relation.key];
   for (const inner of conjunctsOf(relation.inner)) {
     for (const sub of guaranteedPresentToOnePaths(inner, map, relation.target)) {
-      out.push(`${relation.key}.${sub}`);
+      out.push(separatedKey(relation.key, sub));
     }
   }
   return out;
@@ -154,5 +154,5 @@ export const absentToOnePath = (arm: unknown, map: LensFieldMap, model: string):
   const relation = toOneFromParsed(parsed);
   if (!relation) return null;
   const deeper = absentToOnePath(relation.inner, map, relation.target);
-  return deeper ? `${relation.key}.${deeper}` : null;
+  return deeper ? separatedKey(relation.key, deeper) : null;
 };

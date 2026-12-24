@@ -843,7 +843,7 @@ read by `@inixiative/field-map`, says what the column holds:
 | Tag | What each row holds |
 |---|---|
 | `@json(typeBy: key)` | One value or a list. The `key` column decides which, and of what. |
-| `@jsonArray(type: String)` | A list of `String`. |
+| `@jsonArray(type: String)` | A list of `String`; of `String` or null, with `String?`. |
 | `@jsonArray(typeBy: key)` | A list. The `key` column decides of what. |
 
 A column that always holds one plain value needs no tag: give it a column of its own type.
@@ -933,8 +933,10 @@ Every type takes the emptiness and existence operators. The negations, and `in` 
   with a map and a compile target, and both compilers.
 - **Dates are text in JSON,** which the database can't compare as dates. A rule that compares one
   works in `check()` and throws in `toPrisma` and `toSql`, on a single date and a list of them.
-- **A list may hold null,** and `equals: [true, null]` compares the whole list. `contains: null` has
-  nothing to look for, as on any field.
+- **A `?` says a value may be null,** on any type: `Int?` for one value, `Int?[]` for a list whose items
+  may be, `@jsonArray(type: Int?)` for the same list in a tag. `contains: null` then finds a list with a
+  null item, and the lists' index serves it. Without the `?` it is refused. On a list with no type to
+  say, `check()` still finds one and both compilers throw. "Is null" (`equals: null`) needs no `?`.
 - **Two searches have no Prisma form** and throw: a case-insensitive `contains` on a list, and
   `notContains`, `notStartsWith` or `notEndsWith` on text.
 - **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. No rule asks

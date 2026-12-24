@@ -170,7 +170,7 @@ export const prismaMap = {
           isUnique: false,
           annotations: {
             jsonArray: {
-              type: 'Boolean',
+              type: 'Boolean?',
             },
           },
         },

@@ -19,7 +19,7 @@ model User {
   posts     Post[]
   /// @jsonArray(type: String)
   topics    Json?
-  /// @jsonArray(type: Boolean)
+  /// @jsonArray(type: Boolean?)
   answers   Json?
   /// @jsonArray(type: DateTime)
   visits    Json?

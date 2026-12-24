@@ -16,7 +16,7 @@ import {
 } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { type MapWalkResult, rewriteForwardFkRule } from '../fieldMap/walk';
-import { readsKnownType, readsList } from '../lens/typeJsonRules';
+import { readsKnownType, readsList } from '../lens/jsonMark';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
 import {

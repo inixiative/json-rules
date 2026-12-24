@@ -1,6 +1,14 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import type { Condition } from '../index';
-import { check, describeRule, toPrisma, toSql, validateRule, validateRuleInLens } from '../index';
+import {
+  bindRule,
+  check,
+  describeRule,
+  toPrisma,
+  toSql,
+  validateRule,
+  validateRuleInLens,
+} from '../index';
 import { agree, map, openRails } from './rails/harness';
 
 const SEED = `
@@ -141,6 +149,79 @@ describe('a coerceType on a known type', () => {
     const rule = under('seats', as('Json', answer('equals', 7)));
     expect(await rails.run(rule, { lens })).toEqual(agree([4]));
     expect(codes(under('seats', as('Json', answer('equals', '7'))))).toEqual(['invalid_value']);
+  });
+});
+
+describe('a type with a ?: a null item can be looked for', () => {
+  const TYPES = { String: 'a', Boolean: true, Int: 7, Float: 1.5, DateTime: '2026-01-01' };
+  const nullable = {
+    maps: {
+      app: {
+        ...map,
+        jsonTypes: {
+          User: {
+            answer: {
+              ...Object.fromEntries(Object.keys(TYPES).map((type) => [type, `${type}?[]`])),
+              one: 'Int?',
+            },
+            picks: { one: 'Int?' },
+          },
+        },
+      },
+    },
+    mapName: 'app',
+    model: 'User',
+  } as unknown as typeof lens;
+
+  test('on every type', async () => {
+    for (const [type, value] of Object.entries(TYPES)) {
+      const own = await openRails(`
+UPDATE users SET kind = '${type}';
+UPDATE users SET answer = '${JSON.stringify([value, null])}' WHERE id = 1;
+UPDATE users SET answer = '${JSON.stringify([value])}' WHERE id = 2;
+UPDATE users SET answer = '[]' WHERE id = 3;
+UPDATE users SET answer = 'null' WHERE id = 4;
+`);
+      const has = under(type, answer('contains', null));
+      const hasNot = under(type, answer('notContains', null));
+      expect(await own.run(has, { lens: nullable }), type).toEqual(agree([1]));
+      expect(await own.run(hasNot, { lens: nullable }), type).toEqual(agree([2, 3, 4, 5]));
+      const flipped = { if: has, then: false } as Condition;
+      expect(await own.run(flipped, { lens: nullable }), type).toEqual(agree([2, 3, 4, 5]));
+    }
+  });
+
+  test('in a tag, and on a list column typed by its key', async () => {
+    expect(await rails.run(answers('contains', null), { lens })).toEqual(agree([1]));
+    const items = under('one', picks('contains', null));
+    expect(validateRuleInLens(items, nullable).ok).toBe(true);
+    expect(JSON.stringify(toPrisma(items, { lens: nullable }).steps)).toContain('array_contains');
+  });
+
+  test('one value may be null with or without it', () => {
+    const none = under('one', answer('equals', null));
+    expect(validateRuleInLens(none, nullable).ok).toBe(true);
+    expect(codes(under('seats', answer('equals', null)))).toEqual([]);
+  });
+
+  test('without it, or with no type to say, only check() looks for one', () => {
+    expect(codes(topics('contains', null))).toEqual(['invalid_value']);
+    expect(() => toSql(topics('contains', null), { lens })).toThrow("'String?'");
+    for (const field of ['meta', 'tags', 'answer', 'meta.list']) {
+      const rule = on(field)('contains', null);
+      expect(() => toSql(rule, schema)).toThrow('null item');
+      expect(() => toPrisma(rule, schema)).toThrow('null item');
+    }
+    expect(check(topics('contains', null), { topics: ['a', null] })).toBe(true);
+    expect(check(topics('contains', null), { topics: ['a'] })).not.toBe(true);
+  });
+
+  test('a bound null is the same null', () => {
+    const rule = { field: 'answers', operator: 'contains', bind: 'item' } as Condition;
+    const row = { answers: [true, null] };
+    expect(check(rule, row, { bindings: { item: null } })).toBe(true);
+    expect(check(bindRule(rule, { item: null }), row)).toBe(true);
+    expect(sql(bindRule(rule, { item: null }))).toBe(sql(answers('contains', null)));
   });
 });
 

@@ -108,15 +108,15 @@ export const validateFieldRule = (
 
   // A rawWhere leaf compiles as SQL.
   const target = terminal ? 'toSql' : context.target;
-  // A list may hold numbers or booleans, so `contains` takes one there.
+  // A list may hold numbers, booleans or null, so `contains` takes one there.
   if (
     CONTAINS_OPERATORS.includes(operator) &&
     hasField &&
-    (typeof rule.value === 'boolean' || Number.isFinite(rule.value))
+    (rule.value === null || typeof rule.value === 'boolean' || Number.isFinite(rule.value))
   ) {
     const entry = fieldEntry(rule.field as string, context.map, model);
     const kind = entry && (entry.isList || isJsonEntry(entry)) ? valueKind(entry) : undefined;
-    if (kind && LITERAL_FIT[kind].fits(rule.value)) return;
+    if (kind && (rule.value === null || LITERAL_FIT[kind].fits(rule.value))) return;
   }
   validateValueShape(shape, rule.value, operator, `${path}.value`, context, target);
 };

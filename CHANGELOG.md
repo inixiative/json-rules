@@ -1,10 +1,11 @@
 ## 4.16.0 — a Json column whose type is known
 
-- **`contains` on a Json column tagged `/// @jsonArray(type: String)` looks for the list item alone.** Without the tag it looks for text and for an item at once, which an index on the list can't answer. Needs `@inixiative/field-map` 0.4.0, which reads the tag.
+- **`contains` on a Json column tagged `/// @jsonArray(type: String)` looks for the list item alone.** Without the tag it looks for text and for an item at once, which an index on the list can't answer. `@inixiative/field-map` reads the tag.
 - **`/// @json(typeBy: key)` and `/// @jsonArray(typeBy: key)` cover a column whose type differs by row.** The map's new `jsonTypes` says what each key holds: `{ Setting: { value: { topics: 'String[]', seats: 'Int' } } }`, or the items' type on a `@jsonArray`. A rule beside `key equals 'topics'` in the same `all` is read as that type. With no such `equals`, or a key with no type listed, a `@json` column is searched as before.
 - **What the type has no use for is refused:** `startsWith` on a list, a number looked for in a list of text, one item compared with the whole list.
 - **Prisma can negate `contains` on a known list, and a range or an order on a known value** (`notContains`, `notBetween`, not greater than). Any other negation on a Json column still throws.
 - **A comparison of dates in a tagged Json column throws in `toPrisma` and `toSql`.** JSON keeps a date as text. `check()` compares it.
+- **`contains: null` finds a null item in a list,** written or from a `bind`. `check()` finds one in any list; it found nothing before. `toPrisma` and `toSql` look for one where the type has a `?`: `@jsonArray(type: Boolean?)`, or `'Boolean?[]'` for a key. On any other list or Json column they throw, where they matched no row before. Needs `@inixiative/field-map` 0.4.1.
 - **A `coerceType` that contradicts what a tagged column holds compiles nowhere,** as on any other column. `check()` runs it.
 - **A search for a number in a Json column names the type,** so Postgres can use an index over the numbers alone. `toSql` writes `jsonb_typeof(value) = 'number'` on every Json column, and `toPrisma` on PostgreSQL and CockroachDB sends `equals 7` on one whose type is known as `gte: 7, lte: 7`, to which Prisma adds the same.
 - **With a map, `validateRule` takes a number or a boolean for `contains` on a Json column or a list that holds them** (`Int[]`). It asked for text.

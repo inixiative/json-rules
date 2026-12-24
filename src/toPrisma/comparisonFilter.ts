@@ -7,7 +7,7 @@ import {
 } from '../engineGlobals';
 import { assertNotFuzzy, assertOrderableOperand, noCompiledForm } from '../errors';
 import { comparesText, type FieldShape, isJsonShape, ruleShapeOfWalk } from '../fieldMap/shape';
-import { readsKnownType } from '../lens/typeJsonRules';
+import { readsKnownType } from '../lens/jsonMark';
 import { orderPair, readPair } from '../number';
 import { Operator } from '../operator';
 import { comparatorOf, ORDERED_OPERATORS } from '../operatorCatalog';

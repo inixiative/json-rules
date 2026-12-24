@@ -1,7 +1,8 @@
-import { type JsonTag, type JsonType, jsonTagOf, own, parseJsonType } from '@inixiative/field-map';
+import { type JsonTag, jsonTagOf, own, parseJsonType } from '@inixiative/field-map';
 import { isPlainObject } from 'es-toolkit';
 import { resolveCaseInsensitive } from '../engineGlobals';
-import { isExistenceTest } from '../field';
+import { asksForNullItem, isExistenceTest } from '../field';
+import { isJsonEntry } from '../fieldMap/entry';
 import type { FieldMapSet } from '../fieldMap/types';
 import { type MapStep, type MapVisit, walkMaps } from '../fieldMap/walk';
 import { Operator } from '../operator';
@@ -10,17 +11,10 @@ import { canonicalPath, formatPathSegments, pathSegments } from '../scope';
 import { conditionShape, conjuncts, mapCondition } from '../traverse';
 import type { Condition, DateRule, Rule } from '../types';
 import type { ValidationIssue } from '../validation';
-import { jsonFitViolations } from './fieldFit';
+import { type JsonHolds, jsonFitViolations } from './fieldFit';
+import { markJsonRule } from './jsonMark';
 
 type Maps = FieldMapSet['maps'];
-
-/** What a rule's Json column holds in every row the rule reads. No mark: not known. */
-const HOLDS = Symbol('holds');
-type Marked = { [HOLDS]?: 'list' | 'value' };
-
-export const readsKnownType = (rule: object): boolean => (rule as Marked)[HOLDS] !== undefined;
-
-export const readsList = (rule: object): boolean => (rule as Marked)[HOLDS] === 'list';
 
 /** The model a rule reads, and what the `equals` rules beside it, or around it, hold each field to. */
 type Scope = { visit: MapVisit; held: ReadonlyMap<string, string> };
@@ -49,7 +43,18 @@ export const typeJsonRules = (
         const step = lastStep(rule.field, scope.visit, maps);
         const tag = step?.entry?.kind === 'scalar' ? jsonTagOf(step.entry) : null;
         const type = step && tag && typeOfRows(tag, step, rule.field, scope.held, maps);
-        if (!type) return node;
+        const nullItem = 'operator' in rule && asksForNullItem(rule, rule.value);
+        if (!type) {
+          // check() finds a null item in the row; a database is asked for one only where a type allows it.
+          const mayBeList = !step?.entry || step.entry.isList || isJsonEntry(step.entry);
+          if (nullItem && mayBeList && target !== 'check')
+            issues.push({
+              path: rule.field,
+              code: 'unsupported_target',
+              message: `${target} looks for a null item only in a Json list whose type has a '?' ('String?'), and '${rule.field}' has none; use check()`,
+            });
+          return node;
+        }
         const { coerceType } = rule as Rule;
         // A builder stamps the column's own kind, Json, which says nothing of what it holds.
         const names = coerceType === FieldKind.Json ? undefined : coerceType;
@@ -60,9 +65,9 @@ export const typeJsonRules = (
             : names !== undefined && names !== type.type
               ? `coerceType '${names}' overrides the ${type.type ?? 'unknown type'} '${rule.field}' holds, but ${target} compares it as stored; use check()`
               : undefined;
-        if (problem && target !== 'check' && !isExistenceTest(rule as Rule))
+        if (problem && target !== 'check' && !nullItem && !isExistenceTest(rule as Rule))
           issues.push({ path: rule.field, code: 'unsupported_target', message: problem });
-        return { ...node, [HOLDS]: type.isList ? 'list' : 'value' };
+        return markJsonRule(node, type.isList ? 'list' : 'value');
       },
       arms: (node, { visit, held }) => ({ visit, held: heldBeside(node as Condition, held) }),
       below: (node, { visit }) => {
@@ -89,13 +94,13 @@ const typeOfRows = (
   path: string,
   held: Scope['held'],
   maps: Maps,
-): { type?: JsonType['type']; isList: boolean } | null => {
+): JsonHolds | null => {
   if ('type' in tag) return tag;
   const key = held.get(formatPathSegments([...pathSegments(path).slice(0, -1), tag.typeBy]));
   const types = own(own(own(maps, at.mapName)?.jsonTypes, at.modelName), field);
   const name = key === undefined ? undefined : own(types, key);
   if (name !== undefined) return parseJsonType(name, tag.isList);
-  return tag.isList ? { isList: true } : null;
+  return tag.isList ? { isList: true, isNullable: true } : null;
 };
 
 const heldBeside = (group: Condition, outer: Scope['held']): Scope['held'] => {

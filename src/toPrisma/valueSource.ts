@@ -2,7 +2,7 @@ import { resolveDateConfig } from '../date';
 import type { ResolvedDateConfig } from '../dateExpr';
 import { noCompiledForm } from '../errors';
 import { fieldShape, isJsonShape } from '../fieldMap/shape';
-import { readsKnownType } from '../lens/typeJsonRules';
+import { readsKnownType } from '../lens/jsonMark';
 import { type Settle, settleWith } from '../negate';
 import { ORDERED_OPERATORS } from '../operatorCatalog';
 import { checkOnlyScopeRef, parseScopeRef } from '../scope';

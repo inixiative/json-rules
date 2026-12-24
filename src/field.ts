@@ -4,10 +4,12 @@ import { DEFAULT_ZONE } from './dateExpr';
 import { resolveCaseInsensitive, resolveFuzzy } from './engineGlobals';
 import { isEqualValue } from './equal';
 import { fuzzyContains } from './fuzzy';
+import { readsList } from './lens/jsonMark';
 import { bigIntToNumber, isOrderedValue, orderPair, readOrderedPair, readSet } from './number';
 import { addOffset, offsetAmount } from './offset';
 import { Operator } from './operator';
 import {
+  CONTAINS_OPERATORS,
   DATE_RANGE_OPERATORS,
   EQUALITY_OPERATORS,
   type FieldKind,
@@ -47,16 +49,28 @@ const hasNullOffset = (offset: unknown): boolean =>
   'value' in offset &&
   (offset as { value: unknown }).value == null;
 
+/** Whether a rule on a list looks for a null item: `contains` null, written or bound. One read off
+ *  another field or moved by an offset is a value nobody gave. */
+export const asksForNullItem = (
+  rule: Pick<Rule, 'operator' | 'path'> & { offset?: unknown },
+  value: unknown,
+): boolean =>
+  value === null &&
+  CONTAINS_OPERATORS.includes(rule.operator) &&
+  rule.path === undefined &&
+  rule.offset === undefined;
+
 /**
  * Nothing to compare against — no row matches on any rail, as SQL's NULL comparison and
  * arithmetic never do: a date rule with a missing operand, partial-null range, or null offset; or
  * a field rule whose ordered, string, pattern, set, or range comparison reads nothing (or a range
  * missing an end), or whose offset moved nothing. `equals` / `notEquals` against a plain null stay
- * the is-null sentinel.
+ * the is-null sentinel, and `contains` null in a list (`isList`) looks for a null item.
  */
 export const hasNoOperand = (
   rule: (Pick<Rule, 'operator'> | Pick<DateRule, 'dateOperator'>) & { offset?: unknown },
   value: unknown,
+  isList = readsList(rule),
 ): boolean => {
   const missing = value === null || value === undefined;
   if ('dateOperator' in rule) {
@@ -68,6 +82,7 @@ export const hasNoOperand = (
     );
   }
   if (hasNullOffset(rule.offset)) return true;
+  if (isList && asksForNullItem(rule, value)) return false;
   if (missing && (rule.offset !== undefined || OPERAND_OPERATORS.includes(rule.operator)))
     return true;
   if (!RANGE_OPERATORS.includes(rule.operator)) return false;
@@ -208,7 +223,7 @@ export const checkField = (
       )
     : undefined;
 
-  if (needsValue && hasNoOperand(condition, value)) {
+  if (needsValue && hasNoOperand(condition, value, Array.isArray(fieldValue))) {
     if (NEGATED_OPERATORS.includes(condition.operator) && fieldValue == null) return true;
     return condition.error || `${condition.field} has no comparison value`;
   }

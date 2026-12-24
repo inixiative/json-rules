@@ -1,5 +1,5 @@
 import { instantMs } from '../compileLiteral';
-import { applyCoercion } from '../field';
+import { applyCoercion, asksForNullItem } from '../field';
 import { isJsonEntry, isRelationEntry } from '../fieldMap/entry.ts';
 import { entryKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
@@ -141,11 +141,14 @@ export const leafFitViolations = (
     }));
 };
 
+/** What a Json column holds in a row; no `type` where it isn't known. */
+export type JsonHolds = { type?: FieldKind; isList: boolean; isNullable: boolean };
+
 /** Operator and value against what a Json column holds: one value, or a list, which `contains` tests
  *  for an item and `equals` compares whole. */
 export const jsonFitViolations = (
   cond: Rule | DateRule,
-  { type = FieldKind.Json, isList }: { type?: FieldKind; isList: boolean },
+  { type = FieldKind.Json, isList, isNullable }: JsonHolds,
 ): ValidationIssue[] => {
   if (!isList) return leafFitViolations(cond, type);
   const operator = 'operator' in cond ? cond.operator : cond.dateOperator;
@@ -157,6 +160,11 @@ export const jsonFitViolations = (
     return refuse(
       'operator_kind_mismatch',
       `operator '${operator}' does not apply to the list '${field}'; test an item with 'contains'`,
+    );
+  if (!isNullable && 'operator' in cond && asksForNullItem(cond, value))
+    return refuse(
+      'invalid_value',
+      `an item of the list '${field}' is never null; a '?' on its type says one may be ('${type}?')`,
     );
   if (value === undefined || value === null) return [];
   const { expected, fits } = LITERAL_FIT[type];

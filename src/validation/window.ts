@@ -1,4 +1,6 @@
 import { windowUnsupported } from '../errors';
+import { fieldShape, isJsonShape } from '../fieldMap/shape';
+import { walkWith } from '../fieldMap/walk';
 import { countsInAStep } from '../operatorCatalog';
 import type { ArrayRule, WindowFields } from '../types';
 import { hasWindow, orderByShapeIssues, windowRewrite } from '../window';
@@ -20,9 +22,19 @@ export const validateWindow = (
   context: ValidationContext,
   depth: number,
 ): void => {
-  // toPrisma compiles a filter-only window and the extremal (take:1, aligned) one.
+  // toPrisma compiles a filter-only window and the extremal (take:1, aligned) one, over rows: a
+  // list column or a Json array has none.
+  const { map } = context;
+  const model = context.scopeModels[depth - 1];
+  const shape =
+    map && model && typeof rule.field === 'string'
+      ? fieldShape(walkWith(rule.field, map, model))
+      : undefined;
   const compiles =
-    context.target === 'toPrisma' && windowRewrite(rule as unknown as ArrayRule) !== null;
+    context.target === 'toPrisma' &&
+    shape !== 'list' &&
+    !isJsonShape(shape) &&
+    windowRewrite(rule as unknown as ArrayRule) !== null;
   if (context.target !== 'check' && hasWindow(rule as WindowFields) && !compiles)
     pushIssue(
       context,

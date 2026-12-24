@@ -47,12 +47,7 @@ export const validateArrayRule = (
   if (inStep) validateGroupStep(rule, 'Count operators', path, context, depth);
   // An array a column holds (a scalar list, a Json array) has no Prisma filter over its elements:
   // only its unfiltered emptiness compiles.
-  if (
-    isPrisma &&
-    held &&
-    !isRelationEntry(held) &&
-    ((shape !== 'none' && !readsItems) || rule.filter !== undefined)
-  )
+  if (isPrisma && held && !isRelationEntry(held) && shape !== 'none' && !readsItems)
     pushIssue(
       context,
       `${path}.arrayOperator`,

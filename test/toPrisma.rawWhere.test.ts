@@ -340,13 +340,21 @@ describe('jsonRules.prismaOptions.rawWhere engineGlobal & provenance', () => {
       expect(() => toPrisma(over(condition), { ...options, rawWhere: true })).toThrow();
       expect(codes(over(condition), true)).toEqual([code]);
     }
-    const filtered = {
-      field: 'tags',
-      arrayOperator: 'notEmpty',
-      filter: { field: '$', operator: 'exists' },
-    } as Condition;
-    expect(() => toPrisma(filtered, { ...options, rawWhere: true })).toThrow('Windowing');
-    expect(codes(filtered, true)).toContain('unsupported_prisma_array_operator');
+    const longer = { field: '$', operator: 'greaterThan', value: 'b' };
+    for (const field of ['tags', 'meta.list'])
+      for (const windowed of [
+        { field, arrayOperator: 'notEmpty', filter: longer },
+        {
+          field,
+          arrayOperator: 'any',
+          condition: longer,
+          orderBy: [{ field: '$', dir: 'desc' }],
+          take: 1,
+        },
+      ] as Condition[]) {
+        expect(() => toPrisma(windowed, { ...options, rawWhere: true })).toThrow('Windowing');
+        expect(codes(windowed, true)).toContain('unsupported_prisma_window');
+      }
     const reserved = over({ field: '$', operator: 'equals', value: { __rawWhere: 1 } });
     expect(() => toPrisma(reserved, { ...options, rawWhere: true })).toThrow('reserved');
     expect(codes(reserved, true)).not.toEqual([]);

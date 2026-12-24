@@ -22,10 +22,6 @@ the same in each. The last eight were found fixing BUG-001.
   layer's default for that model hides.
 - **A refused clamp on a relation hides that a `label` reads a hidden column there.** `hiddenRelationPrefix`
   and `shownLabelOrGroupBy` resolve the whole visit where its surface would do.
-- **A later layer can widen a source's options.** A `label` or `groupBy` that crosses a clamped
-  relation drops the rows the clamp hides. A later layer that sets a `label` on the row itself, or
-  omits the relation, takes that filter away: its reader is offered values the parent's isn't. "Layers
-  only get darker" says the filter should stay. The fix changes what a lens shows, so it takes a ruling.
 - **The Prisma compile refuses some lenses `check()` runs:** an ordered or negated operator on a Json
   value, and a relation count inside a clamp carried across a bridge.
 - **`check()` reads a character of a string by index.** `meta.name[0]` is `"A"` for `"Ann"`; `toSql`

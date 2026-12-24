@@ -248,6 +248,9 @@ What turning on governs:
 
 Later layers:
 
+  Crossing a clamped relation also drops the options whose related row the clamp hides. That is the
+  label's own effect, so it goes when a later layer sets its own `label` or omits the relation: the
+  clamp hides the related row, never the row that offers the value, which every layer still shows.
 - **Narrow, never turn on.** A later layer may `omits: ['org']` (the next layer can't turn it back
   on), or restate `relations.org = { where }` to add a clamp on that hop — a restatement hides
   nothing else. Naming a relation its parent doesn't show is `not_visible`, and does nothing at

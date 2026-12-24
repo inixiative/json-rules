@@ -8,25 +8,36 @@ export const escapeLikePattern = (value: string): string => {
   return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
 };
 
+const ARRAY_INDEX = /^(0|[1-9]\d*)$/;
+
+/** One step into a JSON value. A key a number spells reads through `#>`, which takes an array's
+ *  element or an object's key; `->` with a string finds no element in an array. */
+const jsonStep = (key: string, asText: boolean): string => {
+  const text = asText ? '>' : '';
+  return ARRAY_INDEX.test(key) ? `#>${text}'{${key}}'` : `->${text}'${key.replace(/'/g, "''")}'`;
+};
+
+/** The value `keys` lead to in the JSONB `json`: its leaf as text, or with `jsonb` as JSONB, for
+ *  a function such as jsonb_array_elements(). */
+export const jsonPathSql = (json: string, keys: readonly string[], jsonb = false): string =>
+  json + keys.map((key, index) => jsonStep(key, !jsonb && index === keys.length - 1)).join('');
+
 /**
- * A field as SQL: its column, then any JSON sub-path. The leaf reads as text (`->>`), or as
- * JSONB (`->`) when the result feeds a JSONB function such as jsonb_array_elements().
+ * A path as SQL: its column, then any JSON sub-path (`jsonPathSql`).
  *
- *   "name"                → "name"
- *   "data.theme"          → "data"->>'theme'        (jsonb: "data"->'theme')
- *   "settings.display.mode" → "settings"->'display'->>'mode'
- *   with an alias          → "t0"."data"->>'theme'
+ *   ['name']                        → "name"
+ *   ['data', 'theme']               → "data"->>'theme'        (jsonb: "data"->'theme')
+ *   ['settings', 'display', 'mode'] → "settings"->'display'->>'mode'
+ *   ['data', 'list', '0']           → "data"->'list'#>>'{0}'
+ *   with an alias                   → "t0"."data"->>'theme'
  */
-export const quoteField = (field: string, alias?: string, jsonb = false): string => {
-  const [column, ...jsonPath] = field.split('.');
+export const quoteField = (
+  [column, ...jsonPath]: readonly string[],
+  alias?: string,
+  jsonb = false,
+): string => {
   const columnExpr = alias
     ? `${escapeIdentifier(alias)}.${escapeIdentifier(column)}`
     : escapeIdentifier(column);
-  if (jsonPath.length === 0) return columnExpr;
-  const keys = jsonPath.map(jsonKey);
-  const leaf = keys.pop() as string;
-  return [columnExpr, ...keys].join('->') + (jsonb ? '->' : '->>') + leaf;
+  return jsonPathSql(columnExpr, jsonPath, jsonb);
 };
-
-/** A JSON key as a SQL string literal. */
-export const jsonKey = (key: string): string => `'${key.replace(/'/g, "''")}'`;

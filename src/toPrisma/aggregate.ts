@@ -21,6 +21,7 @@ import {
   NO_VALUE_OPERATORS,
   NUMERIC_KINDS,
 } from '../operatorCatalog';
+import { pathSegments } from '../scope';
 import type { AggregateRule, Condition, Rule } from '../types';
 import { hasPath } from '../valueSource';
 import { hasWindow, isNullOverNoValues, windowRewrite } from '../window';
@@ -31,6 +32,7 @@ import { andWhere, matchAll, matchNothing, notLeaf, orWhere, overFetch } from '.
 import { buildMapAwareFilter, hopArms } from './mapFilter';
 import { buildCondition } from './recurse';
 import type { PrismaBuildState, PrismaWhere, ToPrismaOptions } from './types';
+import { nestUnderPath } from './utils';
 import { settleLeaf } from './valueSource';
 
 /** A relation aggregate with no `aggregate.field`: Prisma groups a column of the related rows. */
@@ -46,7 +48,8 @@ export const aggregateItemProblem = (
   target: string,
   itemField: string,
 ): string | null => {
-  const item = fieldOf(map, target, itemField);
+  const [column, ...below] = pathSegments(itemField);
+  const item = below.length ? undefined : fieldOf(map, target, column);
   if (!item) return `aggregate.field '${itemField}' does not exist on model '${target}'.`;
   if (
     item.kind === 'scalar' &&
@@ -150,10 +153,10 @@ const buildAggregateStep = (
     checkField(leaf as unknown as Rule, [{}], undefined, {}, { value: empty }) === true;
   const target = (holdsEmpty ? negate(leaf as Condition) : leaf) as unknown as Rule;
   const filter = comparisonFilter(target, options);
-  const aggregate = { [rule.aggregate.mode === 'sum' ? '_sum' : '_avg']: filter };
-  const having = NEGATED_RANGE_OPERATORS.includes(target.operator)
-    ? notLeaf({ [itemField]: aggregate })
-    : { [itemField]: aggregate };
+  const compared = nestUnderPath(itemField, {
+    [rule.aggregate.mode === 'sum' ? '_sum' : '_avg']: filter,
+  });
+  const having = NEGATED_RANGE_OPERATORS.includes(target.operator) ? notLeaf(compared) : compared;
 
   const membership = groupMembership(state, path, where(), having, holdsEmpty);
   return holdsEmpty ? orWhere([membership, ...hopArms(rule.field, options)]) : membership;

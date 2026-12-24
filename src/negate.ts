@@ -55,7 +55,8 @@ const presence = (leaf: Node, operator: 'exists' | 'notExists'): Condition =>
 const sameRowColumn = (leaf: Node): string | null => {
   if (typeof leaf.path !== 'string' || leaf.path === '') return null;
   const ref = fieldScopeRef(leaf.path);
-  return ref.depth === 1 ? ref.path : null;
+  if (ref.depth > 1) return null;
+  return ref.path === '' ? leaf.path : ref.path;
 };
 
 const negateLeaf = (node: Node, settle: Settle, depth: number): Condition => {
@@ -248,7 +249,7 @@ export const settleIn = ({
         const scoped = parseScopeRef(ref);
         if (!scoped) return readPath(ref, scopes) ?? null;
         if (scoped.depth <= depth) return UNREAD;
-        return readPath(`${'$'.repeat(scoped.depth - depth)}.${scoped.path}`, scopes) ?? null;
+        return readPath(ref.slice(depth), scopes) ?? null;
       },
     }),
   );

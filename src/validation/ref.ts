@@ -1,4 +1,5 @@
-import { parseScopeRef, scopeOutOfBounds } from '../scope';
+import { noCompiledForm } from '../errors';
+import { ITEM, parseScopeRef, scopeOutOfBounds } from '../scope';
 import { pushIssue } from './context';
 import type { ValidationContext } from './types';
 
@@ -13,6 +14,7 @@ export const validateRef = (
   // A bare value path reads the root row: the scope `depth` levels out.
   const parsed = parseScopeRef(ref) ?? (key === 'path' ? { depth, path: ref } : null);
   if (!parsed) return;
+  const isItem = context.itemScopes[depth - 1];
   const label = key === 'field' ? 'Field' : 'Path';
   if (parsed.depth > depth) {
     pushIssue(
@@ -32,7 +34,10 @@ export const validateRef = (
         ? `Path '${ref}' compares to a column, which isn't supported on the Prisma rail; use toSql() or check()`
         : `${label} '${ref}' is not supported by toPrisma()`,
     );
-  } else if (context.target === 'toSql' && (key === 'field' || parsed.depth > 1)) {
+  } else if (
+    context.target === 'toSql' &&
+    (key === 'field' ? !isItem || ref !== ITEM : isItem || parsed.depth > 1 || parsed.path === '')
+  ) {
     pushIssue(
       context,
       issuePath,
@@ -50,7 +55,14 @@ export const validateFieldRef = (
   context: ValidationContext,
   depth: number,
 ): void => {
-  if (typeof rule.field === 'string')
+  if (typeof rule.field === 'string') {
     validateRef(rule.field, 'field', `${path}.field`, context, depth);
-  else if (missingMessage) pushIssue(context, `${path}.field`, 'field_required', missingMessage);
+    if (context.itemScopes[depth - 1] && !parseScopeRef(rule.field))
+      pushIssue(
+        context,
+        `${path}.field`,
+        'unsupported_sql_field',
+        noCompiledForm('toSql', `'${rule.field}', a field of a list item,`).message,
+      );
+  } else if (missingMessage) pushIssue(context, `${path}.field`, 'field_required', missingMessage);
 };

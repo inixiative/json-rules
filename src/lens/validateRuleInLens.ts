@@ -113,7 +113,7 @@ const visit = (
         const target = parseScopeRef(ref)
           ? scopeFor(ref)
           : { scope: anchorScope(policy), field: ref };
-        if (!target || target.scope.open) continue;
+        if (!target || target.scope.open || (target.scope.item && target.field === '')) continue;
         const read = readLensPath(
           policy,
           target.scope,

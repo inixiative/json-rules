@@ -43,6 +43,8 @@ export type ValidationContext = {
   scopeModels: (string | undefined)[];
   /** Whether each scope sits inside a counting step (a count or relation aggregate condition). */
   stepScopes: boolean[];
+  /** Whether each scope is an item of a list `toSql` unnests. */
+  itemScopes: boolean[];
   rowKey?: string;
   /** Whether PostgreSQL `rawWhere` mode is enabled for `target === 'toPrisma'`. */
   rawWhere: boolean;

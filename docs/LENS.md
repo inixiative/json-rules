@@ -900,7 +900,8 @@ What follows from that:
   `options`, `enumPicks`/`enumOmits` describe the column; a rule on
   `metadata.theme` compares an undeclared value and is not checked against them.
   A rule on the bare `metadata` column still is.
-- **Nested scopes below the boundary are open.** An `arrayOperator` or
+- **Nested scopes below the boundary are open,** except `$` in a tagged list (`@jsonArray`), which is
+  held to the type its items have. An `arrayOperator` or
   `aggregate` over a JSON array iterates undeclared elements, so its
   `condition`, `filter`, `orderBy` and `aggregate.field` — and any `$.`
   comparison ref inside them — are accepted without resolution. A root-anchored

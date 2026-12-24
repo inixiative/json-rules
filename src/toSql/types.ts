@@ -1,5 +1,5 @@
 import type { LensFieldMap } from '../fieldMap/types';
-import type { MapWalkResult } from '../fieldMap/walk';
+import type { DeclaredWalk, MapWalkResult } from '../fieldMap/walk';
 import type { CompileOptions, DateConfig } from '../types';
 
 export type ToSqlResult = {
@@ -24,6 +24,8 @@ export type BuilderState = {
   keyCache?: WeakMap<object, string | null>;
   // Call-scoped memo for walkFieldPath per (model, field)
   walkCache?: Map<string, MapWalkResult | undefined>;
+  // The list item a condition is being compiled for: `$`.
+  item?: { sql: string; depth: number; walk: DeclaredWalk };
   // Optional placeholder hook for rendering `{ strings, params }` fragments (toPrisma rawWhere).
   rawWhereParam?: (index: number) => string;
 };

@@ -391,14 +391,14 @@ describe('toSql', () => {
       });
     });
 
-    it('throws for complex array operators', () => {
+    it("throws for a condition on an item's fields", () => {
       expect(() =>
         toSql({
           field: 'items',
           arrayOperator: ArrayOperator.all,
           condition: { field: 'active', operator: Operator.equals, value: true },
         }),
-      ).toThrow('not supported in SQL');
+      ).toThrow("'active', a field of a list item, has no SQL form");
     });
   });
 

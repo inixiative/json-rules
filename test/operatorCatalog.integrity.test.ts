@@ -112,7 +112,7 @@ describe('operator catalog integrity', () => {
 describe('getArrayOperators', () => {
   test('every array operator, or those a target compiles', () => {
     expect(getArrayOperators()).toEqual(Object.values(ArrayOperator));
-    expect(getArrayOperators('toSql')).toEqual([ArrayOperator.empty, ArrayOperator.notEmpty]);
+    expect(getArrayOperators('toSql')).toEqual(Object.values(ArrayOperator));
     expect(getArrayOperators('check')).toEqual(Object.values(ArrayOperator));
   });
 });

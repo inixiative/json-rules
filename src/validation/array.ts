@@ -1,5 +1,5 @@
 import { conditionRequired, countRequired, noCompiledForm, unknownOperator } from '../errors';
-import { isRelationEntry } from '../fieldMap/entry';
+import { isJsonEntry, isRelationEntry } from '../fieldMap/entry';
 import { fieldEntry } from '../fieldMap/walk';
 import { catalogEntry, getValueShape, isOperatorSupportedForTarget } from '../operatorCatalog';
 import { validateCondition } from './condition';
@@ -41,15 +41,33 @@ export const validateArrayRule = (
   // An array a column holds (a scalar list, a Json array) has no Prisma filter over its elements:
   // only its unfiltered emptiness compiles.
   const held =
-    context.target === 'toPrisma' && typeof rule.field === 'string'
+    context.target !== 'check' && typeof rule.field === 'string'
       ? fieldEntry(rule.field, context.map, context.scopeModels[depth - 1])
       : undefined;
-  if (held && !isRelationEntry(held) && (shape !== 'none' || rule.filter !== undefined))
+  if (
+    context.target === 'toPrisma' &&
+    held &&
+    !isRelationEntry(held) &&
+    (shape !== 'none' || rule.filter !== undefined)
+  )
     pushIssue(
       context,
       `${path}.arrayOperator`,
       'unsupported_prisma_array_operator',
       noCompiledForm('toPrisma', `'${operator}' over the array column '${rule.field}'`).message,
+    );
+
+  // SQL tests the items of a list column or a Json array, not a relation's rows.
+  const isSql = context.target === 'toSql';
+  const holdsItems =
+    !held || (!isRelationEntry(held) && (held.isList === true || isJsonEntry(held)));
+  if (isSql && shape !== 'none' && !holdsItems)
+    pushIssue(
+      context,
+      `${path}.arrayOperator`,
+      'unsupported_sql_array_operator',
+      noCompiledForm('toSql', `'${operator}' over '${rule.field}'`, 'it is not a list column')
+        .message,
     );
 
   if (!isOperatorSupportedForTarget(operator, 'array', context.target)) {
@@ -90,7 +108,7 @@ export const validateArrayRule = (
       `Array operator '${operator}' does not accept condition`,
     );
   } else {
-    enterScope(context, depth, rule.field, inStep);
+    enterScope(context, depth, rule.field, inStep, isSql && holdsItems);
     validateCondition(rule.condition, `${path}.condition`, context, depth + 1);
   }
 

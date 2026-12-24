@@ -61,7 +61,7 @@ export const listFields = (condition: Condition): string[] => {
         ...(typeof node.field === 'string' ? [rowPath(node.field, nesting, false)] : []),
         ...valueRefRoles(node).map(({ ref }) => rowPath(ref, nesting, true)),
       ];
-      for (const path of reads) if (path !== null) paths.add(path);
+      for (const path of reads) if (path) paths.add(path);
       return isRelationNode(node) ? nesting + 1 : undefined;
     },
     0,

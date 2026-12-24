@@ -544,6 +544,21 @@ bare `path` is always the root row.
 }
 ```
 
+`$` alone is the element itself, for a list of plain values:
+
+```ts
+// some rating is over 5
+{ field: 'ratings', arrayOperator: ArrayOperator.any, condition: { field: '$', operator: Operator.greaterThan, value: 5 } }
+```
+
+Every field and date operator reads it, under every array operator that takes a `condition`, over a
+list column (`Int[]`) or a Json array; `$$` is the element one level out. `check()` and `toSql()`
+run it, `toPrisma()` has no filter for it. `toSql()` unnests the list on each row
+(`EXISTS (SELECT 1 FROM unnest(ratings) …)`), which no index serves, so look for one exact item with
+`contains`. A plain value has no fields, so a condition that names one fails in `check()` and is
+refused by `toSql()` and by a lens. An item is a null, an object or a list where the array holds one,
+and compares as a field holding it does.
+
 A ref deeper than the nesting (`$$.` at the top level, `$$$.` one array deep) throws in
 `check()`, is a `scope_out_of_bounds` issue from `validateRule`, and an error from
 `validateRuleInLens`. A reachable ancestor that lacks the named key fails the comparison
@@ -557,7 +572,8 @@ same visit (a bare path at the root, `$.` inside a relation filter), of exactly 
 no offset. The plan carries a `{ __field }` sentinel that `executePrismaPlan` resolves to
 `prisma.<model>.fields.<column>`; read a plan's where only through it. Anything else throws, and
 `validateRule(rule, { target: 'toPrisma', map, model })` / `describeRule` report it first. Every
-other scope ref (a `$$.` path or any prefixed `field`) is check-only; both compilers throw.
+other scope ref (a `$$.` path or any prefixed `field`) is check-only; both compilers throw. The one
+exception is `field: '$'` in `toSql()`, compared with a value or a bind.
 
 ### Offsets and Unit Amounts
 
@@ -1281,8 +1297,9 @@ Not every backend supports every rule shape.
 | Field operators | Yes | Most | Yes |
 | `matches` / `notMatches` | Yes | No | Yes |
 | Logical operators | Yes | Yes | Yes |
-| Array `all` / `any` / `none` | Yes | Yes | No |
-| Array `atLeast` / `atMost` / `exactly` | Yes | Yes, with `map` + `model` | No |
+| Array `all` / `any` / `none`, over a relation's rows | Yes | Yes | No |
+| Array `atLeast` / `atMost` / `exactly`, over a relation's rows | Yes | Yes, with `map` + `model` | No |
+| The same over the items of a list column or a Json array (`field: '$'`) | Yes | No | Yes |
 | Array `empty` / `notEmpty` | Yes | Yes | Yes (list and Json columns, not relations) |
 | Aggregate `sum` / `avg`, primitive or object array | Yes | No | Yes |
 | Aggregate `sum` / `avg`, relation list | Yes | Yes, with `map` + `model` | No |
@@ -1293,7 +1310,7 @@ Not every backend supports every rule shape.
 | `path`: a bare root-row column, or `$.` the current element's | Yes (reads the row) | Same model, same visit, exactly the same type, with `equals` / `notEquals` / `lessThan(Equals)` / `greaterThan(Equals)` (a Prisma field reference, resolved by `executePrismaPlan`); anything else throws | Yes (a column; not in a relation filter, not a substring or set operator) |
 | `offset` and unit amounts, value or bind | Yes | Yes | Yes |
 | `offset` and unit amounts, row refs (`$.` or bare) | Yes | No | Yes (not a date offset's) |
-| `$$.` scope refs and `$`-prefixed `field` | Yes | No | No |
+| `$$.` scope refs and `$.`-prefixed `field` | Yes | No | No |
 
 ### NULL Semantics
 

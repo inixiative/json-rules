@@ -12,6 +12,7 @@ export const newContext = (options: ValidateRuleOptions = {}): ValidationContext
   map: resolveFieldMap(options.map, options.mapName, 'toPrisma'),
   scopeModels: [options.model],
   stepScopes: [false],
+  itemScopes: [false],
   rowKey: options.rowKey,
   rawWhere: isPrismaRawWhereEnabled({ rawWhere: options.rawWhere, datasource: options.datasource }),
 });
@@ -41,7 +42,9 @@ export const enterScope = (
   depth: number,
   field: unknown,
   step = false,
+  item = false,
 ): void => {
+  context.itemScopes[depth] = item;
   context.stepScopes[depth] = step || context.stepScopes[depth - 1];
   const outer = context.scopeModels[depth - 1];
   context.scopeModels[depth] =

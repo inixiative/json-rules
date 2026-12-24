@@ -10,6 +10,7 @@ import { escapeIdentifier } from '../toSql/escape.ts';
 import { builderState } from '../toSql/index.ts';
 import { resolveFieldSql } from '../toSql/join.ts';
 import type { Condition, DateConfig } from '../types.ts';
+import { typeForCompile } from './compileUnderLens.ts';
 import { labelColumn, resolvePolicy } from './policy';
 import { compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
@@ -174,8 +175,9 @@ const compileOne = (
     }
     // The where and the materialized columns resolve against one state, so a label or axis
     // path reuses (and extends) the where's joins.
-    const state = builderState({ ...options, map: lens, mapName, model, alias: 't0' });
-    const sql = buildCondition(where, state);
+    const compileOptions = { ...options, map: lens, mapName, model, alias: 't0' };
+    const state = builderState(compileOptions);
+    const sql = buildCondition(typeForCompile(where, compileOptions, 'toSql'), state);
     const labelCol = labelPath ? resolveFieldSql(labelPath, state) : undefined;
     const groupCols = localAxes.map((axis, i) =>
       axis === undefined

@@ -32,7 +32,7 @@ import type {
   Rule,
   RuleValue,
 } from './types';
-import { hasPath, readValueSource } from './valueSource';
+import { hasBinding, hasPath, readValueSource } from './valueSource';
 
 // A value is "empty" iff it is null, undefined, the empty string, or an empty array — as the
 // compilers read a column, a Json value and a list. (lodash isEmpty would also treat Dates and
@@ -50,7 +50,7 @@ const hasNullOffset = (offset: unknown): boolean =>
   (offset as { value: unknown }).value == null;
 
 /** Whether a rule on a list looks for a null item: `contains` null, written or bound. One read off
- *  another field or moved by an offset is a value nobody gave. */
+ *  another field, moved by an offset, or left by an unsupplied bind is a value nobody gave. */
 export const asksForNullItem = (
   rule: Pick<Rule, 'operator' | 'path'> & { offset?: unknown },
   value: unknown,
@@ -65,12 +65,13 @@ export const asksForNullItem = (
  * arithmetic never do: a date rule with a missing operand, partial-null range, or null offset; or
  * a field rule whose ordered, string, pattern, set, or range comparison reads nothing (or a range
  * missing an end), or whose offset moved nothing. `equals` / `notEquals` against a plain null stay
- * the is-null sentinel, and `contains` null in a list (`isList`) looks for a null item.
+ * the is-null sentinel, and `contains` null looks for a null item where the field may hold one (`isList`).
  */
 export const hasNoOperand = (
   rule: (Pick<Rule, 'operator'> | Pick<DateRule, 'dateOperator'>) & { offset?: unknown },
   value: unknown,
-  isList = readsList(rule),
+  // A bind still on a rule being compiled is an optional one nobody supplied.
+  isList = readsList(rule) && (rule as Rule).bind === undefined,
 ): boolean => {
   const missing = value === null || value === undefined;
   if ('dateOperator' in rule) {
@@ -223,7 +224,15 @@ export const checkField = (
       )
     : undefined;
 
-  if (needsValue && hasNoOperand(condition, value, Array.isArray(fieldValue))) {
+  if (
+    needsValue &&
+    hasNoOperand(
+      condition,
+      value,
+      Array.isArray(fieldValue) &&
+        (condition.bind === undefined || hasBinding(condition.bind, bindings)),
+    )
+  ) {
     if (NEGATED_OPERATORS.includes(condition.operator) && fieldValue == null) return true;
     return condition.error || `${condition.field} has no comparison value`;
   }

@@ -38,7 +38,8 @@ export const compileWithLens = <O extends CompileOptions, R>(
   }
 };
 
-const typeForCompile = (
+/** The rule as a compiler reads it, each Json column typed (see `typeJsonRules`). */
+export const typeForCompile = (
   condition: Condition,
   options: CompileOptions | undefined,
   rail: 'toSql' | 'toPrisma',

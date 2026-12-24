@@ -47,7 +47,12 @@ export const typeJsonRules = (
         if (!type) {
           // check() finds a null item in the row; a database is asked for one only where a type allows it.
           const mayBeList = !step?.entry || step.entry.isList || isJsonEntry(step.entry);
-          if (nullItem && mayBeList && target !== 'check')
+          if (
+            nullItem &&
+            mayBeList &&
+            target !== 'check' &&
+            !leavesMaps(rule.field, scope.visit, maps)
+          )
             issues.push({
               path: rule.field,
               code: 'unsupported_target',
@@ -87,6 +92,10 @@ const lastStep = (field: unknown, visit: MapVisit, maps: Maps): MapStep | null =
   const step = [...walkMaps(maps, visit, segments)].at(-1);
   return step?.index === segments.length - 1 ? step : null;
 };
+
+/** Whether a path reads another source, whose map isn't here: a compiler leaves it to check(). */
+const leavesMaps = (field: string, visit: MapVisit, maps: Maps): boolean =>
+  [...walkMaps(maps, visit, field)].some(({ at }) => !own(maps, at.mapName));
 
 const typeOfRows = (
   tag: JsonTag,

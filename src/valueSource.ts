@@ -44,6 +44,11 @@ export const isValueSource = (v: unknown): v is ValueSourceOf<unknown> =>
     hasPath(v as Source) ||
     typeof (v as Source).bind === 'string');
 
+export const hasBinding = (
+  name: string,
+  bindings: Record<string, RuleValue> | undefined,
+): bindings is Record<string, RuleValue> => bindings !== undefined && Object.hasOwn(bindings, name);
+
 /**
  * The value of one `{ bind }` at evaluation. Key presence is the contract: an unsupplied
  * binding is a caller bug (a forgotten scope must never silently run) unless the source marks
@@ -54,7 +59,7 @@ export const readBinding = (
   optional: boolean | undefined,
   bindings: Record<string, RuleValue> | undefined,
 ): RuleValue => {
-  if (!bindings || !Object.hasOwn(bindings, name)) {
+  if (!hasBinding(name, bindings)) {
     if (optional === true) return null;
     throw new UsageError(`Missing binding for "${name}"`);
   }

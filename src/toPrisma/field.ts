@@ -192,9 +192,11 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     if (raw) return raw;
   }
 
+  const value = compileRuleValue(rule, options);
+  // Another source's rows, whatever the value: over-fetch, as every leaf across a bridge does.
+  if (walk?.kind === 'bridge') return at({});
   // Nothing to compare against (see hasNoOperand): no row matches; a negation keeps the absent
   // rows only.
-  const value = compileRuleValue(rule, options);
   if (hasNoOperand(rule, value)) {
     return orWhere(NEGATED_OPERATORS.includes(rule.operator) ? arms() : []);
   }

@@ -3,8 +3,10 @@ import type { Condition } from '../index';
 import {
   bindRule,
   check,
+  createLens,
   describeRule,
   toPrisma,
+  toSourceQueries,
   toSql,
   validateRule,
   validateRuleInLens,
@@ -214,6 +216,78 @@ UPDATE users SET answer = 'null' WHERE id = 4;
     }
     expect(check(topics('contains', null), { topics: ['a', null] })).toBe(true);
     expect(check(topics('contains', null), { topics: ['a'] })).not.toBe(true);
+  });
+
+  test('in the SQL of a source query', async () => {
+    for (const [operator, ids] of [
+      ['contains', [1]],
+      ['notContains', [2, 3, 4, 5]],
+    ] as const) {
+      const [query] = toSourceQueries({
+        parent: lens,
+        root: { sources: { id: answers(operator, null) } },
+      } as never);
+      const { rows } = await rails.db.query(query.sql.sql as string, query.sql.params);
+      expect((rows as { id: number }[]).map(({ id }) => id).sort()).toEqual([...ids]);
+    }
+  });
+
+  test('across a bridge both compilers leave it to check()', () => {
+    const crm = {
+      models: {
+        Profile: {
+          fields: {
+            userId: { kind: 'scalar', type: 'Int' },
+            tier: { kind: 'scalar', type: 'String' },
+            marks: {
+              kind: 'scalar',
+              type: 'Json',
+              annotations: { jsonArray: { type: 'String?' } },
+            },
+          },
+        },
+      },
+    };
+    for (const cardinality of ['oneToOne', 'oneToMany'] as const) {
+      const bridged = createLens({
+        maps: { app: typed, crm },
+        bridges: [
+          {
+            endpoints: [
+              { fieldMap: 'app', model: 'User', on: 'id' },
+              { fieldMap: 'crm', model: 'Profile', on: 'userId' },
+            ],
+            cardinality,
+          },
+        ],
+        mapName: 'app',
+        model: 'User',
+      } as never);
+      const options = {
+        lens: { parent: bridged, root: { relations: { 'crm:Profile': {} } } },
+      } as never;
+      for (const field of ['tier', 'marks'])
+        for (const operator of ['contains', 'notContains']) {
+          const far = (
+            cardinality === 'oneToOne'
+              ? on(`crm:Profile.${field}`)(operator, null)
+              : { field: 'crm:Profile', arrayOperator: 'any', condition: on(field)(operator, null) }
+          ) as Condition;
+          expect(toPrisma(far, options).steps).toEqual([{ operation: 'where', where: {} }]);
+          expect(toSql(far, options).sql).toBe('TRUE');
+        }
+    }
+  });
+
+  test('an optional bind nobody supplied is no value, not a null to look for', async () => {
+    const rule = (field: string, operator: string) =>
+      ({ field, operator, bind: 'item', bindOptional: true }) as Condition;
+    for (const field of ['answers', 'topics', 'tags']) {
+      const has = rule(field, 'contains');
+      expect(await rails.run(has, { lens }), field).toEqual(agree([]));
+      const flipped = { if: has, then: false } as Condition;
+      expect(await rails.run(flipped, { lens }), field).toEqual(agree([1, 2, 3, 4, 5]));
+    }
   });
 
   test('a bound null is the same null', () => {

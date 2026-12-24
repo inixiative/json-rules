@@ -217,6 +217,9 @@ export const settleWith =
       value,
       ...(leaf.offset !== undefined && { offset: { value: offset } }),
     };
+    // The literal loses its bind, so an unsupplied one is judged on the leaf.
+    if (leaf.bind !== undefined && value === null && !isDate && hasNoOperand(leaf as Rule, value))
+      return null;
     if (typeof leaf.dateOperator !== 'string') return settleLiteral(literal);
     // A date rule with a missing operand, partial-null range, or unresolved rolling amount reads nothing.
     return hasNoOperand(leaf as DateRule, value) ||

@@ -634,7 +634,7 @@ format grows a node type, and it goes blind silently.
 | `bindRule(rule, bindings)` | Substitutes covered binds with their values, leaving uncovered tokens in place (partial resolution). |
 | `clockUnit(rule)` | The finest clock unit the rule's answer can change by while its data stays the same: the smallest unit any relative date in the tree names (`{ ago: { hours: 2 } }` → `hour`, `{ this: 'week' }` → `week`, `isoWeek` → `week`), one of `CLOCK_UNITS` (`second` … `year`); throws on a unit finer than the engine's `jsonRules.clock.finestUnit`, as evaluating the rule does. `null` when it reads no clock: absolute dates, column compares and their offsets, weekday lists. A caller re-evaluates a stored rule on that tick instead of guessing from its JSON. |
 | `conditionShape(value)` | Classifies a condition node (`'all'`, `'any'`, `'if'`, `'field'`, `'date'`, `'array'`, `'aggregate'`, or `null`). |
-| `hasNoOperand(rule, value)` | Reports whether a field or date rule's operand or offset reads nothing (`null`/`undefined` where no row matches on any rail). |
+| `hasNoOperand(rule, value, isList?)` | Reports whether a field or date rule's operand or offset reads nothing (`null`/`undefined` where no row matches on any rail). Pass `isList` when the field holds a list: `contains` null then looks for a null item. |
 | `mapCondition(condition, opts, scope?)` | Rewrites a condition tree across every grammar slot (`all`/`any`, `if`/`then`/`else`, `condition`/`filter`) pre-order (`rewrite`) and post-order (`after`) without mutating the input. `below` scopes a relation's conditions and `arms` a logical node's children. |
 | `mapLeafSources(node, fn)` | Rewrites every value-source slot on a field or date leaf (the leaf itself, its `offset`, and rolling date unit amounts). |
 
@@ -936,7 +936,8 @@ Every type takes the emptiness and existence operators. The negations, and `in` 
 - **A `?` says a value may be null,** on any type: `Int?` for one value, `Int?[]` for a list whose items
   may be, `@jsonArray(type: Int?)` for the same list in a tag. `contains: null` then finds a list with a
   null item, and the lists' index serves it. Without the `?` it is refused. On a list with no type to
-  say, `check()` still finds one and both compilers throw. "Is null" (`equals: null`) needs no `?`.
+  say, `check()` still finds one and both compilers throw. "Is null" (`equals: null`) needs no
+  `?`, and an optional `bind` nobody supplied is no value, not a null to look for.
 - **Two searches have no Prisma form** and throw: a case-insensitive `contains` on a list, and
   `notContains`, `notStartsWith` or `notEndsWith` on text.
 - **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. No rule asks

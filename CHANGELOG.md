@@ -4,7 +4,8 @@
 - **It accepts a layer that restates the axes in force,** which it held to a default those axes had replaced, and a `groupBy` on a model that none of the parent's paths show.
 - **A refused layer lists more issues at once.** A refused `where` no longer hides the problems below it.
 - **Two messages change.** A relation turned on to a model the map lacks is reported at `…relations`, and the message for an enum value no longer names the enum.
-- **`toPrisma` compiles an average over a required column** with `exists`, `notExists`, and `equals` or `notEquals` null. Prisma refused the query: ``Argument `not` must not be null``.
+- **`toPrisma` compiles an average over a required column** with `exists`, `notExists`, `equals` or `notEquals` null, and a negated operator with nothing to compare with. Prisma refused the query: ``Argument `not` must not be null``.
+- **`toPrisma` refuses an aggregate over a column that is a list** (`scores Int[]`), and so does `validateRule` for that target. A `sum` compiled to a match on every row for `exists`; an average failed in Prisma.
 - `src/lens/narrowing.ts` is now the folder `src/lens/narrowing/`, one file per job. No API change.
 
 ## 4.15.7 — a bracketed path reads the same key on every rail

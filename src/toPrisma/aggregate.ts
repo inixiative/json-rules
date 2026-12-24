@@ -53,11 +53,13 @@ export const aggregateItemProblem = (
   if (!item) return `aggregate.field '${itemField}' does not exist on model '${target}'.`;
   if (
     item.kind === 'scalar' &&
+    !item.isList &&
     !isJsonEntry(item) &&
     NUMERIC_KINDS.includes(item.type as FieldKind)
   )
     return null;
-  return `aggregate.field '${itemField}' on model '${target}' must be a numeric scalar, got '${item.kind === 'scalar' ? item.type : item.kind}'.`;
+  const got = item.kind === 'scalar' ? item.type : item.kind;
+  return `aggregate.field '${itemField}' on model '${target}' must be a numeric scalar, got '${got}${item.isList ? '[]' : ''}'.`;
 };
 
 export const buildAggregateRule = (

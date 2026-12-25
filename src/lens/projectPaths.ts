@@ -2,6 +2,7 @@ import { modelOf, own } from '@inixiative/field-map';
 import type { FieldMapEntry, LensModelEntry, SourceOption } from '../fieldMap/types';
 import type { MapVisit } from '../fieldMap/walk.ts';
 import type { Condition } from '../types.ts';
+import { offeredOptions } from './offeredOptions.ts';
 import {
   anchorVisit,
   clampConditions,
@@ -15,6 +16,7 @@ import {
   resolvePolicy,
   resolveVisit,
   shownLabelOrGroupBy,
+  shownSource,
   type VisitEffect,
   visitPath,
 } from './policy';
@@ -25,7 +27,8 @@ export type ProjectedVisit = {
   model: string;
   fields: Record<string, FieldMapEntry>;
   whereClauses: Condition[];
-  /** Per-field source eligibility wheres, composed across layers (general + path). */
+  /** Per-field source eligibility wheres, composed across layers (general + path). `false` is among
+   *  them where the source is shut: by a layer, or because one hides its label. */
   sources: Record<string, Condition[]>;
   /** Per-field display label for a sourced field (from a SourceSpec's `label`): a sibling
    * column or a dotted to-one path. */
@@ -43,14 +46,17 @@ export type PathProjection = Record<string, ProjectedVisit>;
 /**
  * The materialized option set for one sourced field — the fetched companion to a
  * serializable lens. Its `options` are `{ value, label? }` pairs (the standard
- * `<select>` shape); it feeds both projections: `projectPaths` keys by
- * `path`+`field` (exact), `projectModels` by `mapName`+`model`+`field` (union).
+ * `<select>` shape); it feeds both projections by `path`+`field`: `projectPaths` keeps each
+ * path's, `projectModels` gives a model's field the union of what its paths offer.
  */
 export type SourceValues = {
   path: string;
   mapName: string;
   model: string;
   field: string;
+  /** What `options` were labelled by, as the query says. A source offers none of them where the lens
+   *  hides that label, unless it is still labelled by it. Left out, that can't be checked. */
+  label?: string;
   options: readonly SourceOption[];
 };
 
@@ -93,7 +99,7 @@ const projectVisit = (
   policy: Policy,
   at: MapVisit,
   effect: VisitEffect,
-  fetchedByPathField: ReadonlyMap<string, readonly SourceOption[]>,
+  fetchedByPathField: ReadonlyMap<string, SourceValues>,
 ): ProjectedVisit => {
   const { mapName, modelName } = at;
   const model = modelOf(own(policy.lens.maps, mapName), modelName) as LensModelEntry;
@@ -106,7 +112,7 @@ const projectVisit = (
     const fetched = fetchedByPathField.get(`${path}|${field}`);
     const values = effect.allowedValues.get(field);
     return (
-      fetched ??
+      (fetched && offeredOptions(policy, at, effect.sources.get(field), fetched)) ??
       own(model.fields, field)?.options ??
       values?.map((value) => ({ value, label: value }))
     );
@@ -121,10 +127,9 @@ const projectVisit = (
     const issue = isPointer ? modelSourceIssue(policy, at, field) : null;
     if (issue) throw new LensRefusal(issue.message, issue.code);
     if (!isFieldShown(effect, field)) continue;
-    sources[field] = source.wheres.map(({ narrowed }) => narrowed);
-    const label = shownLabelOrGroupBy(policy, at, source.label);
+    const { wheres, label, groupBy } = shownSource(policy, at, source);
+    sources[field] = wheres.map(({ narrowed }) => narrowed);
     if (label !== undefined) sourceLabels[field] = label;
-    const groupBy = shownLabelOrGroupBy(policy, at, source.groupBy);
     if (groupBy !== undefined) sourceGroupBys[field] = groupBy;
     if (isPointer) sourceFrom[field] = 'mapDefaults';
   }
@@ -141,9 +146,10 @@ const projectVisit = (
   };
 };
 
-const fetchedBy = (opts: ProjectLensOptions): Map<string, readonly SourceOption[]> => {
-  const out = new Map<string, readonly SourceOption[]>();
-  for (const sv of opts.sourceValues ?? []) out.set(`${sv.path}|${sv.field}`, sv.options);
+/** The options handed in, by the path and field they were fetched for. */
+export const fetchedBy = (opts: ProjectLensOptions): Map<string, SourceValues> => {
+  const out = new Map<string, SourceValues>();
+  for (const sv of opts.sourceValues ?? []) out.set(`${sv.path}|${sv.field}`, sv);
   return out;
 };
 

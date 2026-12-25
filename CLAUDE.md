@@ -98,6 +98,14 @@ recursion — their descent IS their semantics — and are guarded by differenti
   chain.slice(0, k))`): a clamp means "the readers below me can't see these rows". Every compile
   carries that same set — a same-layer or later clamp inside a `none` / `empty` would widen what
   an earlier layer admitted.
+- **Who hides a source's label decides what that means** (Aron, 2026-12-25). The layer that sets the
+  label may: people pick by it, and no rule may compare it (asked about "allowing a name that's only
+  a label": "Yeah, okay"). A segment is picked by name and stored by id, so a rule can't name one
+  that `describeRuleSources` doesn't report. A layer that declares a source on a path, or points at
+  one there, may not hide the key and show the label; a model default that meets such a path is valid
+  and offers nothing, and a later layer may hide the key of its parent's source. Built, not ruled: a
+  later layer that hides the label shuts the source, which stays declared and reported (asked shut or
+  removed: "I'm not sure"), and one that hides an axis drops the grouping alone.
 - **A to-many relation on the caller's join reads positive operators only** (Aron, 2026-10-29).
   In `toLensWhereSql`, a relation named in `tables` (`Record<string, RelationTable>`) compiles as an
   uncorrelated subquery carrying its own clamps, while one omitted from `tables` reads the caller's

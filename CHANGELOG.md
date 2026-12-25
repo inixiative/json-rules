@@ -1,3 +1,14 @@
+## 4.16.6 — a source whose label a later layer hides offers nothing
+
+A later layer that hid a source's label left it offering ids nobody could read, or the hidden names again.
+
+- **A later layer that hides the label shuts the source.** It offers nothing, where it offered each value with no label. The field stays readable, and `describeRuleSources` still reports what a rule names there.
+- **Options fetched under a wider lens no longer bring back what a later layer hides.** Handed to `projectLens` as `sourceValues`, they reopened a source shut with `false`, and returned hidden labels and groups. `SourceValues` now carries the `label` its options were labelled by. A later `where` still isn't applied to them.
+- **`projectLens(…, { by: 'model' })` takes from each path only what that path offers, and all of it.** It took options from any `path` given, one the lens doesn't have included. An enum value one path hides came back through another, or was lost where the path that hides it came first. Given one path and field twice, it takes the last, as the form by path does.
+- **`validateNarrowing` refuses a layer that declares a source on a path, or points at one there, hiding its field and showing its label** (`invalid_source`): `'id' is hidden and its label 'name' is shown, so the source offers nothing: show 'id' or hide 'name'`. A model default's source may still meet such a path, and a later layer may still hide the field of its parent's source.
+
+A layer may still hide the label of a source it labels itself: the picker shows it, and no rule may compare it. A later layer's `picks` that leaves out such a label or axis no longer drops it where that layer couldn't name it.
+
 ## 4.16.5 — a lens refuses a blank field name
 
 - **`validateRuleInLens` refuses a rule whose `field` is blank** (`not_in_lens`), as it refuses any other name the lens doesn't show. So does the column an aggregate reads, and one an `orderBy` sorts by. It skipped all three, so `{ field: '', operator: 'equals', value: '' }`, which an editor writes for a row nobody finished, was valid, and `toPrisma` compiled it to a filter on a column named `""`. Below a Json column any key is allowed, a blank one too, as before.

@@ -332,6 +332,7 @@ describe('materializeSourceQuery — dotted label materialization', () => {
       mapName: 'app',
       model: 'Enrichment',
       field: 'mapId',
+      label: 'map.definition.label',
       options: [
         { value: 'm1', label: 'Business Unit' },
         { value: 'm2', label: 'Industry' },

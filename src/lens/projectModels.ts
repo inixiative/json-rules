@@ -7,9 +7,10 @@ import type {
   LensModelEntry,
   SourceOption,
 } from '../fieldMap/types';
+import { offeredOptions } from './offeredOptions.ts';
+import { optionKey } from './optionSet.ts';
 import { LensRefusal, type Policy, resolvedVisits, resolvePolicy } from './policy';
-import { type ProjectLensOptions, projectFields } from './projectPaths.ts';
-import { optionKey } from './sourceOptions.ts';
+import { fetchedBy, type ProjectLensOptions, projectFields } from './projectPaths.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 const modelKey = (mapName: string, modelName: string): string => `${mapName}::${modelName}`;
@@ -52,17 +53,13 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
 
   // Per-model union of fetched options (the flattened surface collapses paths):
   // dedup by (group, value) across paths — the same key the materializers use —
-  // so a grouped field's partition survives the union; a later occurrence wins.
-  const fetchedByModelField = new Map<string, Map<string, SourceOption>>();
-  for (const sv of opts.sourceValues ?? []) {
-    const k = `${sv.mapName}::${sv.model}::${sv.field}`;
-    const byKey = fetchedByModelField.get(k) ?? new Map<string, SourceOption>();
-    for (const o of sv.options) byKey.set(optionKey(o.groups, o.value), o);
-    fetchedByModelField.set(k, byKey);
-  }
+  // so a grouped field's partition survives the union; a later occurrence wins. Each path adds
+  // only what it offers, or options one hides would come back on another's field.
+  const fetchedByPathField = fetchedBy(opts);
+  const offeredByModelField = new Map<string, Map<string, SourceOption>>();
 
   const surface = new Map<string, SurfaceModel>();
-  for (const { at, effect } of resolvedVisits(policy)) {
+  for (const { path, at, effect } of resolvedVisits(policy)) {
     const { mapName, modelName } = at;
     const model = modelOf(own(lens.maps, mapName), modelName);
     if (!model) continue;
@@ -74,8 +71,8 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
     }
 
     const fields = projectFields(policy, effect, at, model, (field) => {
-      const fetched = fetchedByModelField.get(`${mapName}::${modelName}::${field}`);
-      return fetched && [...fetched.values()];
+      const fetched = fetchedByPathField.get(`${path}|${field}`);
+      return fetched && offeredOptions(policy, at, effect.sources.get(field), fetched);
     });
     for (const [fieldName, nextEntry] of Object.entries(fields)) {
       // The surface flattens per model: two paths grouping one field by DIFFERENT axes would
@@ -92,6 +89,11 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
           'invalid_source',
         );
       unionFieldInto(acc.fields, fieldName, nextEntry);
+      if (!fetchedByPathField.has(`${path}|${fieldName}`)) continue;
+      const byKey =
+        offeredByModelField.get(`${key}::${fieldName}`) ?? new Map<string, SourceOption>();
+      for (const o of nextEntry.options ?? []) byKey.set(optionKey(o.groups, o.value), o);
+      offeredByModelField.set(`${key}::${fieldName}`, byKey);
     }
   }
 
@@ -109,13 +111,14 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
     const fieldRecord: Record<string, FieldMapEntry> = {};
     const enumValuesByType = new Map<string, Set<string>>();
     for (const [name, entry] of fields) {
-      // A sourced field already carries fetched `options`; otherwise a value-gated
-      // field surfaces its (unioned) allowed-set as options, so every selectable
-      // field exposes `options` uniformly. `values` stays as the validation input.
-      fieldRecord[name] =
-        entry.options === undefined && entry.values
-          ? { ...entry, options: entry.values.map((v) => ({ value: v, label: v })) }
-          : entry;
+      // Fetched options win; otherwise a value-gated field surfaces its (unioned) allowed-set as
+      // options, so every selectable field exposes `options` uniformly. `values` stays as the
+      // validation input.
+      const offered = offeredByModelField.get(`${modelKey(mapName, modelName)}::${name}`);
+      const options = offered
+        ? [...offered.values()]
+        : (entry.options ?? entry.values?.map((v) => ({ value: v, label: v })));
+      fieldRecord[name] = options ? { ...entry, options } : entry;
       if (entry.kind === 'enum' && entry.values) {
         const set = enumValuesByType.get(entry.type) ?? new Set<string>();
         for (const v of entry.values) set.add(v);

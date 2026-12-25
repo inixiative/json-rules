@@ -5,7 +5,14 @@ import { visitsOnPath } from './relationHops.ts';
 
 /** A node a layer narrows a visit with, and where it was written: the model's own default, a
  *  relation object under a default of a model above it on the path, or the path under `root`. */
-export type LayerNode = { node: ModelNarrowing; place: 'default' | 'defaultRelation' | 'path' };
+export type LayerNode = {
+  node: ModelNarrowing;
+  place: 'default' | 'defaultRelation' | 'path';
+  /** How far down the path the model it is written under stands; -1 for a node written on the path.
+   *  It inherits what the layers above wrote at its depth or deeper, so a default inherits nothing
+   *  written on the path. */
+  depth: number;
+};
 
 export const modelDefault = (
   narrowing: LensNarrowing,
@@ -27,13 +34,21 @@ export const nodeOnPath = (
  *  only the model's own default is left. */
 export const layerNodes = (lens: Lens, narrowing: LensNarrowing, at: MapVisit): LayerNode[] => {
   const nodes: LayerNode[] = [];
-  const add = (place: LayerNode['place'], node: ModelNarrowing | undefined): void => {
-    if (node) nodes.push({ place, node });
+  const add = (
+    place: LayerNode['place'],
+    depth: number,
+    node: ModelNarrowing | undefined,
+  ): void => {
+    if (node) nodes.push({ place, depth, node });
   };
   const onTheWay = visitsOnPath(lens, at.relPath).slice(0, -1);
   for (const [depth, visit] of onTheWay.entries())
-    add('defaultRelation', nodeOnPath(modelDefault(narrowing, visit), at.relPath.slice(depth)));
-  add('default', modelDefault(narrowing, at));
-  add('path', nodeOnPath(narrowing.root, at.relPath));
+    add(
+      'defaultRelation',
+      depth,
+      nodeOnPath(modelDefault(narrowing, visit), at.relPath.slice(depth)),
+    );
+  add('default', onTheWay.length, modelDefault(narrowing, at));
+  add('path', -1, nodeOnPath(narrowing.root, at.relPath));
   return nodes;
 };

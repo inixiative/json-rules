@@ -67,7 +67,7 @@ What one layer may do, given the layers above it (layer 1 is the first narrowing
 | `relations` (turning on) | exposed₁ = layer 1 turns it on ∧ ¬ layer 1 hides it; exposedₖ = exposedₖ₋₁ ∧ ¬ layer k hides it | layer 1: turn on any relation, along the path (`root.relations`) or at a model default (`mapDefaults…models.M.relations`). Later layers: hide it with `omits`, or restate one the parent shows to narrow that hop (else `not_visible`); a restatement hides nothing else |
 | model-default relations | a tree under each spelled node: each model once, at its nearest reach (ties: earlier parent, then field order) | spell under `root.relations` to reach a model another way; every posture walks the same tree |
 | `where` clamps | AND at their anchor | only add. A later layer's clamp is checked by one function — the gate over its parent's surface, every hop and the column at its end — at every visit it applies to (the shown visits, and the ones a layer-1 clamp or source crosses), by `validateNarrowing` and by every runtime posture alike. Layer 1's may read any relation on the schema; a later layer's only what its parent shows — refused by `validateNarrowing`; at runtime the gate refuses it and every other posture throws rather than apply it. A bare value `path` reads the root row, so only `root.where` may hold one; a relation clamp or a model default uses a literal, a bind, or a `$` scope ref (`invalid_value_source`, and a runtime throw) |
-| `sources` `where` / `label` / `groupBy` | `where` ANDs; a later `label` wins; a later `groupBy` restates the axes in force (others are `not_visible`: they would regroup the options the parent shows) | the `where` is a clamp (as above); a label or axis reads only relations shown at each visit the source is projected, and columns every other layer shows (only the layer that set the value in force is exempt from its own hiding) |
+| `sources` `where` / `label` / `groupBy` | `where` ANDs; a later `label` wins; a later `groupBy` restates the axes in force (others are `not_visible`: they would regroup the options the parent shows) | the `where` is a clamp (as above); a label or axis reads only relations shown at each visit the source is projected, and columns every other layer shows (only the layer that set the value in force is exempt from its own hiding; a later `picks` that couldn't name one hides nothing) |
 | `from: 'mapDefaults'` pointers | — | escape only their own layer's path clamps; every other layer's still apply |
 
 `clampLens(lens, clamps)` puts clamps where they may read the whole schema: it ANDs a
@@ -154,24 +154,48 @@ const narrowing: LensNarrowing = {
 ```
 
 - **A source is offered only on a field the lens shows.** A source declared on a hidden field
-  validates and does nothing: `toSourceQueries` returns no query for it, `projectLens` lists
-  neither the field nor the source, and `validateRuleInLens` refuses a rule on the field
-  (`not_in_lens`). To let a rule name a row, show the key *and* declare its source.
+  does nothing: `toSourceQueries` returns no query for it, `projectLens` lists neither the field nor
+  the source, and `validateRuleInLens` refuses a rule on the field (`not_in_lens`). It validates,
+  unless it is declared on a path that shows its label (below). To let a rule name a row, show the
+  key *and* declare its source.
 - **A shown key with no source can be read, and nothing more.** A rule may compare it, but the
   lens offers no values for it and no label, and `describeRuleSources` reports nothing the rule
   names there.
-- **Show the label column in the declaration too.** The layer that declares a source may label by
-  a column it hides itself. A later layer that hides that column drops the label without an
-  error, and a later layer may label only by what its parent shows (`invalid_source`).
+- **A label may be shown in the picker alone.** The layer that labels a source may hide the label's
+  column. People still pick by the label, and no rule may compare it:
+
+  | Lens | The picker shows | A rule may compare |
+  | --- | --- | --- |
+  | `tag: { picks: ['id', 'name'], sources: { id: { label: 'name' } } }` | names | `tag.id` and `tag.name` |
+  | `segment: { picks: ['id'], sources: { id: { label: 'name' } } }` | names | `segment.id` alone |
+
+  Hide it where a rule must name the row itself. `describeRuleSources` reports the rows a rule names
+  by a sourced key, so a rule by `segment.name` would name a segment nothing reports.
+- **The layer that declares a source on a path, or points at one there, shows the key wherever it
+  shows the label** (`invalid_source`): the label alone offers nothing. A model default is written
+  for no path in particular: where one shows only the label (an email that prints a company's name),
+  it offers nothing and is valid. A later layer that only repeats or narrows its parent's source may
+  hide the key.
+- **A later layer that hides the label shuts the source,** as `false` does (below). It offers
+  nothing, never keys with no label. The key stays readable, and `describeRuleSources` still reports
+  what a rule names there. A layer below may offer the key again, under a label its parent shows
+  (`invalid_source`). Hiding a `groupBy` column drops the grouping alone. Neither is an error,
+  unless the layer that hides the column also writes that label or axis again (`invalid_source`). A
+  later `picks` that leaves out a label or axis it couldn't name, as its parent hides it there, hides
+  nothing more. A pointer (`from: 'mapDefaults'`) labels nothing itself: a layer that points at its
+  parent's source and hides its label shuts it.
 - **A later layer narrows a source away; the caller never does.** It may AND a `where` onto the
   source, shut it (`sources: { id: false }`, an eligibility no row meets), hide its field, or add
   a source to a field its parent shows and did not source. "Selectable above, not selectable
-  here" is a layer, never a flag or a filter beside the lens. Shutting a source closes the menu,
+  here" is a layer, never a flag or a filter beside the lens. Shutting a source closes the picker,
   not the field: a rule still reads it, as it reads any shown key with no source. To close the
   field to rules, hide it (`omits`, on the path or on the model default for every visit).
 - **A stored key is shown back through the same source.** `projectLens(lens, { sourceValues })`
   attaches each sourced field's `{ value, label }` options, so a screen that shows the keys a rule
   or a draft holds reads their labels from the source that offered them, not from a second query.
+  Options fetched under a wider lens don't reopen a shut source, or bring back a label, an axis or
+  an enum value a later layer hides; in the `by: 'model'` form each path adds only what it offers.
+  A later `where` is not applied to them: it needs the rows, so fetch again under that lens.
 - **A consumer that needs a column the lens hides widens the lens, from the top layer down.** A
   later layer cannot pick what its parent hides (`not_visible`). A rule validated under a second,
   wider lens built beside the one a surface serves is not valid under the lens everything else
@@ -246,8 +270,9 @@ What turning on governs:
 - **Source labels and axes.** A dotted `label` or `groupBy` crosses only relations shown at every
   visit where the source is projected — a model source in `mapDefaults` included.
   Crossing a clamped relation also drops the options whose related row the clamp hides. That is the
-  label's own effect, so it goes when a later layer sets its own `label` or omits the relation: the
-  clamp hides the related row, never the row that offers the value, which every layer still shows.
+  label's own effect, so it goes when a later layer sets its own `label`: the clamp hides the
+  related row, never the row that offers the value, which every layer still shows. Omitting the
+  relation hides the label, and shuts the source.
 
 Later layers:
 

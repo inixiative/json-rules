@@ -8,15 +8,14 @@ export const keeps = (
 ): boolean => (!picks || picks.includes(name)) && !omits?.includes(name);
 
 /** Whether a visit shows a field: a relation when it is turned on there, a column when every layer's
- *  picks keep it and none omits it. `exceptLayerIndex`: a column as the other layers show it. */
+ *  picks keep it and none omits it. */
 export const isFieldShown = (
   { declaredRelations, shownRelations, hiding }: VisitSurface,
   field: string,
-  exceptLayerIndex?: number,
-): boolean => {
-  if (declaredRelations.has(field)) return shownRelations.has(field);
-  return hiding.every((node) => node.layerIndex === exceptLayerIndex || keeps(node, field));
-};
+): boolean =>
+  declaredRelations.has(field)
+    ? shownRelations.has(field)
+    : hiding.every((node) => keeps(node, field));
 
 /** The conditions a visit's rows must meet, as they read; `exceptLayerIndex` leaves one layer's
  *  out. */

@@ -10,6 +10,7 @@ import { sourcePointerIssue } from './sourcePointerIssue.ts';
 import type { CheckedLayer, CheckedNode } from './types.ts';
 import { validateGroupBy } from './validateGroupBy.ts';
 import { validateLabelAndGroupByShown } from './validateLabelAndGroupByShown.ts';
+import { validateSourcedFieldShown } from './validateSourcedFieldShown.ts';
 import { validateWhere } from './validateWhere.ts';
 
 /** One entry of a node's `sources`: a column, and a spec its options can be fetched by. */
@@ -46,4 +47,5 @@ export const validateSource = (
   // Last, since a clamp refused in this layer or above it ends them.
   validateGroupBy(layer, checkedNode, path, field, spec);
   validateLabelAndGroupByShown(layer, checkedNode, path, field, spec);
+  validateSourcedFieldShown(layer, checkedNode, path, field);
 };

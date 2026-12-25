@@ -15,6 +15,7 @@ import { inverseRelation } from '../toPrisma/relationUtils';
 import { allOf, conjuncts } from '../traverse';
 import type { Condition, Row } from '../types';
 import { collectHopWheres, narrowAt, prefixConditionFields } from './narrowRule.ts';
+import { accumulateOption } from './optionSet.ts';
 import {
   anchorVisit,
   clampConditions,
@@ -26,6 +27,8 @@ import {
   relationHops,
   resolvedVisits,
   resolveVisit,
+  shownSource,
+  type VisitSource,
 } from './policy';
 import { assertPrismaCompilable } from './prismaCompileRefusal.ts';
 import { projectPathsWith } from './projectPaths.ts';
@@ -98,31 +101,6 @@ export const groupsAtPaths = (row: Row, paths: readonly string[]): string[] | un
   return out;
 };
 
-/** Dedup key — options are unique per (groups, value), not per value. */
-export const optionKey = (groups: readonly string[] | undefined, value: string): string =>
-  JSON.stringify([groups ?? null, value]);
-
-/** Merge one occurrence into the accumulator; the least non-null label wins, so every rail —
- *  whatever order its rows come in — labels a value alike. */
-const accumulateOption = (
-  byKey: Map<string, SourceOption>,
-  value: string,
-  label: string | undefined,
-  groups: string[] | undefined,
-): void => {
-  const key = optionKey(groups, value);
-  const existing = byKey.get(key);
-  if (existing === undefined) {
-    byKey.set(key, {
-      value,
-      ...(label !== undefined ? { label } : {}),
-      ...(groups !== undefined ? { groups } : {}),
-    });
-  } else if (label !== undefined && (existing.label === undefined || label < existing.label)) {
-    byKey.set(key, { ...existing, label });
-  }
-};
-
 /** One fetched row's options: each non-null scalar value of `field` (one per element of a
  *  scalar list), carrying the row's label and groups. */
 export const accumulateRow = (
@@ -139,27 +117,6 @@ export const accumulateRow = (
     accumulateOption(byKey, String(value), rowLabel, groups);
   }
 };
-
-// Fixed locale: host-locale sorting would make option order machine-dependent.
-// Ungrouped options are their own leading tier — an empty-string DB label is a
-// real group and must never interleave with "no group". Grouped options order by
-// their axes lexicographically, then label/value.
-export const sortOptions = (byKey: Map<string, SourceOption>): SourceOption[] =>
-  [...byKey.values()].sort((a, b) => {
-    const tier = (a.groups === undefined ? 0 : 1) - (b.groups === undefined ? 0 : 1);
-    if (tier !== 0) return tier;
-    const ga = a.groups ?? [];
-    const gb = b.groups ?? [];
-    for (let i = 0; i < Math.max(ga.length, gb.length); i++) {
-      const cmp = (ga[i] ?? '').localeCompare(gb[i] ?? '', 'en', { numeric: true });
-      if (cmp !== 0) return cmp;
-    }
-    // Two options with one label order by value, so no rail's row order shows through.
-    return (
-      (a.label ?? a.value).localeCompare(b.label ?? b.value, 'en', { numeric: true }) ||
-      a.value.localeCompare(b.value, 'en', { numeric: true })
-    );
-  });
 
 // The local column a read across a bridge needs: the near endpoint's `on` key, under the local
 // relations the read crosses before the bridge ('org.crm:Account.tier' → 'org.crmId'). A supplied
@@ -334,10 +291,9 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
   return resolvedVisits(policy).flatMap(({ path, at, effect }) => {
     const visit = projection[path];
     return Object.keys(visit.sources).map((field) => {
-      const label = own(visit.sourceLabels, field);
-      const groupBy = own(visit.sourceGroupBys, field);
-      const source = effect.sources.get(field);
-      const wheres = (source?.wheres ?? []).map(({ where }) => narrowAt(where, policy, at));
+      const source = shownSource(policy, at, effect.sources.get(field) as VisitSource);
+      const { label, groupBy, pointerLayerIndex } = source;
+      const wheres = source.wheres.map(({ where }) => narrowAt(where, policy, at));
       // Relations below the path keep every layer's narrowing, a pointer's included.
       const guards = traversalGuards(policy, at, groupBy ?? [], label);
       const values = own(visit.fields, field)?.values;
@@ -347,7 +303,6 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
       // A pointer drops what the path above carries in the layer that points, and only there:
       // every layer before or after it still carries, and later layers' clamps still read through
       // the pointing layer, so no layer's narrowing is lost.
-      const pointerLayerIndex = source?.pointerLayerIndex;
       const above = ancestorClamps(policy, at.relPath, pointerLayerIndex, carriedTo);
       const eligibility = [...above, ...wheres, ...guards, ...allowed];
       const where = allOf([...visit.whereClauses, ...eligibility]);

@@ -17,6 +17,7 @@ export { resolvedVisits } from './resolvedVisits.ts';
 export { policyAbove, policyBelow, resolvePolicy } from './resolvePolicy.ts';
 export { resolveVisit } from './resolveVisit.ts';
 export { shownLabelOrGroupBy } from './shownLabelOrGroupBy.ts';
+export { shownSource } from './shownSource.ts';
 export {
   isSourceSpec,
   labelColumn,
@@ -25,7 +26,7 @@ export {
   SOURCE_SPEC_KEYS,
   sourceEntryIssue,
 } from './sourceSpec.ts';
-export type { PathlessIssue, Policy, VisitClamp, VisitEffect } from './types.ts';
+export type { PathlessIssue, Policy, VisitClamp, VisitEffect, VisitSource } from './types.ts';
 export { clampConditions, isFieldShown, keeps } from './visitEffect.ts';
 export { visitPath } from './visitPath.ts';
 export { anchorScope, itemFieldIssue, stepIntoField, type VisitScope } from './visitScope.ts';

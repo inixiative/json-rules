@@ -5,10 +5,11 @@ import type { SourceOption } from '../fieldMap/types';
 import { hitsBridge } from '../fieldMap/walk';
 import type { Row } from '../types';
 import { requireReads } from './materializeSources.ts';
+import { sortOptions } from './optionSet.ts';
 import { labelColumn, resolvePolicy, visitsOnPath } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
-import { accumulateRow, groupAtPath, groupsAtPaths, sortOptions } from './sourceOptions.ts';
+import { accumulateRow, groupAtPath, groupsAtPaths } from './sourceOptions.ts';
 import type { SourceQuery } from './toSourceQueries.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
@@ -112,6 +113,7 @@ export const materializeSourceQuery = (
     mapName: query.mapName,
     model: query.model,
     field: query.field,
+    ...(query.label !== undefined && { label: query.label }),
     options: order === SourceOptionOrder.query ? [...byKey.values()] : sortOptions(byKey),
   };
 };

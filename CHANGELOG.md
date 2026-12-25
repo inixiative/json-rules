@@ -1,3 +1,7 @@
+## 4.16.5 — a lens refuses a blank field name
+
+- **`validateRuleInLens` refuses a rule whose `field` is blank** (`not_in_lens`), as it refuses any other name the lens doesn't show. So does the column an aggregate reads, and one an `orderBy` sorts by. It skipped all three, so `{ field: '', operator: 'equals', value: '' }`, which an editor writes for a row nobody finished, was valid, and `toPrisma` compiled it to a filter on a column named `""`. Below a Json column any key is allowed, a blank one too, as before.
+
 ## 4.16.4 — toManyHop is exported
 
 - **`toManyHop(hops)`** gives the first to-many relation among the hops a path crosses. It is the check every rail already refuses a plain path by, now public, so a consumer that lists the paths a query may order by or search asks the library instead of walking the field map itself: `toManyHop(walkLensPath(lens, path).hops.slice(0, -1))`.

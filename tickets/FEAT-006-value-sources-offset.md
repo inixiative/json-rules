@@ -1,23 +1,22 @@
 # FEAT-006: One value-source reader; `offset` on path and bind; path-valued magnitudes
 
 **Status**: 🟡 In progress — PR #18 (`date-rule-bind`)
-**Linear**: ZLT-5217 (offset on path comparisons, numbers and dates)
 **Priority**: Medium
 **Created**: 2026-10-06
 **Target**: 2.27.0
 
-First consumer: Zealot platform alerts (userevidence/Zealot-Monorepo#2656). The incident
+First consumer: alert incidents. The incident
 lifecycle is a `@inixiative/transitions` map, and its auto-resolve guard reads the rule's own
 window off a related row:
 
 ```ts
 { all: [
   { field: 'lastBreachedAt', dateOperator: 'before',
-    value: { ago: { seconds: { path: '$.platformAlertRule.autoResolveAfterSeconds' } } } },
+    value: { ago: { seconds: { path: '$.alertRule.autoResolveAfterSeconds' } } } },
   { any: [
     { field: 'lastIndeterminateAt', operator: 'isEmpty' },
     { field: 'lastIndeterminateAt', dateOperator: 'before',
-      value: { ago: { seconds: { path: '$.platformAlertRule.autoResolveAfterSeconds' } } } },
+      value: { ago: { seconds: { path: '$.alertRule.autoResolveAfterSeconds' } } } },
   ] },
 ] }
 ```

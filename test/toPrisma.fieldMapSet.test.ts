@@ -6,7 +6,7 @@ import { getWhere } from './fixtures/helpers';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -21,7 +21,7 @@ describe('toPrisma FieldMapSet handling', () => {
   it('FieldMapSet with mapName → resolves the map', () => {
     const result = toPrisma(
       { field: 'email', operator: Operator.equals, value: 'x@y.com' },
-      { map: set, mapName: 'prisma', model: 'FanUser' },
+      { map: set, mapName: 'prisma', model: 'Shopper' },
     );
     expect(getWhere(result)).toEqual({ email: { equals: 'x@y.com' } });
   });
@@ -30,7 +30,7 @@ describe('toPrisma FieldMapSet handling', () => {
     expect(() =>
       toPrisma(
         { field: 'email', operator: Operator.equals, value: 'x@y.com' },
-        { map: set, model: 'FanUser' },
+        { map: set, model: 'Shopper' },
       ),
     ).toThrow(/mapName/);
   });
@@ -38,7 +38,7 @@ describe('toPrisma FieldMapSet handling', () => {
   it('LensFieldMap (not a set) without mapName → unchanged behavior', () => {
     const result = toPrisma(
       { field: 'email', operator: Operator.equals, value: 'x@y.com' },
-      { map: prismaMap, model: 'FanUser' },
+      { map: prismaMap, model: 'Shopper' },
     );
     expect(getWhere(result)).toEqual({ email: { equals: 'x@y.com' } });
   });
@@ -47,7 +47,7 @@ describe('toPrisma FieldMapSet handling', () => {
     expect(() =>
       toPrisma(
         { field: 'email', operator: Operator.equals, value: 'x@y.com' },
-        { map: set, mapName: 'doesNotExist', model: 'FanUser' },
+        { map: set, mapName: 'doesNotExist', model: 'Shopper' },
       ),
     ).toThrow(/doesNotExist/);
   });

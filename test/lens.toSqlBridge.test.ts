@@ -6,7 +6,7 @@ import { toSql } from '../src/toSql';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -30,7 +30,7 @@ const salesforceMap: LensFieldMap = {
 const bridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToMany',
 };
@@ -44,7 +44,7 @@ describe('toSql bridge handling', () => {
   test('standalone bridge predicate compiles to TRUE', () => {
     const result = toSql(
       { field: 'salesforce:Contact.industry', operator: Operator.equals, value: 'tech' },
-      { map: stitched.maps.prisma, model: 'FanUser' },
+      { map: stitched.maps.prisma, model: 'Shopper' },
     );
     expect(result.sql).toContain('TRUE');
   });
@@ -57,7 +57,7 @@ describe('toSql bridge handling', () => {
           { field: 'salesforce:Contact.industry', operator: Operator.equals, value: 'tech' },
         ],
       },
-      { map: stitched.maps.prisma, model: 'FanUser' },
+      { map: stitched.maps.prisma, model: 'Shopper' },
     );
     expect(result.sql).toBe('"t0"."email" = $1');
     expect(result.params).toEqual(['x']);

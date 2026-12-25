@@ -6,12 +6,12 @@ import type { Bridge, FieldMapSet, LensFieldMap } from '../src/fieldMap/types';
 import { Operator } from '../src/operator';
 
 // Three sources, two bridges deep:
-//   prisma:FanUser  --(1-1)--  salesforce:Contact  --(1-1)--  billing:Account
+//   prisma:Shopper  --(1-1)--  salesforce:Contact  --(1-1)--  billing:Account
 //
-// Rule needs to walk: FanUser → Contact → Account → field
+// Rule needs to walk: Shopper → Contact → Account → field
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -45,10 +45,10 @@ const billingMap: LensFieldMap = {
   },
 };
 
-const fanUserToContact: Bridge = {
+const shopperToContact: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToOne',
 };
@@ -63,14 +63,14 @@ const contactToAccount: Bridge = {
 
 const set: FieldMapSet = {
   maps: { prisma: prismaMap, salesforce: salesforceMap, billing: billingMap },
-  bridges: [fanUserToContact, contactToAccount],
+  bridges: [shopperToContact, contactToAccount],
 };
 
 describe('3-source / 2-bridge-deep traversal', () => {
   test('stitching produces bridge fields on each endpoint model', () => {
     const stitched = stitchFieldMaps(set);
-    expect(stitched.maps.prisma.models.FanUser.fields['salesforce:Contact']).toBeDefined();
-    expect(stitched.maps.salesforce.models.Contact.fields['prisma:FanUser']).toBeDefined();
+    expect(stitched.maps.prisma.models.Shopper.fields['salesforce:Contact']).toBeDefined();
+    expect(stitched.maps.salesforce.models.Contact.fields['prisma:Shopper']).toBeDefined();
     expect(stitched.maps.salesforce.models.Contact.fields['billing:Account']).toBeDefined();
     expect(stitched.maps.billing.models.Account.fields['salesforce:Contact']).toBeDefined();
   });
@@ -84,7 +84,7 @@ describe('3-source / 2-bridge-deep traversal', () => {
       accountId: 'a1',
       'billing:Account': account,
     };
-    const fanUser = {
+    const shopper = {
       id: 'u1',
       email: 'a@b.com',
       crmId: 'c1',
@@ -106,7 +106,7 @@ describe('3-source / 2-bridge-deep traversal', () => {
         },
       ],
     };
-    expect(check(rule, fanUser)).toBe(true);
+    expect(check(rule, shopper)).toBe(true);
   });
 
   test('check fails when terminal field at depth-2 mismatches', () => {
@@ -117,7 +117,7 @@ describe('3-source / 2-bridge-deep traversal', () => {
       accountId: 'a1',
       'billing:Account': account,
     };
-    const fanUser = {
+    const shopper = {
       id: 'u1',
       crmId: 'c1',
       'salesforce:Contact': contact,
@@ -130,7 +130,7 @@ describe('3-source / 2-bridge-deep traversal', () => {
           operator: Operator.equals,
           value: 'enterprise',
         },
-        fanUser,
+        shopper,
       ),
     ).toBe('string');
   });
@@ -147,17 +147,17 @@ describe('3-source / 2-bridge-deep traversal', () => {
       ],
     });
 
-    // Contact has two views: by id (from FanUser side) and by accountId (from Account side)
+    // Contact has two views: by id (from Shopper side) and by accountId (from Account side)
     expect(index.salesforce.Contact.id.c1).toBeDefined();
     expect(index.salesforce.Contact.accountId.a1).toBeDefined();
     expect(index.billing.Account.id.a1).toBeDefined();
 
-    // Caller assembles per-row: FanUser → Contact → Account
-    const fanUser = { id: 'u1', crmId: 'c1' };
-    const contact = index.salesforce.Contact.id[fanUser.crmId] as Record<string, unknown>;
+    // Caller assembles per-row: Shopper → Contact → Account
+    const shopper = { id: 'u1', crmId: 'c1' };
+    const contact = index.salesforce.Contact.id[shopper.crmId] as Record<string, unknown>;
     const account = index.billing.Account.id[contact.accountId as string];
     const enriched = {
-      ...fanUser,
+      ...shopper,
       'salesforce:Contact': { ...contact, 'billing:Account': account },
     };
 

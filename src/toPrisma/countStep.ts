@@ -52,7 +52,7 @@ export const buildCountStep = (
 };
 
 // Prisma 6.x having format: field first, then _count nested inside.
-// e.g. { fanUserUuid: { _count: { gte: 3 } } } — NOT { _count: { _all: { gte: 3 } } }
+// e.g. { shopperUuid: { _count: { gte: 3 } } } — NOT { _count: { _all: { gte: 3 } } }
 const countHaving = (op: ArrayOperator, count: number, field: string): Record<string, unknown> => {
   const bound = comparatorOf(op, 'array');
   if (!bound) throw new Error(`'${op}' does not count`);

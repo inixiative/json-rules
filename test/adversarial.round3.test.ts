@@ -47,7 +47,7 @@ describe('Bug #1 — catalog rejects prototype keys', () => {
 describe('Bug #2 — bridges pruned when bridge-key removed by narrowing', () => {
   const prismaMap: LensFieldMap = {
     models: {
-      FanUser: {
+      Shopper: {
         fields: {
           id: { kind: 'scalar', type: 'String' },
           email: { kind: 'scalar', type: 'String' },
@@ -69,7 +69,7 @@ describe('Bug #2 — bridges pruned when bridge-key removed by narrowing', () =>
   const bridge: Bridge = {
     endpoints: [
       { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-      { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+      { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
     ],
     cardinality: 'oneToOne',
   };
@@ -79,7 +79,7 @@ describe('Bug #2 — bridges pruned when bridge-key removed by narrowing', () =>
       maps: { prisma: prismaMap, salesforce: salesforceMap },
       bridges: [bridge],
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
 
   test('bridge-key field present at anchor when turned on', () => {
@@ -89,7 +89,7 @@ describe('Bug #2 — bridges pruned when bridge-key removed by narrowing', () =>
       root: { picks: ['email'], relations: { 'salesforce:Contact': {} } },
     };
     const projected = projectPaths(narrowing);
-    expect(at(projected, 'FanUser').fields['salesforce:Contact']).toBeDefined();
+    expect(at(projected, 'Shopper').fields['salesforce:Contact']).toBeDefined();
     // Picking it is not the spelling: picks names columns only.
     const picked: LensNarrowing = {
       parent: lens,
@@ -105,7 +105,7 @@ describe('Bug #2 — bridges pruned when bridge-key removed by narrowing', () =>
       root: { picks: ['email'] },
     };
     const projected = projectPaths(narrowing);
-    expect(at(projected, 'FanUser').fields['salesforce:Contact']).toBeUndefined();
+    expect(at(projected, 'Shopper').fields['salesforce:Contact']).toBeUndefined();
   });
 
   test('bridge-key field gone when anchor omits it explicitly', () => {
@@ -115,7 +115,7 @@ describe('Bug #2 — bridges pruned when bridge-key removed by narrowing', () =>
       root: { omits: ['salesforce:Contact'] },
     };
     const projected = projectPaths(narrowing);
-    expect(at(projected, 'FanUser').fields['salesforce:Contact']).toBeUndefined();
+    expect(at(projected, 'Shopper').fields['salesforce:Contact']).toBeUndefined();
   });
 });
 

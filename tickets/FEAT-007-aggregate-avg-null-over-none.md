@@ -18,12 +18,12 @@ Value expressions (3.19.0) return `avg` over no values as null, as SQL's `AVG` d
 `max` already do. Aron (2026-11-05) agreed to keep `avg` null in value expressions and to bring
 the rule in line through this spec. So today one question has two answers:
 
-- A live rule `{ field: 'fanMissions', aggregate: { mode: 'avg', field: 'points' }, operator: lessThan, value: 3 }`
-  matches an advocate with no missions (0 < 3).
-- The same test on a field derived from `{ field: 'fanMissions', aggregate: { mode: 'avg', field: 'points' } }`
+- A live rule `{ field: 'bookings', aggregate: { mode: 'avg', field: 'points' }, operator: lessThan, value: 3 }`
+  matches a shopper with no bookings (0 < 3).
+- The same test on a field derived from `{ field: 'bookings', aggregate: { mode: 'avg', field: 'points' } }`
   and stored (null) does not.
 
-An advocate with no scored missions also lands in every "low average" segment as the worst
+A shopper with no scored bookings also lands in every "low average" segment as the worst
 performer, which is the bug a stored 0 would have.
 
 ## Decision (proposed)
@@ -39,8 +39,8 @@ Anyone who wants "no values counts as low" writes it: `any: [ count == 0, avg < 
 
 ## Test cases (each on check(), toSql via PGlite, and toPrisma; all three must agree)
 
-Rows: `a` has missions with points [2, 4]; `b` has missions with points [null]; `c` has no
-missions; `d` has no `fanMissions` key (absent relation).
+Rows: `a` has bookings with points [2, 4]; `b` has bookings with points [null]; `c` has no
+bookings; `d` has no `bookings` key (absent relation).
 
 | Rule on `avg(points)` | a (3) | b | c | d |
 | --- | --- | --- | --- | --- |
@@ -72,9 +72,8 @@ column.
 
 This changes what existing rules match: any stored rule comparing `avg` with a positive operator
 stops matching rows with no values, and negated ones start matching them. Ships in 3.21.0 with a
-CHANGELOG entry naming the rewrite (`any: [count == 0, avg …]`). Zealot production holds no stored
-rule with `aggregate.mode: 'avg'` (read-only count over all 9 rule columns, 2026-11-05), so no
-Zealot rule changes what it matches.
+CHANGELOG entry naming the rewrite (`any: [count == 0, avg …]`). An app that stores no
+rule with `aggregate.mode: 'avg'` sees no change.
 
 ## Out of scope
 

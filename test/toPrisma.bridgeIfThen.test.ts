@@ -7,7 +7,7 @@ import { getWhere } from './fixtures/helpers';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -30,7 +30,7 @@ const salesforceMap: LensFieldMap = {
 const bridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToOne',
 };
@@ -38,7 +38,7 @@ const stitched = stitchFieldMaps({
   maps: { prisma: prismaMap, salesforce: salesforceMap },
   bridges: [bridge],
 });
-const opts = { map: stitched.maps.prisma, model: 'FanUser' };
+const opts = { map: stitched.maps.prisma, model: 'Shopper' };
 
 describe('toPrisma if/then with bridge antecedent (over-approximation contract)', () => {
   it('bridge `if`, no else → must over-fetch (not silently drop the antecedent)', () => {

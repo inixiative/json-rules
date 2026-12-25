@@ -7,20 +7,20 @@ import { Operator } from '../src/operator';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
         name: { kind: 'scalar', type: 'String' },
         deletedAt: { kind: 'scalar', type: 'DateTime' },
         crmId: { kind: 'scalar', type: 'String' },
-        fanMissions: { kind: 'object', type: 'FanMission', isList: true },
+        bookings: { kind: 'object', type: 'Booking', isList: true },
       },
     },
-    FanMission: {
+    Booking: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
-        missionUuid: { kind: 'scalar', type: 'String' },
+        bookingUuid: { kind: 'scalar', type: 'String' },
         status: { kind: 'scalar', type: 'String' },
       },
     },
@@ -41,7 +41,7 @@ const salesforceMap: LensFieldMap = {
 const bridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToMany',
 };
@@ -54,7 +54,7 @@ const stitched = stitchFieldMaps({
 const lens: Lens = {
   ...stitched,
   mapName: 'prisma',
-  model: 'FanUser',
+  model: 'Shopper',
 };
 
 const withParent = (
@@ -106,7 +106,7 @@ describe('validateNarrowing — structural rules', () => {
   test('unknown map name in mapDefaults throws', () => {
     expect(() =>
       assertValidNarrowing(
-        withParent(lens, { mapDefaults: { nope: { models: { FanUser: {} } } } }),
+        withParent(lens, { mapDefaults: { nope: { models: { Shopper: {} } } } }),
       ),
     ).toThrow(/mapDefaults\.nope: not in lens/);
   });
@@ -122,7 +122,7 @@ describe('validateNarrowing — structural rules', () => {
       assertValidNarrowing(
         withParent(lens, {
           root: {
-            relations: { fanMissions: { picks: ['missionUuid', 'status'] } },
+            relations: { bookings: { picks: ['bookingUuid', 'status'] } },
           },
         }),
       ),
@@ -133,10 +133,10 @@ describe('validateNarrowing — structural rules', () => {
     expect(() =>
       assertValidNarrowing(
         withParent(lens, {
-          root: { relations: { fanMissions: { picks: ['nope'] } } },
+          root: { relations: { bookings: { picks: ['nope'] } } },
         }),
       ),
-    ).toThrow(/fanMissions\.picks: field 'nope' not on model/);
+    ).toThrow(/bookings\.picks: field 'nope' not on model/);
   });
 
   test('cross-map bridge relation resolves to target map', () => {
@@ -221,15 +221,15 @@ describe('validateNarrowing — chain rules', () => {
 
   test('chain rules recurse into relations', () => {
     const parent: LensNarrowing = withParent(lens, {
-      root: { relations: { fanMissions: { picks: ['missionUuid'] } } },
+      root: { relations: { bookings: { picks: ['bookingUuid'] } } },
     });
     expect(() =>
       assertValidNarrowing(
         withParent(parent, {
-          root: { relations: { fanMissions: { picks: ['status'] } } },
+          root: { relations: { bookings: { picks: ['status'] } } },
         }),
       ),
-    ).toThrow(/fanMissions\.picks: 'status' not in ancestor's picks/);
+    ).toThrow(/bookings\.picks: 'status' not in ancestor's picks/);
   });
 
   test('multi-level chain (grandparent → parent → child)', () => {

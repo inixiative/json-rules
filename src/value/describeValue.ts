@@ -13,7 +13,7 @@ import { valueClockUnit } from './valueClockUnit';
 import { ValueTypeIssue } from './valueTypeIssue';
 
 /** A value expression under a lens: its type, the dotted paths it reads from the row (a relation's
- *  rows under the relation: `fanMissions.status`), the model visits it reaches, its clock unit, and
+ *  rows under the relation: `bookings.status`), the model visits it reaches, its clock unit, and
  *  every problem the validator, the lens gate and type inference find. Never throws on a bad
  *  expression. */
 export type ValueDescription = {

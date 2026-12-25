@@ -6,7 +6,7 @@ import { toSql } from '../src/toSql';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -29,7 +29,7 @@ const salesforceMap: LensFieldMap = {
 const bridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToOne',
 };
@@ -37,7 +37,7 @@ const stitched = stitchFieldMaps({
   maps: { prisma: prismaMap, salesforce: salesforceMap },
   bridges: [bridge],
 });
-const opts = { map: stitched.maps.prisma, model: 'FanUser' };
+const opts = { map: stitched.maps.prisma, model: 'Shopper' };
 
 describe('toSql if/then with bridge sub-clause must over-fetch', () => {
   // Bridge predicates compile to 'TRUE'. In `(NOT(TRUE) OR then)` = `(FALSE OR then) = then`,

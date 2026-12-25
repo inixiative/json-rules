@@ -7,19 +7,19 @@ import { ArrayOperator, Operator } from '../src/operator';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
         name: { kind: 'scalar', type: 'String' },
         crmId: { kind: 'scalar', type: 'String' },
-        fanMissions: { kind: 'object', type: 'FanMission', isList: true },
+        bookings: { kind: 'object', type: 'Booking', isList: true },
       },
     },
-    FanMission: {
+    Booking: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
-        missionUuid: { kind: 'scalar', type: 'String' },
+        bookingUuid: { kind: 'scalar', type: 'String' },
         status: { kind: 'scalar', type: 'String' },
       },
     },
@@ -40,7 +40,7 @@ const salesforceMap: LensFieldMap = {
 const bridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToMany',
 };
@@ -53,7 +53,7 @@ const stitched = stitchFieldMaps({
 const lens: Lens = {
   ...stitched,
   mapName: 'prisma',
-  model: 'FanUser',
+  model: 'Shopper',
 };
 
 const withParent = (
@@ -114,14 +114,14 @@ describe('validateRuleInLens', () => {
     const n = withParent(lens, {
       root: {
         picks: ['email'],
-        relations: { fanMissions: { picks: ['missionUuid'] } },
+        relations: { bookings: { picks: ['bookingUuid'] } },
       },
     });
     const result = validateRuleInLens(
       {
-        field: 'fanMissions',
+        field: 'bookings',
         arrayOperator: ArrayOperator.any,
-        condition: { field: 'missionUuid', operator: Operator.equals, value: 'x' },
+        condition: { field: 'bookingUuid', operator: Operator.equals, value: 'x' },
       },
       n,
     );
@@ -131,12 +131,12 @@ describe('validateRuleInLens', () => {
   test('rule traversing into un-picked nested field fails', () => {
     const n = withParent(lens, {
       root: {
-        relations: { fanMissions: { picks: ['missionUuid'] } },
+        relations: { bookings: { picks: ['bookingUuid'] } },
       },
     });
     const result = validateRuleInLens(
       {
-        field: 'fanMissions',
+        field: 'bookings',
         arrayOperator: ArrayOperator.any,
         condition: { field: 'status', operator: Operator.equals, value: 'x' },
       },
@@ -160,22 +160,22 @@ describe('validateRuleInLens', () => {
   });
 
   test('rule traversing a relation that is off fails', () => {
-    for (const field of ['fanMissions.missionUuid', 'salesforce:Contact.industry']) {
+    for (const field of ['bookings.bookingUuid', 'salesforce:Contact.industry']) {
       const result = validateRuleInLens({ field, operator: Operator.equals, value: 'x' }, lens);
       expect(result.errors.map((v) => [v.path, v.code])).toEqual([[field, 'not_in_lens']]);
     }
   });
 
-  const missions = withParent(lens, { root: { relations: { fanMissions: {} } } });
+  const bookings = withParent(lens, { root: { relations: { bookings: {} } } });
 
   test('arrayRule inner condition resolves against relation target (not anchor)', () => {
     const result = validateRuleInLens(
       {
-        field: 'fanMissions',
+        field: 'bookings',
         arrayOperator: 'any',
-        condition: { field: 'missionUuid', operator: Operator.equals, value: 'x' },
+        condition: { field: 'bookingUuid', operator: Operator.equals, value: 'x' },
       } as never,
-      missions,
+      bookings,
     );
     expect(result.ok).toBe(true);
     expect(result.errors).toEqual([]);
@@ -184,11 +184,11 @@ describe('validateRuleInLens', () => {
   test('arrayRule inner condition catches bogus field on relation target', () => {
     const result = validateRuleInLens(
       {
-        field: 'fanMissions',
+        field: 'bookings',
         arrayOperator: 'any',
         condition: { field: 'ghostField', operator: Operator.equals, value: 'x' },
       } as never,
-      missions,
+      bookings,
     );
     expect(result.ok).toBe(false);
     expect(result.errors[0].path).toBe('ghostField');

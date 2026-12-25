@@ -7,7 +7,7 @@ import type { Condition } from '../src/types';
 
 const map: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -17,7 +17,7 @@ const map: LensFieldMap = {
   },
 };
 
-const lens: Lens = { maps: { prisma: map }, mapName: 'prisma', model: 'FanUser' };
+const lens: Lens = { maps: { prisma: map }, mapName: 'prisma', model: 'Shopper' };
 
 const rule: Condition = { field: 'email', operator: Operator.equals, value: 'x' };
 

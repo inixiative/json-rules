@@ -15,7 +15,7 @@ import { map, openRails } from './rails/harness';
 // A consumer composes a compiled where with its own filters: a scope, a floor, a clamp.
 // `{ OR: [] }` is match-nothing on its own, but as an arm of a hand-written `AND: [...]`
 // Prisma drops it and the AND matches everything (measured: Prisma 7 + Postgres here,
-// Prisma 6 + MySQL in zealot). andWhere / orWhere are the composition the compiler
+// and on Prisma 6 + MySQL). andWhere / orWhere are the composition the compiler
 // itself uses, exported so a consumer folds constants the same way.
 
 let rails: Awaited<ReturnType<typeof openRails>>;

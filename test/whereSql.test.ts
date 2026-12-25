@@ -8,7 +8,7 @@ import { whereSqlJoinCases, whereSqlLensColumns } from './fixtures/whereSql';
 const maps: FieldMapSet['maps'] = {
   app: {
     models: {
-      BrandReferenceRequest: {
+      StoreQuoteRequest: {
         fields: {
           id: { kind: 'scalar', type: 'Int' },
           status: { kind: 'scalar', type: 'String' },
@@ -20,40 +20,40 @@ const maps: FieldMapSet['maps'] = {
           meta: { kind: 'scalar', type: 'Json' },
           tags: { kind: 'scalar', type: 'String', isList: true },
           toString: { kind: 'scalar' as const, type: 'String' as const },
-          brandReferenceRequestFanUsers: {
+          storeQuoteRequestShoppers: {
             kind: 'object',
-            type: 'BrandReferenceRequestFanUser',
+            type: 'StoreQuoteRequestShopper',
             isList: true,
-            relationName: 'RequestFanUsers',
+            relationName: 'RequestShoppers',
             fromFields: [],
             toFields: [],
           },
         },
       },
-      BrandReferenceRequestFanUser: {
+      StoreQuoteRequestShopper: {
         fields: {
           id: { kind: 'scalar', type: 'Int' },
           affiliation: { kind: 'enum', type: 'Affiliation' },
           requestId: { kind: 'scalar', type: 'Int' },
           request: {
             kind: 'object',
-            type: 'BrandReferenceRequest',
-            relationName: 'RequestFanUsers',
+            type: 'StoreQuoteRequest',
+            relationName: 'RequestShoppers',
             fromFields: ['requestId'],
             toFields: ['id'],
           },
         },
       },
     },
-    enums: { Affiliation: ['advocate', 'prospect', 'consultant'] },
+    enums: { Affiliation: ['regular', 'prospect', 'consultant'] },
   },
 };
 
-const lens: Lens = { maps, mapName: 'app', model: 'BrandReferenceRequest' };
+const lens: Lens = { maps, mapName: 'app', model: 'StoreQuoteRequest' };
 const set = { map: { maps }, mapName: 'app' };
-const request = { ...set, model: 'BrandReferenceRequest' };
-const participant = { ...set, model: 'BrandReferenceRequestFanUser' };
-const affiliation = '${brand_reference_request_fan_user.affiliation}';
+const request = { ...set, model: 'StoreQuoteRequest' };
+const participant = { ...set, model: 'StoreQuoteRequestShopper' };
+const affiliation = '${store_quote_request_shopper.affiliation}';
 
 const onMysql = <T>(fn: () => T): T =>
   engineGlobals.with({ 'jsonRules.sql.dialect': SqlDialect.mysql }, fn);
@@ -85,11 +85,11 @@ describe('toWhereSql — MySQL forms', () => {
     expect(
       onMysql(() =>
         toWhereSql(
-          { field: 'affiliation', operator: Operator.equals, value: 'advocate' },
+          { field: 'affiliation', operator: Operator.equals, value: 'regular' },
           { columns: { affiliation }, ...participant },
         ),
       ),
-    ).toBe(`${affiliation} = 'advocate'`);
+    ).toBe(`${affiliation} = 'regular'`);
   });
 
   it('writes in as IN (…) and keeps NULL rows on negations', () => {
@@ -132,11 +132,11 @@ describe('toWhereSql — MySQL forms', () => {
   it('writes no ::text cast on an enum', () => {
     const sql = onMysql(() =>
       toWhereSql(
-        { field: 'affiliation', operator: Operator.in, value: ['advocate', 'consultant'] },
+        { field: 'affiliation', operator: Operator.in, value: ['regular', 'consultant'] },
         { columns: { affiliation }, ...participant },
       ),
     );
-    expect(sql).toBe(`${affiliation} IN ('advocate', 'consultant')`);
+    expect(sql).toBe(`${affiliation} IN ('regular', 'consultant')`);
   });
 
   it('escapes backslash and single quote', () => {
@@ -159,13 +159,13 @@ describe('toWhereSql — MySQL forms', () => {
   });
 
   it('reads a to-one relation’s existence from columns[<rel>.<key>]', () => {
-    const options = { columns: { 'request.id': '${brand_reference_request.id}' }, ...participant };
+    const options = { columns: { 'request.id': '${store_quote_request.id}' }, ...participant };
     expect(
       onMysql(() => toWhereSql({ field: 'request', operator: Operator.exists }, options)),
-    ).toBe('${brand_reference_request.id} IS NOT NULL');
+    ).toBe('${store_quote_request.id} IS NOT NULL');
     expect(
       onMysql(() => toWhereSql({ field: 'request', operator: Operator.notExists }, options)),
-    ).toBe('${brand_reference_request.id} IS NULL');
+    ).toBe('${store_quote_request.id} IS NULL');
     expect(() =>
       onMysql(() =>
         toWhereSql({ field: 'request', operator: Operator.equals, value: 'x' }, options),
@@ -204,21 +204,21 @@ describe('toWhereSql — the Postgres default', () => {
 
 describe('toWhereSql — existence on every column', () => {
   const columns = {
-    deletedAt: '${brand_reference_request.deleted_at}',
+    deletedAt: '${store_quote_request.deleted_at}',
     meta: 'm',
     tags: 't',
-    'brandReferenceRequestFanUsers.id': 'x',
+    'storeQuoteRequestShoppers.id': 'x',
   };
 
   it('writes a DateTime’s existence: the lens soft-delete where', () => {
     expect(mysql({ field: 'deletedAt', operator: Operator.notExists }, columns)).toBe(
-      '${brand_reference_request.deleted_at} IS NULL',
+      '${store_quote_request.deleted_at} IS NULL',
     );
     expect(mysql({ field: 'deletedAt', operator: Operator.exists }, columns)).toBe(
-      '${brand_reference_request.deleted_at} IS NOT NULL',
+      '${store_quote_request.deleted_at} IS NOT NULL',
     );
     expect(mysql({ field: 'deletedAt', operator: Operator.equals, value: null }, columns)).toBe(
-      '${brand_reference_request.deleted_at} IS NULL',
+      '${store_quote_request.deleted_at} IS NULL',
     );
   });
 
@@ -250,13 +250,13 @@ describe('toWhereSql — existence on every column', () => {
       "the list 'tags'",
     );
     expect(() =>
-      mysql({ field: 'brandReferenceRequestFanUsers', operator: Operator.exists }, columns),
+      mysql({ field: 'storeQuoteRequestShoppers', operator: Operator.exists }, columns),
     ).toThrow(
-      "'brandReferenceRequestFanUsers' is a to-many relation — its rows take an arrayOperator rule: { field: 'brandReferenceRequestFanUsers', arrayOperator: 'notEmpty' } for a row",
+      "'storeQuoteRequestShoppers' is a to-many relation — its rows take an arrayOperator rule: { field: 'storeQuoteRequestShoppers', arrayOperator: 'notEmpty' } for a row",
     );
     expect(() =>
       mysql(
-        { field: 'brandReferenceRequestFanUsers.id', operator: Operator.equals, value: 1 },
+        { field: 'storeQuoteRequestShoppers.id', operator: Operator.equals, value: 1 },
         columns,
       ),
     ).toThrow('to-many');
@@ -327,7 +327,7 @@ describe('toWhereSql — refusals', () => {
 
   it('refuses a path the map does not declare', () => {
     expect(() => mysql({ field: 'other', operator: Operator.equals, value: 'a' })).toThrow(
-      "'other' is not a field the map declares on BrandReferenceRequest",
+      "'other' is not a field the map declares on StoreQuoteRequest",
     );
   });
 
@@ -421,7 +421,7 @@ describe('toWhereSql — an array rule on a to-many relation', () => {
     status: 'r.status',
   };
   const participantTable: RelationTable = {
-    from: 'brand_reference_request_fan_user AS p',
+    from: 'store_quote_request_shopper AS p',
     columns: {
       id: 'p.id',
       requestId: 'p.request_id',
@@ -429,35 +429,33 @@ describe('toWhereSql — an array rule on a to-many relation', () => {
     },
   };
   const tables: Record<string, RelationTable> = {
-    brandReferenceRequestFanUsers: participantTable,
+    storeQuoteRequestShoppers: participantTable,
   };
   const over = (arrayOperator: string, condition?: Condition, extra = {}): Condition =>
-    ({ field: 'brandReferenceRequestFanUsers', arrayOperator, condition, ...extra }) as Condition;
-  const advocate: Condition = {
+    ({ field: 'storeQuoteRequestShoppers', arrayOperator, condition, ...extra }) as Condition;
+  const regular: Condition = {
     field: 'affiliation',
     operator: Operator.equals,
-    value: 'advocate',
+    value: 'regular',
   };
   const write = (
     condition: Condition,
     given: Partial<typeof request & { tables?: Record<string, RelationTable> }> = {},
   ) => onMysql(() => toWhereSql(condition, { columns, tables, ...request, ...given }));
-  const keys = 'SELECT p.request_id FROM brand_reference_request_fan_user AS p';
+  const keys = 'SELECT p.request_id FROM store_quote_request_shopper AS p';
 
   it('writes any, none, all, empty and notEmpty as uncorrelated key membership', () => {
-    expect(write(over('any', advocate))).toBe(`r.id IN (${keys} WHERE p.affiliation = 'advocate')`);
-    expect(write(over('none', advocate))).toBe(
-      `(r.id IN (${keys} WHERE p.affiliation = 'advocate')) IS NOT TRUE`,
+    expect(write(over('any', regular))).toBe(`r.id IN (${keys} WHERE p.affiliation = 'regular')`);
+    expect(write(over('none', regular))).toBe(
+      `(r.id IN (${keys} WHERE p.affiliation = 'regular')) IS NOT TRUE`,
     );
     // Single-leaf `all` emits the leaf's null-safe complement (keeps NULLs as failures, Omni-safe).
-    expect(write(over('all', advocate))).toBe(
-      `(r.id IN (${keys} WHERE (p.affiliation <> 'advocate' OR p.affiliation IS NULL))) IS NOT TRUE`,
+    expect(write(over('all', regular))).toBe(
+      `(r.id IN (${keys} WHERE (p.affiliation <> 'regular' OR p.affiliation IS NULL))) IS NOT TRUE`,
     );
     // Compound `all` wraps the conjunction in IS NOT TRUE.
-    expect(
-      write(over('all', { all: [advocate, { field: 'id', operator: Operator.exists }] })),
-    ).toBe(
-      `(r.id IN (${keys} WHERE ((p.affiliation = 'advocate' AND p.id IS NOT NULL)) IS NOT TRUE)) IS NOT TRUE`,
+    expect(write(over('all', { all: [regular, { field: 'id', operator: Operator.exists }] }))).toBe(
+      `(r.id IN (${keys} WHERE ((p.affiliation = 'regular' AND p.id IS NOT NULL)) IS NOT TRUE)) IS NOT TRUE`,
     );
     expect(write(over('empty'))).toBe(`(r.id IN (${keys})) IS NOT TRUE`);
     expect(write(over('notEmpty'))).toBe(`r.id IN (${keys})`);
@@ -528,12 +526,12 @@ describe('toWhereSql — an array rule on a to-many relation', () => {
 
   it('refuses the array rules it has no form for, naming each', () => {
     for (const operator of ['atLeast', 'atMost', 'exactly'])
-      expect(() => write(over(operator, advocate, { count: 1 }))).toThrow(
+      expect(() => write(over(operator, regular, { count: 1 }))).toThrow(
         `arrayOperator '${operator}'`,
       );
-    expect(() => write(over('any', advocate, { take: 1 }))).toThrow('a window');
-    expect(() => write(over('all', advocate, { filter: advocate }))).toThrow('a window');
-    expect(() => write({ arrayOperator: 'any', condition: advocate } as Condition)).toThrow(
+    expect(() => write(over('any', regular, { take: 1 }))).toThrow('a window');
+    expect(() => write(over('all', regular, { filter: regular }))).toThrow('a window');
+    expect(() => write({ arrayOperator: 'any', condition: regular } as Condition)).toThrow(
       "the fieldless arrayOperator 'any'",
     );
     expect(() => write(over('any'))).toThrow('any requires a condition');
@@ -545,14 +543,14 @@ describe('toWhereSql — an array rule on a to-many relation', () => {
 
   it('refuses an array rule on anything but a to-many relation directly on the model', () => {
     expect(() =>
-      write({ ...(over('any', advocate) as object), field: 'tags' } as Condition),
+      write({ ...(over('any', regular) as object), field: 'tags' } as Condition),
     ).toThrow("arrayOperator 'any' on 'tags', which is not a to-many relation");
     expect(() =>
-      write({ ...(over('any', advocate) as object), field: 'nope' } as Condition),
-    ).toThrow("'nope' is not a field the map declares on BrandReferenceRequest");
+      write({ ...(over('any', regular) as object), field: 'nope' } as Condition),
+    ).toThrow("'nope' is not a field the map declares on StoreQuoteRequest");
     const fromParticipant = (field: string) =>
       onMysql(() =>
-        toWhereSql({ field, arrayOperator: 'any', condition: advocate } as Condition, {
+        toWhereSql({ field, arrayOperator: 'any', condition: regular } as Condition, {
           columns: {},
           tables: {},
           ...participant,
@@ -561,38 +559,38 @@ describe('toWhereSql — an array rule on a to-many relation', () => {
     expect(() => fromParticipant('request')).toThrow(
       "arrayOperator 'any' on 'request', which is not a to-many relation",
     );
-    expect(() => fromParticipant('request.brandReferenceRequestFanUsers')).toThrow(
-      "arrayOperator 'any' on 'request.brandReferenceRequestFanUsers', behind the relation 'request'",
+    expect(() => fromParticipant('request.storeQuoteRequestShoppers')).toThrow(
+      "arrayOperator 'any' on 'request.storeQuoteRequestShoppers', behind the relation 'request'",
     );
   });
 
   it('fails loudly when neither tables nor joined columns supply the relation, and validates table shape', () => {
-    expect(() => write(over('any', advocate), { tables: {} })).toThrow(
-      "no column for 'brandReferenceRequestFanUsers.requestId' in `columns` (or name 'brandReferenceRequestFanUsers' in `tables` for a subquery)",
+    expect(() => write(over('any', regular), { tables: {} })).toThrow(
+      "no column for 'storeQuoteRequestShoppers.requestId' in `columns` (or name 'storeQuoteRequestShoppers' in `tables` for a subquery)",
     );
     expect(() =>
-      write(over('any', advocate), {
-        tables: { brandReferenceRequestFanUsers: 'raw_string' as unknown as RelationTable },
+      write(over('any', regular), {
+        tables: { storeQuoteRequestShoppers: 'raw_string' as unknown as RelationTable },
       }),
-    ).toThrow("`tables['brandReferenceRequestFanUsers']` must be { from, columns }");
+    ).toThrow("`tables['storeQuoteRequestShoppers']` must be { from, columns }");
   });
 });
 
 describe('toLensWhereSql — an array rule on a to-many relation', () => {
-  const advocate: Condition = {
+  const regular: Condition = {
     field: 'affiliation',
     operator: Operator.equals,
-    value: 'advocate',
+    value: 'regular',
   };
   const columns = {
     id: 'r.id',
-    'brandReferenceRequestFanUsers.id': 'p.id',
-    'brandReferenceRequestFanUsers.requestId': 'p.request_id',
-    'brandReferenceRequestFanUsers.affiliation': 'p.affiliation',
-    'BrandReferenceRequestFanUser.id': 'p.id',
+    'storeQuoteRequestShoppers.id': 'p.id',
+    'storeQuoteRequestShoppers.requestId': 'p.request_id',
+    'storeQuoteRequestShoppers.affiliation': 'p.affiliation',
+    'StoreQuoteRequestShopper.id': 'p.id',
   };
   const participantTable: RelationTable = {
-    from: 'brand_reference_request_fan_user AS p',
+    from: 'store_quote_request_shopper AS p',
     columns: {
       id: 'p.id',
       requestId: 'p.request_id',
@@ -600,11 +598,11 @@ describe('toLensWhereSql — an array rule on a to-many relation', () => {
     },
   };
   const requestTable: RelationTable = {
-    from: 'brand_reference_request AS pr',
+    from: 'store_quote_request AS pr',
     columns: { id: 'pr.id' },
   };
   const tables: Record<string, RelationTable> = {
-    brandReferenceRequestFanUsers: participantTable,
+    storeQuoteRequestShoppers: participantTable,
   };
 
   it("carries the relation's clamps from the layer above inside its subquery, and still reports them", () => {
@@ -612,7 +610,7 @@ describe('toLensWhereSql — an array rule on a to-many relation', () => {
       parent: lens,
       root: {
         relations: {
-          brandReferenceRequestFanUsers: {
+          storeQuoteRequestShoppers: {
             where: { field: 'affiliation', operator: Operator.exists },
           },
         },
@@ -620,7 +618,7 @@ describe('toLensWhereSql — an array rule on a to-many relation', () => {
       mapDefaults: {
         app: {
           models: {
-            BrandReferenceRequestFanUser: { where: { field: 'id', operator: Operator.exists } },
+            StoreQuoteRequestShopper: { where: { field: 'id', operator: Operator.exists } },
           },
         },
       },
@@ -629,16 +627,16 @@ describe('toLensWhereSql — an array rule on a to-many relation', () => {
       parent: clamped,
       root: {
         where: {
-          field: 'brandReferenceRequestFanUsers',
+          field: 'storeQuoteRequestShoppers',
           arrayOperator: 'none',
-          condition: advocate,
+          condition: regular,
         } as Condition,
       },
     };
     expect(onMysql(() => toLensWhereSql(narrowing, { columns, tables }))).toEqual({
-      root: "(r.id IN (SELECT p.request_id FROM brand_reference_request_fan_user AS p WHERE (p.affiliation IS NOT NULL) AND (p.id IS NOT NULL) AND (p.affiliation = 'advocate'))) IS NOT TRUE",
-      relations: { brandReferenceRequestFanUsers: 'p.affiliation IS NOT NULL' },
-      mapDefaults: { app: { models: { BrandReferenceRequestFanUser: 'p.id IS NOT NULL' } } },
+      root: "(r.id IN (SELECT p.request_id FROM store_quote_request_shopper AS p WHERE (p.affiliation IS NOT NULL) AND (p.id IS NOT NULL) AND (p.affiliation = 'regular'))) IS NOT TRUE",
+      relations: { storeQuoteRequestShoppers: 'p.affiliation IS NOT NULL' },
+      mapDefaults: { app: { models: { StoreQuoteRequestShopper: 'p.id IS NOT NULL' } } },
     });
   });
 
@@ -708,17 +706,17 @@ describe('toLensWhereSql — an array rule on a to-many relation', () => {
       parent: lens,
       root: {
         where: {
-          field: 'brandReferenceRequestFanUsers',
+          field: 'storeQuoteRequestShoppers',
           arrayOperator: 'any',
-          condition: advocate,
+          condition: regular,
         } as Condition,
       },
     };
     expect(() => toLensWhereSql(hidden, { columns })).toThrow(
-      "'brandReferenceRequestFanUsers' at the root crosses 'brandReferenceRequestFanUsers', a relation the lens hides",
+      "'storeQuoteRequestShoppers' at the root crosses 'storeQuoteRequestShoppers', a relation the lens hides",
     );
     expect(onMysql(() => toLensWhereSql(hidden, { columns, tables })).root).toBe(
-      "r.id IN (SELECT p.request_id FROM brand_reference_request_fan_user AS p WHERE p.affiliation = 'advocate')",
+      "r.id IN (SELECT p.request_id FROM store_quote_request_shopper AS p WHERE p.affiliation = 'regular')",
     );
   });
 
@@ -726,43 +724,43 @@ describe('toLensWhereSql — an array rule on a to-many relation', () => {
     const readsRequest: LensNarrowing = {
       parent: lens,
       root: {
-        relations: { brandReferenceRequestFanUsers: { relations: { request: {} } } },
+        relations: { storeQuoteRequestShoppers: { relations: { request: {} } } },
         where: {
-          field: 'brandReferenceRequestFanUsers',
+          field: 'storeQuoteRequestShoppers',
           arrayOperator: 'any',
           condition: { field: 'request', operator: Operator.exists },
         } as Condition,
       },
     };
     expect(() => toLensWhereSql(readsRequest, { columns, tables })).toThrow(
-      "'request' inside the subquery over 'brandReferenceRequestFanUsers'",
+      "'request' inside the subquery over 'storeQuoteRequestShoppers'",
     );
     expect(
       toLensWhereSql(readsRequest, {
         columns,
         tables: {
           ...tables,
-          'brandReferenceRequestFanUsers.request': requestTable,
+          'storeQuoteRequestShoppers.request': requestTable,
         },
       }).root,
     ).toBe(
-      'r.id IN (SELECT p.request_id FROM brand_reference_request_fan_user AS p WHERE p.request_id IN (SELECT pr.id FROM brand_reference_request AS pr))',
+      'r.id IN (SELECT p.request_id FROM store_quote_request_shopper AS p WHERE p.request_id IN (SELECT pr.id FROM store_quote_request AS pr))',
     );
   });
 
   it('reads a relation path where by its path, and refuses a model default whose clamps differ by path', () => {
     // Anchored at the participant, the request is reached twice: at `request`, and again below
     // the participants of that request, where a parent layer clamps the participants.
-    const participantLens: Lens = { maps, mapName: 'app', model: 'BrandReferenceRequestFanUser' };
+    const participantLens: Lens = { maps, mapName: 'app', model: 'StoreQuoteRequestShopper' };
     const twoPaths: LensNarrowing = {
       parent: participantLens,
       root: {
         relations: {
           request: {
             relations: {
-              brandReferenceRequestFanUsers: {
-                where: advocate,
-                relations: { request: { relations: { brandReferenceRequestFanUsers: {} } } },
+              storeQuoteRequestShoppers: {
+                where: regular,
+                relations: { request: { relations: { storeQuoteRequestShoppers: {} } } },
               },
             },
           },
@@ -770,7 +768,7 @@ describe('toLensWhereSql — an array rule on a to-many relation', () => {
       },
     };
     const anyParticipant = {
-      field: 'brandReferenceRequestFanUsers',
+      field: 'storeQuoteRequestShoppers',
       arrayOperator: 'notEmpty',
     } as Condition;
     const asPath: LensNarrowing = {
@@ -780,37 +778,37 @@ describe('toLensWhereSql — an array rule on a to-many relation', () => {
     const sqlOf = toLensWhereSql(asPath, {
       columns: {
         'request.id': 'r.id',
-        'request.brandReferenceRequestFanUsers.affiliation': 'p.affiliation',
+        'request.storeQuoteRequestShoppers.affiliation': 'p.affiliation',
       },
-      tables: { 'request.brandReferenceRequestFanUsers': participantTable },
+      tables: { 'request.storeQuoteRequestShoppers': participantTable },
     });
     expect(sqlOf.relations.request).toBe(
-      "r.id IN (SELECT p.request_id FROM brand_reference_request_fan_user AS p WHERE p.affiliation = 'advocate')",
+      "r.id IN (SELECT p.request_id FROM store_quote_request_shopper AS p WHERE p.affiliation = 'regular')",
     );
     const asDefault: LensNarrowing = {
       parent: twoPaths,
-      mapDefaults: { app: { models: { BrandReferenceRequest: { where: anyParticipant } } } },
+      mapDefaults: { app: { models: { StoreQuoteRequest: { where: anyParticipant } } } },
     };
     expect(() =>
       toLensWhereSql(asDefault, {
         columns: {
-          'BrandReferenceRequest.id': 'r.id',
-          'request.brandReferenceRequestFanUsers.affiliation': 'p.affiliation',
+          'StoreQuoteRequest.id': 'r.id',
+          'request.storeQuoteRequestShoppers.affiliation': 'p.affiliation',
         },
-        tables: { 'BrandReferenceRequest.brandReferenceRequestFanUsers': participantTable },
+        tables: { 'StoreQuoteRequest.storeQuoteRequestShoppers': participantTable },
       }),
     ).toThrow(
-      'the default where of BrandReferenceRequest reads a relation whose clamps differ between the paths',
+      'the default where of StoreQuoteRequest reads a relation whose clamps differ between the paths',
     );
   });
 });
 
 describe("toLensWhereSql — a to-many relation absent from tables reads the row the caller's join brings", () => {
-  const participants = 'brandReferenceRequestFanUsers';
-  const advocate: Condition = {
+  const participants = 'storeQuoteRequestShoppers';
+  const regular: Condition = {
     field: 'affiliation',
     operator: Operator.equals,
-    value: 'advocate',
+    value: 'regular',
   };
   const over = (arrayOperator: string, condition?: Condition, extra = {}): Condition =>
     ({ field: participants, arrayOperator, condition, ...extra }) as Condition;
@@ -818,13 +816,13 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
     id: 'r.id',
     status: 'r.status',
     deletedAt: 'r.deleted_at',
-    'brandReferenceRequestFanUsers.id': 'p.id',
-    'brandReferenceRequestFanUsers.requestId': 'p.request_id',
-    'brandReferenceRequestFanUsers.affiliation': 'p.affiliation',
-    'BrandReferenceRequestFanUser.id': 'p.id',
+    'storeQuoteRequestShoppers.id': 'p.id',
+    'storeQuoteRequestShoppers.requestId': 'p.request_id',
+    'storeQuoteRequestShoppers.affiliation': 'p.affiliation',
+    'StoreQuoteRequestShopper.id': 'p.id',
   };
   const participantTable: RelationTable = {
-    from: 'brand_reference_request_fan_user AS p',
+    from: 'store_quote_request_shopper AS p',
     columns: {
       id: 'p.id',
       requestId: 'p.request_id',
@@ -832,14 +830,14 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
     },
   };
   const tables: Record<string, RelationTable> = {
-    brandReferenceRequestFanUsers: participantTable,
+    storeQuoteRequestShoppers: participantTable,
   };
   const idExists: Condition = { field: 'id', operator: Operator.exists };
   /** Layer 1: the participants turned on, clamped along the path and by their model's default. */
   const clamped: LensNarrowing = {
     parent: lens,
-    root: { relations: { brandReferenceRequestFanUsers: { where: advocate } } },
-    mapDefaults: { app: { models: { BrandReferenceRequestFanUser: { where: idExists } } } },
+    root: { relations: { storeQuoteRequestShoppers: { where: regular } } },
+    mapDefaults: { app: { models: { StoreQuoteRequestShopper: { where: idExists } } } },
   };
   /** Layer 2 under `parent`: a root where. */
   const reads = (where: Condition, parent: LensNarrowing = clamped): LensNarrowing => ({
@@ -856,21 +854,21 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
     // The Omni shape: the topic LEFT JOINs the participants ON their keys AND `relations[path]`
     // AND the participant's default. Absent from `tables`, it reads the joined row.
     const omni = {
-      deletedAt: '${brand_reference_request.deleted_at}',
-      'brandReferenceRequestFanUsers.requestId': '${brand_reference_request_fan_user.request_id}',
-      'brandReferenceRequestFanUsers.affiliation': affiliation,
-      'BrandReferenceRequestFanUser.id': '${brand_reference_request_fan_user.id}',
+      deletedAt: '${store_quote_request.deleted_at}',
+      'storeQuoteRequestShoppers.requestId': '${store_quote_request_shopper.request_id}',
+      'storeQuoteRequestShoppers.affiliation': affiliation,
+      'StoreQuoteRequestShopper.id': '${store_quote_request_shopper.id}',
     };
     const narrowing = reads({
       all: [{ field: 'deletedAt', operator: Operator.notExists }, over('notEmpty')],
     });
     expect(join(narrowing, omni)).toEqual({
-      root: '(${brand_reference_request.deleted_at} IS NULL AND ${brand_reference_request_fan_user.request_id} IS NOT NULL)',
-      relations: { brandReferenceRequestFanUsers: `${affiliation} = 'advocate'` },
+      root: '(${store_quote_request.deleted_at} IS NULL AND ${store_quote_request_shopper.request_id} IS NOT NULL)',
+      relations: { storeQuoteRequestShoppers: `${affiliation} = 'regular'` },
       mapDefaults: {
         app: {
           models: {
-            BrandReferenceRequestFanUser: '${brand_reference_request_fan_user.id} IS NOT NULL',
+            StoreQuoteRequestShopper: '${store_quote_request_shopper.id} IS NOT NULL',
           },
         },
       },
@@ -878,8 +876,8 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
   });
 
   it('writes any as the key IS NOT NULL and its condition on the joined columns, a negation too', () => {
-    expect(join(reads(over('any', { all: [advocate, idExists] }))).root).toBe(
-      "(p.request_id IS NOT NULL AND (p.affiliation = 'advocate' AND p.id IS NOT NULL))",
+    expect(join(reads(over('any', { all: [regular, idExists] }))).root).toBe(
+      "(p.request_id IS NOT NULL AND (p.affiliation = 'regular' AND p.id IS NOT NULL))",
     );
     // The guard has dropped the all-NULL row of a parent with no participant, so the condition
     // inside may hold on a missing value.
@@ -890,15 +888,15 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
     ).toBe(
       "(p.request_id IS NOT NULL AND (p.affiliation NOT IN ('prospect') OR p.affiliation IS NULL))",
     );
-    expect(join(reads({ all: [over('notEmpty'), over('any', advocate)] })).root).toBe(
-      "(p.request_id IS NOT NULL AND (p.request_id IS NOT NULL AND p.affiliation = 'advocate'))",
+    expect(join(reads({ all: [over('notEmpty'), over('any', regular)] })).root).toBe(
+      "(p.request_id IS NOT NULL AND (p.request_id IS NOT NULL AND p.affiliation = 'regular'))",
     );
   });
 
   it('switches to a subquery per relation when tables names it', () => {
     const narrowing = reads(over('notEmpty'));
     const subquery =
-      "r.id IN (SELECT p.request_id FROM brand_reference_request_fan_user AS p WHERE (p.affiliation = 'advocate') AND (p.id IS NOT NULL))";
+      "r.id IN (SELECT p.request_id FROM store_quote_request_shopper AS p WHERE (p.affiliation = 'regular') AND (p.id IS NOT NULL))";
     expect(onMysql(() => toLensWhereSql(narrowing, { columns, tables })).root).toBe(subquery);
     expect(onMysql(() => toLensWhereSql(narrowing, { columns })).root).toBe(
       'p.request_id IS NOT NULL',
@@ -907,13 +905,11 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
 
   it('refuses empty, none and all on a joined relation, and the counts', () => {
     for (const operator of ['empty', 'none', 'all'])
-      expect(() =>
-        join(reads(over(operator, operator === 'empty' ? undefined : advocate))),
-      ).toThrow(
-        `arrayOperator '${operator}' on 'brandReferenceRequestFanUsers', a relation the caller joins, holds when it has no rows — that takes an anti-join, not the caller's join`,
+      expect(() => join(reads(over(operator, operator === 'empty' ? undefined : regular)))).toThrow(
+        `arrayOperator '${operator}' on 'storeQuoteRequestShoppers', a relation the caller joins, holds when it has no rows — that takes an anti-join, not the caller's join`,
       );
     for (const operator of ['atLeast', 'atMost', 'exactly'])
-      expect(() => join(reads(over(operator, advocate, { count: 1 })))).toThrow(
+      expect(() => join(reads(over(operator, regular, { count: 1 })))).toThrow(
         `arrayOperator '${operator}' has no SQL form here`,
       );
   });
@@ -921,55 +917,55 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
   it('refuses exists / notExists on the joined list and a field read through it: to-many relations keep the arrayOperator spelling', () => {
     const first = (where: Condition): LensNarrowing => ({
       parent: lens,
-      root: { where, relations: { brandReferenceRequestFanUsers: {} } },
+      root: { where, relations: { storeQuoteRequestShoppers: {} } },
     });
     for (const operator of [Operator.exists, Operator.notExists]) {
       expect(() => join(first({ field: participants, operator }))).toThrow(
-        "'brandReferenceRequestFanUsers' is a to-many relation — its rows take an arrayOperator rule: { field: 'brandReferenceRequestFanUsers', arrayOperator: 'notEmpty' } for a row, 'empty' for none (with 'brandReferenceRequestFanUsers' in `tables`)",
+        "'storeQuoteRequestShoppers' is a to-many relation — its rows take an arrayOperator rule: { field: 'storeQuoteRequestShoppers', arrayOperator: 'notEmpty' } for a row, 'empty' for none (with 'storeQuoteRequestShoppers' in `tables`)",
       );
     }
     expect(() =>
       join(
         first({
-          field: 'brandReferenceRequestFanUsers.affiliation',
+          field: 'storeQuoteRequestShoppers.affiliation',
           operator: Operator.equals,
-          value: 'advocate',
+          value: 'regular',
         }),
       ),
     ).toThrow(
-      "reads through the to-many relation 'brandReferenceRequestFanUsers'; compare its rows with an arrayOperator rule",
+      "reads through the to-many relation 'storeQuoteRequestShoppers'; compare its rows with an arrayOperator rule",
     );
   });
 
   it('reads a joined to-many relation from the root where only: not a model default, not a relation where', () => {
     const asDefault: LensNarrowing = {
       parent: clamped,
-      mapDefaults: { app: { models: { BrandReferenceRequest: { where: over('notEmpty') } } } },
+      mapDefaults: { app: { models: { StoreQuoteRequest: { where: over('notEmpty') } } } },
     };
     expect(() =>
       join(asDefault, {
         ...columns,
-        'BrandReferenceRequest.brandReferenceRequestFanUsers.requestId': 'p.request_id',
+        'StoreQuoteRequest.storeQuoteRequestShoppers.requestId': 'p.request_id',
       }),
     ).toThrow(
-      "the default where of BrandReferenceRequest reads the to-many relation 'brandReferenceRequestFanUsers' on the caller's join",
+      "the default where of StoreQuoteRequest reads the to-many relation 'storeQuoteRequestShoppers' on the caller's join",
     );
     // A relation's where sits in that relation's ON, which the joins below it come after.
-    const participantLens: Lens = { maps, mapName: 'app', model: 'BrandReferenceRequestFanUser' };
+    const participantLens: Lens = { maps, mapName: 'app', model: 'StoreQuoteRequestShopper' };
     const asRelationWhere: LensNarrowing = {
       parent: participantLens,
       root: {
         relations: {
-          request: { where: over('notEmpty'), relations: { brandReferenceRequestFanUsers: {} } },
+          request: { where: over('notEmpty'), relations: { storeQuoteRequestShoppers: {} } },
         },
       },
     };
     expect(() =>
       join(asRelationWhere, {
-        'request.brandReferenceRequestFanUsers.requestId': 'p.request_id',
+        'request.storeQuoteRequestShoppers.requestId': 'p.request_id',
       }),
     ).toThrow(
-      "the where at 'request' reads the to-many relation 'brandReferenceRequestFanUsers' on the caller's join",
+      "the where at 'request' reads the to-many relation 'storeQuoteRequestShoppers' on the caller's join",
     );
   });
 
@@ -1009,29 +1005,29 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
 
     const showsRequest: LensNarrowing = {
       parent: lens,
-      root: { relations: { brandReferenceRequestFanUsers: { relations: { request: {} } } } },
+      root: { relations: { storeQuoteRequestShoppers: { relations: { request: {} } } } },
     };
     expect(() =>
       join(reads(over('any', { field: 'request', operator: Operator.exists }), showsRequest), {
         ...columns,
-        'brandReferenceRequestFanUsers.request.id': 'pr.id',
+        'storeQuoteRequestShoppers.request.id': 'pr.id',
       }),
     ).toThrow(
-      "'request' reads the relation 'request' inside an any over the joined 'brandReferenceRequestFanUsers'",
+      "'request' reads the relation 'request' inside an any over the joined 'storeQuoteRequestShoppers'",
     );
     expect(
       join(
         reads(over('any', { field: 'request', operator: Operator.exists }), showsRequest),
         columns,
         {
-          'brandReferenceRequestFanUsers.request': {
-            from: 'brand_reference_request AS pr',
+          'storeQuoteRequestShoppers.request': {
+            from: 'store_quote_request AS pr',
             columns: { id: 'pr.id' },
           },
         },
       ).root,
     ).toBe(
-      '(p.request_id IS NOT NULL AND p.request_id IN (SELECT pr.id FROM brand_reference_request AS pr))',
+      '(p.request_id IS NOT NULL AND p.request_id IN (SELECT pr.id FROM store_quote_request AS pr))',
     );
   });
 
@@ -1040,40 +1036,40 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
       parent: lens,
       root: {
         where: over('notEmpty'),
-        relations: { brandReferenceRequestFanUsers: { where: advocate } },
+        relations: { storeQuoteRequestShoppers: { where: regular } },
       },
     };
     expect(() => join(sameLayer)).toThrow(
-      "the root where of layer 1 reads 'brandReferenceRequestFanUsers' on the caller's join, whose ON carries a clamp of layer 1 (its where) — check() reads a where through the clamps of the layers above its own only. Move that clamp into a narrowing above layer 1",
+      "the root where of layer 1 reads 'storeQuoteRequestShoppers' on the caller's join, whose ON carries a clamp of layer 1 (its where) — check() reads a where through the clamps of the layers above its own only. Move that clamp into a narrowing above layer 1",
     );
     const unclamped: LensNarrowing = {
       parent: lens,
-      root: { where: over('notEmpty'), relations: { brandReferenceRequestFanUsers: {} } },
+      root: { where: over('notEmpty'), relations: { storeQuoteRequestShoppers: {} } },
     };
     const laterPath: LensNarrowing = {
       parent: unclamped,
-      root: { relations: { brandReferenceRequestFanUsers: { where: advocate } } },
+      root: { relations: { storeQuoteRequestShoppers: { where: regular } } },
     };
     expect(() => join(laterPath)).toThrow('whose ON carries a clamp of layer 2 (its where)');
     const laterDefault: LensNarrowing = {
       parent: unclamped,
-      mapDefaults: { app: { models: { BrandReferenceRequestFanUser: { where: idExists } } } },
+      mapDefaults: { app: { models: { StoreQuoteRequestShopper: { where: idExists } } } },
     };
     expect(() => join(laterDefault)).toThrow(
-      "whose ON carries a clamp of layer 2 (BrandReferenceRequestFanUser's default where)",
+      "whose ON carries a clamp of layer 2 (StoreQuoteRequestShopper's default where)",
     );
     expect(join(reads(over('notEmpty'))).root).toBe('p.request_id IS NOT NULL');
   });
 
   it('refuses two any rules on one joined relation: one joined row would have to meet both', () => {
-    const prospect: Condition = { ...advocate, value: 'prospect' } as Condition;
-    const twoAnys = "the root reads 'brandReferenceRequestFanUsers' with two any rules";
-    expect(() => join(reads({ all: [over('any', advocate), over('any', prospect)] }))).toThrow(
+    const prospect: Condition = { ...regular, value: 'prospect' } as Condition;
+    const twoAnys = "the root reads 'storeQuoteRequestShoppers' with two any rules";
+    expect(() => join(reads({ all: [over('any', regular), over('any', prospect)] }))).toThrow(
       twoAnys,
     );
-    expect(() => join(reads(over('any', prospect), reads(over('any', advocate))))).toThrow(twoAnys);
-    expect(join(reads(over('any', { any: [advocate, prospect] }))).root).toBe(
-      "(p.request_id IS NOT NULL AND (p.affiliation = 'advocate' OR p.affiliation = 'prospect'))",
+    expect(() => join(reads(over('any', prospect), reads(over('any', regular))))).toThrow(twoAnys);
+    expect(join(reads(over('any', { any: [regular, prospect] }))).root).toBe(
+      "(p.request_id IS NOT NULL AND (p.affiliation = 'regular' OR p.affiliation = 'prospect'))",
     );
   });
 
@@ -1218,7 +1214,7 @@ describe("toLensWhereSql — a to-many relation absent from tables reads the row
 });
 
 describe('toLensWhereSql — mirrors the lens', () => {
-  const participantWhere = { field: 'affiliation', operator: Operator.equals, value: 'advocate' };
+  const participantWhere = { field: 'affiliation', operator: Operator.equals, value: 'regular' };
   const narrowing: LensNarrowing = {
     parent: lens,
     root: {
@@ -1229,7 +1225,7 @@ describe('toLensWhereSql — mirrors the lens', () => {
         ],
       },
       relations: {
-        brandReferenceRequestFanUsers: {
+        storeQuoteRequestShoppers: {
           where: { field: 'id', operator: Operator.exists },
           relations: { request: {} },
         },
@@ -1238,31 +1234,31 @@ describe('toLensWhereSql — mirrors the lens', () => {
     mapDefaults: {
       app: {
         models: {
-          BrandReferenceRequest: { where: { field: 'id', operator: Operator.exists } },
-          BrandReferenceRequestFanUser: { where: participantWhere },
+          StoreQuoteRequest: { where: { field: 'id', operator: Operator.exists } },
+          StoreQuoteRequestShopper: { where: participantWhere },
         },
       },
     },
   };
   const columns = {
-    status: '${brand_reference_request.status}',
-    deletedAt: '${brand_reference_request.deleted_at}',
-    'brandReferenceRequestFanUsers.id': '${brand_reference_request_fan_user.id}',
-    'BrandReferenceRequest.id': '${brand_reference_request.id}',
-    'BrandReferenceRequestFanUser.affiliation': affiliation,
+    status: '${store_quote_request.status}',
+    deletedAt: '${store_quote_request.deleted_at}',
+    'storeQuoteRequestShoppers.id': '${store_quote_request_shopper.id}',
+    'StoreQuoteRequest.id': '${store_quote_request.id}',
+    'StoreQuoteRequestShopper.affiliation': affiliation,
   };
 
   it('reports root, relation and mapDefaults wheres each where the lens wrote them', () => {
     expect(onMysql(() => toLensWhereSql(narrowing, { columns }))).toEqual({
-      root: "((${brand_reference_request.status} <> 'draft' OR ${brand_reference_request.status} IS NULL) AND ${brand_reference_request.deleted_at} IS NULL)",
+      root: "((${store_quote_request.status} <> 'draft' OR ${store_quote_request.status} IS NULL) AND ${store_quote_request.deleted_at} IS NULL)",
       relations: {
-        brandReferenceRequestFanUsers: '${brand_reference_request_fan_user.id} IS NOT NULL',
+        storeQuoteRequestShoppers: '${store_quote_request_shopper.id} IS NOT NULL',
       },
       mapDefaults: {
         app: {
           models: {
-            BrandReferenceRequest: '${brand_reference_request.id} IS NOT NULL',
-            BrandReferenceRequestFanUser: `${affiliation} = 'advocate'`,
+            StoreQuoteRequest: '${store_quote_request.id} IS NOT NULL',
+            StoreQuoteRequestShopper: `${affiliation} = 'regular'`,
           },
         },
       },
@@ -1271,19 +1267,19 @@ describe('toLensWhereSql — mirrors the lens', () => {
 
   it('compiles a model default once, however many paths reach the model', () => {
     const twice: LensNarrowing = {
-      parent: { maps, mapName: 'app', model: 'BrandReferenceRequestFanUser' },
+      parent: { maps, mapName: 'app', model: 'StoreQuoteRequestShopper' },
       root: {
-        relations: { request: { relations: { brandReferenceRequestFanUsers: {} } } },
+        relations: { request: { relations: { storeQuoteRequestShoppers: {} } } },
       },
       mapDefaults: {
-        app: { models: { BrandReferenceRequestFanUser: { where: participantWhere } } },
+        app: { models: { StoreQuoteRequestShopper: { where: participantWhere } } },
       },
     };
     expect(toLensWhereSql(twice, { columns })).toEqual({
       root: null,
       relations: {},
       mapDefaults: {
-        app: { models: { BrandReferenceRequestFanUser: `${affiliation} = 'advocate'` } },
+        app: { models: { StoreQuoteRequestShopper: `${affiliation} = 'regular'` } },
       },
     });
   });
@@ -1292,7 +1288,7 @@ describe('toLensWhereSql — mirrors the lens', () => {
     // Layer 1 clamps `request` differently on two paths; layer 2 adds a model default on the
     // participant. Narrowed under layer 1, that default would carry the clamp of whichever path
     // compiled it first — the mirror reports the clamp under its own path instead.
-    const participant: Lens = { maps, mapName: 'app', model: 'BrandReferenceRequestFanUser' };
+    const participant: Lens = { maps, mapName: 'app', model: 'StoreQuoteRequestShopper' };
     const layer1: LensNarrowing = {
       parent: participant,
       root: {
@@ -1300,7 +1296,7 @@ describe('toLensWhereSql — mirrors the lens', () => {
           request: {
             where: { field: 'status', operator: Operator.equals, value: 'open' },
             relations: {
-              brandReferenceRequestFanUsers: {
+              storeQuoteRequestShoppers: {
                 relations: {
                   request: {
                     where: { field: 'status', operator: Operator.equals, value: 'closed' },
@@ -1317,7 +1313,7 @@ describe('toLensWhereSql — mirrors the lens', () => {
       mapDefaults: {
         app: {
           models: {
-            BrandReferenceRequestFanUser: {
+            StoreQuoteRequestShopper: {
               where: { field: 'request', operator: Operator.exists },
             },
           },
@@ -1328,18 +1324,18 @@ describe('toLensWhereSql — mirrors the lens', () => {
       toLensWhereSql(layer2, {
         columns: {
           'request.status': 'r1.status',
-          'request.brandReferenceRequestFanUsers.request.status': 'r2.status',
-          'BrandReferenceRequestFanUser.request.id': 'p.request_id',
+          'request.storeQuoteRequestShoppers.request.status': 'r2.status',
+          'StoreQuoteRequestShopper.request.id': 'p.request_id',
         },
       }),
     ).toEqual({
       root: null,
       relations: {
         request: "r1.status = 'open'",
-        'request.brandReferenceRequestFanUsers.request': "r2.status = 'closed'",
+        'request.storeQuoteRequestShoppers.request': "r2.status = 'closed'",
       },
       mapDefaults: {
-        app: { models: { BrandReferenceRequestFanUser: 'p.request_id IS NOT NULL' } },
+        app: { models: { StoreQuoteRequestShopper: 'p.request_id IS NOT NULL' } },
       },
     });
   });
@@ -1347,26 +1343,26 @@ describe('toLensWhereSql — mirrors the lens', () => {
   it('refuses a where that crosses a relation the lens hides: its clamps have no path to report at', () => {
     // Layer 1 shows `request` and clamps its model; layer 2 hides `request` yet reads through it.
     // check() still carries the hidden hop's clamp (narrowed in); SQL could only drop it.
-    const participant: Lens = { maps, mapName: 'app', model: 'BrandReferenceRequestFanUser' };
+    const participant: Lens = { maps, mapName: 'app', model: 'StoreQuoteRequestShopper' };
     const layer1: LensNarrowing = {
       parent: participant,
       root: { relations: { request: {} } },
       mapDefaults: {
         app: {
           models: {
-            BrandReferenceRequest: {
+            StoreQuoteRequest: {
               where: { field: 'status', operator: Operator.equals, value: 'open' },
             },
           },
         },
       },
     };
-    const columns = { 'BrandReferenceRequestFanUser.request.id': 'r.id', 'request.id': 'r.id' };
+    const columns = { 'StoreQuoteRequestShopper.request.id': 'r.id', 'request.id': 'r.id' };
     const throughHidden = { field: 'request', operator: Operator.exists };
     const asDefault: LensNarrowing = {
       parent: layer1,
       root: { omits: ['request'] },
-      mapDefaults: { app: { models: { BrandReferenceRequestFanUser: { where: throughHidden } } } },
+      mapDefaults: { app: { models: { StoreQuoteRequestShopper: { where: throughHidden } } } },
     };
     const asPath: LensNarrowing = {
       parent: layer1,
@@ -1390,16 +1386,16 @@ describe('toLensWhereSql — mirrors the lens', () => {
     expect(() =>
       onMysql(() =>
         toLensWhereSql(narrowing, {
-          columns: { ...columns, 'brandReferenceRequestFanUsers.id': '' },
+          columns: { ...columns, 'storeQuoteRequestShoppers.id': '' },
         }),
       ),
-    ).toThrow("no column for 'brandReferenceRequestFanUsers.id'");
+    ).toThrow("no column for 'storeQuoteRequestShoppers.id'");
     expect(() =>
       onMysql(() =>
         toLensWhereSql(narrowing, {
-          columns: { ...columns, 'BrandReferenceRequestFanUser.affiliation': '' },
+          columns: { ...columns, 'StoreQuoteRequestShopper.affiliation': '' },
         }),
       ),
-    ).toThrow("no column for 'BrandReferenceRequestFanUser.affiliation'");
+    ).toThrow("no column for 'StoreQuoteRequestShopper.affiliation'");
   });
 });

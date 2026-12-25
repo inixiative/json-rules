@@ -168,7 +168,7 @@ No API changes. `re2js` moves to ^2.11.0.
 
 ## 4.9.2 — isMatchAll and isMatchNothing are exported
 
-- **`isMatchAll(where)` / `isMatchNothing(where)`**: whether a compiled Prisma WHERE is the constant that holds on every row, or on none. They are the predicates `andWhere` / `orWhere` already fold by, now public, so a consumer asks the library instead of comparing against `{}` or `{ OR: [] }` itself (Zealot's seller lens reads a source a `false` turned off this way).
+- **`isMatchAll(where)` / `isMatchNothing(where)`**: whether a compiled Prisma WHERE is the constant that holds on every row, or on none. They are the predicates `andWhere` / `orWhere` already fold by, now public, so a consumer asks the library instead of comparing against `{}` or `{ OR: [] }` itself (a lens can turn a source off with a `false`, and its reader has to see that).
 
 ## 4.9.1 — a condition slot reads `true`, `false`, `null` and `undefined` the same on every rail
 
@@ -366,7 +366,7 @@ by a key; it is the presented credential.
 ## 4.2.0 — the schema map from field-map, typed conditions, and what a builder reads
 
 Why: rules-builder 0.33 composes one editor per primitive (conditions, value
-expressions, categorizations) for Zealot's derived enrichments and Kingdom's Signet grants, and an
+expressions, categorizations) for derived enrichments and Kingdom's Signet grants, and an
 editor may only offer what the engine admits, read from here, never a copy of its own.
 
 - **The schema map comes from [`@inixiative/field-map`](https://github.com/inixiative/field-map)**
@@ -415,8 +415,8 @@ editor may only offer what the engine admits, read from here, never a copy of it
   holding, the `default` (a list of it under `all`), else null (`[]`). Each `if` is checked as
   `check()` checks a rule and each `then` computed as `evaluateValue()` computes it, with their
   options. A case that throws stops it, never falling through to a later case or the default.
-  Why: the same ordered "rule → value" loop was being written by hand (Zealot's derived maps,
-  `pickDerivedValue`; template's delete lifecycle, which cancels a deleted party's open
+  Why: the same ordered "rule → value" loop was being written by hand (derived field maps;
+  template's delete lifecycle, which cancels a deleted party's open
   inquiries), and a nested `if` / `else` chain is hard to read and edit as a list of cases
   (Aron, 2026-11-17). In memory only: no compile to SQL or Prisma until more uses show the shape.
 - **`validateCategorization` / `assertValidCategorization`** check it without data.
@@ -673,8 +673,8 @@ A minor rather than 3.21.1: aggregate rules take a new optional key, `coerceType
   (`{ field, arrayOperator: 'notEmpty' }`) instead of "the list".
 - `test/whereSql.mysql.test.ts` / `test/whereSql.postgres.test.ts`: the join cases run `SELECT
   DISTINCT … LEFT JOIN … ON <key> AND <relations[path]> AND <model default> WHERE <root>` on mysqld
-  and PGlite and match `projectRows` — a live advocate, prospect only, advocate and prospect, an
-  ended advocate, a soft-deleted row and no rows, the relation's clamps a layer above the root's
+  and PGlite and match `projectRows` — a live regular row, prospect only, regular and prospect,
+  an ended regular row, a soft-deleted row and no rows, the relation's clamps a layer above the root's
   `where`.
 
 ## 3.15.1 — every date comparison is held to the clock floor
@@ -729,7 +729,7 @@ A minor rather than 3.21.1: aggregate rules take a new optional key, `coerceType
 - **`toPrisma`** compiles `atLeast 1` as `any` and `atMost 0` / `exactly 0` as `none`: a relation
   filter (`some` / `none`, an `EXISTS`), not a `groupBy` step whose matching parent ids
   `executePrismaPlan` inlines into the WHERE as `id IN (...)`. That list grew with the table: a few
-  such rules in one query passed MySQL's 65,535 placeholders on a 9k-advocate brand. Results are
+  such rules in one query passed MySQL's 65,535 placeholders for a tenant with 9k users. Results are
   unchanged; `check()` already read them this way.
 - `countPresenceOperator` / `countsInAStep` (operator catalog) are the one definition: the
   validator and the lens's clamp refusal use them too, so a column comparison inside `atLeast 1`
@@ -775,7 +775,7 @@ A minor rather than 3.21.1: aggregate rules take a new optional key, `coerceType
   in `check()`). The row and its related rows are keyed by the map's `relationKeys` (a composite
   key ANDs every pair); the condition compiles with the same operators and NULL rules, and a
   to-many relation of the related rows nests. A new option, **`tables`**, maps a to-many
-  relation's path to the caller's table (`{ affiliations: 'FanUserAffiliation AS a' }`); its
+  relation's path to the caller's table (`{ affiliations: 'ShopperAffiliation AS a' }`); its
   columns read `'<relation>.<field>'`. Still refused: `atLeast` / `atMost` / `exactly`, windows, a
   fieldless array rule, and a relation behind another one (`profile.affiliations`).
   `WHERE_SQL_ARRAY_OPERATORS` lists the five, and the refusal message names them.
@@ -786,11 +786,11 @@ A minor rather than 3.21.1: aggregate rules take a new optional key, `coerceType
   `modelWheres` now hold `{ where, layer }`. An array rule on a relation the lens hides throws, and its
   condition's fields are checked from the relation. A model default compiles to one predicate, so
   it throws when a to-many relation it reads carries different clamps on two paths to its model.
-- `test/whereSql.mysql.test.ts` / `test/whereSql.postgres.test.ts`: a `FanUserAffiliation` table
-  (no rows, an ended advocate row, prospect-only, advocate and prospect, a soft-deleted row, a NULL
+- `test/whereSql.mysql.test.ts` / `test/whereSql.postgres.test.ts`: a `ShopperAffiliation` table
+  (no rows, an ended regular row, prospect-only, regular and prospect, a soft-deleted row, a NULL
   affiliation) under the same matrix and under lenses, `check()` (`projectRows`) against the
   executed SQL on mysqld and PGlite: a clamp a layer above the `where` (the row is invisible to
-  it), in the same layer (visible), and a layer below a `none` (it adds no parent). First consumer: the Omni Advocates topic (ZLT-5969).
+  it), in the same layer (visible), and a layer below a `none` (it adds no parent).
 
 ## 3.7.0 — toWhereSql / toLensWhereSql: a lens's row filters as SQL predicates
 
@@ -804,7 +804,7 @@ A minor rather than 3.21.1: aggregate rules take a new optional key, `coerceType
   SQL NULL) and a date or list *value*; a date's or list's existence compiles (`deletedAt
   notExists` is a lens's soft-delete `where`). A rule with no value throws, as on every rail,
   instead of writing a NULL test. Everything else throws, naming
-  it. First consumers: the Omni model generator (ZLT-5302, ZLT-5932).
+  it.
 - **`toLensWhereSql(lens, { columns })`** returns the lens's `where`s where the lens wrote them:
   `{ root, relations: { [path] }, mapDefaults: { [map]: { models: { [model] } } } }`. A model
   default compiles once however many paths reach its model and reads `columns['<Model>.<field>']`;
@@ -850,8 +850,8 @@ A minor rather than 3.21.1: aggregate rules take a new optional key, `coerceType
   WHERE with its own filters (a scope, an eligibility floor, a clamp) wrote `AND: [floor, where]`,
   and when the rule compiled to `false` the `{ OR: [] }` match-nothing sat as an AND arm — which
   Prisma drops, so the AND matched every row (measured on Prisma 7 + Postgres in the rails, and on
-  Prisma 6 + MySQL in Zealot, where a reference request whose top priorities match no one listed
-  the whole eligible pool). The compiler never nests a constant itself; consumers now compose with
+  Prisma 6 + MySQL, where a request whose top priorities match no one listed the whole eligible
+  pool). The compiler never nests a constant itself; consumers now compose with
   the same fold. `test/rails.compose.test.ts`.
 - The `logical.ts` note no longer says `{ OR: [] }` composes everywhere: it holds at the top level,
   as an OR arm, under NOT and in a relation filter, not as an AND arm.
@@ -869,7 +869,7 @@ consumers each kept a copy of.
   first layer's clamps read the whole schema, so a clamp on something a later layer hides goes
   there. Later layers are returned as they were. Replaces the `intoFirstLayer` copies in template
   (`@template/db/lens`: email registry slot clamps, `scopeEmailLens`), Kingdom and Tribe (their
-  ports), and Zealot (`@zealot/db`: notification delivery `resolveAudience`).
+  ports), and in notification audience resolution.
 
 - **`toLensSelect` selects a bridged source's local reads.** It skipped every column a source across
   a bridge reads, so `materializeSources` over its rows plus the far side threw `UsageError: lacks
@@ -1527,16 +1527,16 @@ Three differences remain, all outside the rules' control:
 
 ## 2.27.0 — one value-source type in every slot; `offset`; amounts and `timeZone` read any source
 
-**First consumer:** Zealot platform alerts (userevidence/Zealot-Monorepo#2656). The incident
+**First consumer:** alert incidents. The incident
 lifecycle is a `@inixiative/transitions` map, and its auto-resolve guard reads its window off
 the incident's own rule — self-contained, no caller-supplied bind:
 
 ```ts
 { field: 'lastBreachedAt', dateOperator: 'before',
-  value: { ago: { seconds: { path: '$.platformAlertRule.autoResolveAfterSeconds' } } } }
+  value: { ago: { seconds: { path: '$.alertRule.autoResolveAfterSeconds' } } } }
 ```
 
-Design: `tickets/FEAT-006-value-sources-offset.md` (ZLT-5217).
+Design: `tickets/FEAT-006-value-sources-offset.md`.
 
 - **One type, one reader.** `ValueSourceOf<T>` — `{ value } | { path } | { bind }` (with
   `bindOptional`) — is the shape of every slot that reads a value: a rule's comparison value,
@@ -1780,7 +1780,7 @@ scalar lists) and an unmapped field.
   inventing values (`between: [a, z]` names a range, not two rows). `path` / `bind` at a
   source is `dynamic` by key *value*, not key presence (`path: undefined` is a literal leaf).
   Structured values dedupe by content (Dates, object literals).
-- First consumer: the rule reference registry (Zealot ZLT-4441 / template INFRA-030) — every
+- First consumer: the rule reference registry (template INFRA-030) — every
   edge's referenced model is the source's model, never a constant, and `dynamic` is the
   fail-closed signal its save gate refuses on. `test/lens.ruleSourceValues.test.ts`; the
   adversarial findings that shaped the final semantics are each pinned by a test.
@@ -1792,7 +1792,7 @@ scalar lists) and an unmapped field.
   satisfies only when the relation EXISTS — so a row with no relation fell out of `notEquals`,
   `notIn`, `notExists`, `notBefore`, `notAfter` (and `isEmpty`) through it, while check() (path
   → undefined → complement) and toSql (LEFT JOIN → `IS NULL`) both kept it. Proven against real
-  Prisma/MySQL on `FanUsers.lastFanMission`: five rules diverged before, none after. Licensing is
+  Prisma/MySQL on `Shopper.lastBooking`: five rules diverged before, none after. Licensing is
   the relation entry's `isRequired: false`, the same authority as the column arm
   (`absentArms` in `src/toPrisma/field.ts`; `test/toPrisma.absentRelation.test.ts`). The
   clause-level `NOT` of `notWithin` / `notBetween` already included the null relation.
@@ -1908,7 +1908,7 @@ scalar lists) and an unmapped field.
   positive form (`null !== 'x'` is true), while `toSql` / `toPrisma` emitted bare
   `<>` / `NOT IN` / `NOT LIKE` / `!~` / `NOT BETWEEN`, which SQL three-valued
   logic drops for a NULL column. The same stored rule gave opposite answers per
-  engine on any nullable field — a segment "job title is not X" enrolled a fan
+  engine on any nullable field — a segment "job title is not X" enrolled a user
   with no job title in the per-user pass and evicted them in the batch pass.
 - `toSql`: `notEquals` / `notIn` / `notContains` / `notMatches` / `notBetween`
   become `(… OR col IS NULL)`; `in` with a null member becomes
@@ -1953,7 +1953,7 @@ scalar lists) and an unmapped field.
 - The emptiness operators unconditionally emitted the `equals: ''` branch;
   Prisma rejects `''` on DateTime/Int/enum columns outright ("Expected ISO-8601
   DateTime"), so an authored `isEmpty` on any typed non-String column was a
-  guaranteed runtime 500 (ZLT-3899). The `''`-branch is now String/Json-only:
+  guaranteed runtime 500. The `''`-branch is now String/Json-only:
   the field map is the authority (`walkFieldPath`'s `direct` result now carries
   the leaf column's map entry, resolved through to-one relation paths), a
   stamped `coerceType` is the fallback, and with no type information the legacy
@@ -2075,7 +2075,7 @@ Resolving a `{ bind }` now distinguishes an **unsupplied** binding from one supp
 
 ## 2.11.0 — context bindings
 
-Context bindings: runtime-bound values in rules and narrowings (`{ bind }`), so a `where`/value can reference tenant context (e.g. the current brand) instead of a baked literal or a non-serializable closure. A bind **preprocesses into the lens** — resolve into the chain's `where`/`sources` first, then `applyLens`/`toPrisma`/`toSql`/`sourceQueries`/`projectByPath` consume a concrete lens **unchanged**, so the whole feature is additive. Full scope + design: `tickets/FEAT-004`.
+Context bindings: runtime-bound values in rules and narrowings (`{ bind }`), so a `where`/value can reference tenant context (e.g. the current tenant) instead of a baked literal or a non-serializable closure. A bind **preprocesses into the lens** — resolve into the chain's `where`/`sources` first, then `applyLens`/`toPrisma`/`toSql`/`sourceQueries`/`projectByPath` consume a concrete lens **unchanged**, so the whole feature is additive. Full scope + design: `tickets/FEAT-004`.
 
 **Condition-level:**
 
@@ -2145,9 +2145,9 @@ rule can scope *which rows enter the window* independently of the predicate it
 tests. `filter` is a `Condition` on `WindowFields` (array and aggregate rules).
 
 ```ts
-// "Of the user's COMPLETED missions, the most recent one was > 30 days ago."
+// "Of the user's COMPLETED bookings, the most recent one was > 30 days ago."
 {
-  field: 'fanMissions',
+  field: 'bookings',
   filter: { field: 'status', operator: 'equals', value: 'completed' },
   orderBy: [{ field: 'completedAt', dir: 'desc' }],
   take: 1,
@@ -2156,7 +2156,7 @@ tests. `filter` is a `Condition` on `WindowFields` (array and aggregate rules).
 }
 ```
 
-Without the filter, `take: 1` would select the latest mission of *any* status.
+Without the filter, `take: 1` would select the latest booking of *any* status.
 The filter is evaluated by `check` per element (full support). Compilation is
 **check-only for now**: `extremalRewrite` bails when a `filter` is present, so
 `toPrisma`/`toSql` throw the "evaluate with check()" error rather than miscompile
@@ -2221,9 +2221,9 @@ Array and aggregate rules accept an ordered-window selector that runs before the
 predicate (pipeline: order → skip → take):
 
 ```ts
-// "user whose last fanMission was more than 30 days ago"
+// "user whose last booking was more than 30 days ago"
 {
-  field: 'fanMissions',
+  field: 'bookings',
   orderBy: [{ field: 'completedAt', dir: 'desc' }],
   take: 1,
   arrayOperator: 'all',
@@ -2234,7 +2234,7 @@ predicate (pipeline: order → skip → take):
 Empty-window semantics are author-driven (`all` is vacuously true; `atLeast: 1`
 requires existence). `toPrisma` compiles the **extremal** case (`take: 1`, single
 `orderBy`, monotonic condition on that field, aligned direction) by rewriting to
-`every`/`some` — e.g. the rule above → `{ fanMissions: { every: { completedAt: { lt:
+`every`/`some` — e.g. the rule above → `{ bookings: { every: { completedAt: { lt:
 <now-30d> } } } }`. Other windowed rules (`take > 1`, `skip`, multi-key order,
 non-monotonic/misaligned conditions) and all `toSql` windowing throw a clear
 "unsupported; evaluate with check()" error rather than miscompile.

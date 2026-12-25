@@ -10,7 +10,7 @@ import {
 } from '../index';
 
 const windowedArray = {
-  field: 'fanMissions',
+  field: 'bookings',
   orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
   take: 1,
   arrayOperator: ArrayOperator.all,
@@ -41,7 +41,7 @@ describe('Windowing — compilers reject windowed rules (no silent miscompile)',
 
 describe('Windowing — pre-window filter with ordering', () => {
   const filteredExtremal = {
-    field: 'fanMissions',
+    field: 'bookings',
     filter: { field: 'status', operator: Operator.equals, value: 'completed' },
     orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
     take: 1,
@@ -102,9 +102,9 @@ describe('Windowing — extremal rewrite to Prisma (take:1, aligned)', () => {
   const lastWhere = (plan: { steps: ReadonlyArray<Record<string, unknown>> }) =>
     plan.steps[plan.steps.length - 1].where;
 
-  test('all + desc + before {ago} → empty, or a dated mission and none dated past the bound', () => {
+  test('all + desc + before {ago} → empty, or a dated booking and none dated past the bound', () => {
     const rule = {
-      field: 'fanMissions',
+      field: 'bookings',
       orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
       take: 1,
       arrayOperator: ArrayOperator.all,
@@ -116,12 +116,12 @@ describe('Windowing — extremal rewrite to Prisma (take:1, aligned)', () => {
     };
     expect(lastWhere(toPrisma(rule, { now, timeZone: 'UTC' }))).toEqual({
       OR: [
-        { fanMissions: { none: {} } },
+        { bookings: { none: {} } },
         {
           AND: [
-            { fanMissions: { some: { completedAt: { not: null } } } },
+            { bookings: { some: { completedAt: { not: null } } } },
             {
-              fanMissions: {
+              bookings: {
                 none: {
                   AND: [
                     { completedAt: { not: null } },
@@ -165,7 +165,7 @@ describe('Windowing — extremal rewrite to Prisma (take:1, aligned)', () => {
 
   test('validateRule accepts an aligned extremal rule for toPrisma', () => {
     const rule = {
-      field: 'fanMissions',
+      field: 'bookings',
       orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
       take: 1,
       arrayOperator: ArrayOperator.all,
@@ -202,7 +202,7 @@ describe('Windowing — extremal rewrite to Prisma (take:1, aligned)', () => {
 
   test('toSql still throws for an aligned extremal rule (no relation subqueries)', () => {
     const rule = {
-      field: 'fanMissions',
+      field: 'bookings',
       orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
       take: 1,
       arrayOperator: ArrayOperator.all,

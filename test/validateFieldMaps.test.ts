@@ -7,7 +7,7 @@ describe('validateFieldMaps', () => {
     expect(() =>
       assertValidFieldMaps({
         maps: {
-          prisma: { models: { FanUser: { fields: { id: { kind: 'scalar', type: 'String' } } } } },
+          prisma: { models: { Shopper: { fields: { id: { kind: 'scalar', type: 'String' } } } } },
         },
       }),
     ).not.toThrow();
@@ -19,12 +19,12 @@ describe('validateFieldMaps', () => {
         maps: {
           prisma: {
             models: {
-              FanUser: { fields: { 'foo.bar': { kind: 'scalar', type: 'String' } } },
+              Shopper: { fields: { 'foo.bar': { kind: 'scalar', type: 'String' } } },
             },
           },
         },
       }),
-    ).toThrow(/prisma:FanUser\.foo\.bar: contains forbidden character/);
+    ).toThrow(/prisma:Shopper\.foo\.bar: contains forbidden character/);
   });
 
   test('throws on colon in field name', () => {
@@ -33,12 +33,12 @@ describe('validateFieldMaps', () => {
         maps: {
           prisma: {
             models: {
-              FanUser: { fields: { 'foo:bar': { kind: 'scalar', type: 'String' } } },
+              Shopper: { fields: { 'foo:bar': { kind: 'scalar', type: 'String' } } },
             },
           },
         },
       }),
-    ).toThrow(/prisma:FanUser\.foo:bar: contains forbidden character/);
+    ).toThrow(/prisma:Shopper\.foo:bar: contains forbidden character/);
   });
 
   test('accumulates errors and lists all in single throw', () => {
@@ -48,7 +48,7 @@ describe('validateFieldMaps', () => {
         maps: {
           prisma: {
             models: {
-              FanUser: {
+              Shopper: {
                 fields: {
                   'one.bad': { kind: 'scalar', type: 'String' },
                   'two:bad': { kind: 'scalar', type: 'String' },
@@ -78,7 +78,7 @@ describe('validateFieldMaps — stitched bridges', () => {
         maps: {
           prisma: {
             models: {
-              FanUser: {
+              Shopper: {
                 fields: {
                   id: { kind: 'scalar', type: 'String' },
                   'salesforce:Contact': {
@@ -101,7 +101,7 @@ describe('validateFieldMaps — stitched bridges', () => {
         maps: {
           prisma: {
             models: {
-              FanUser: {
+              Shopper: {
                 fields: {
                   'foo:bar': { kind: 'scalar', type: 'String' },
                 },
@@ -118,7 +118,7 @@ describe('assertValidFieldMaps — a single map', () => {
   test('passes for clean map', () => {
     const fm: LensFieldMap = {
       models: {
-        FanUser: { fields: { id: { kind: 'scalar', type: 'String' } } },
+        Shopper: { fields: { id: { kind: 'scalar', type: 'String' } } },
       },
     };
     expect(() => assertValidFieldMaps({ maps: { fieldMap: fm } })).not.toThrow();
@@ -127,9 +127,9 @@ describe('assertValidFieldMaps — a single map', () => {
   test('names the map in each issue', () => {
     const fm: LensFieldMap = {
       models: {
-        FanUser: { fields: { 'a.b': { kind: 'scalar', type: 'String' } } },
+        Shopper: { fields: { 'a.b': { kind: 'scalar', type: 'String' } } },
       },
     };
-    expect(() => assertValidFieldMaps({ maps: { fieldMap: fm } })).toThrow(/fieldMap:FanUser/);
+    expect(() => assertValidFieldMaps({ maps: { fieldMap: fm } })).toThrow(/fieldMap:Shopper/);
   });
 });

@@ -5,38 +5,38 @@ import { toPrisma } from '../src/toPrisma';
 import { toSql } from '../src/toSql';
 import { getWhere } from './fixtures/helpers';
 
-const rule = { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' };
+const rule = { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' };
 
 describe('bind semantics — key presence is the contract', () => {
   test('absent key throws (a forgotten binding never silently runs)', () => {
-    expect(() => check(rule, { brandUuid: 'x' }, { bindings: {} })).toThrow('brandUuid');
-    expect(() => check(rule, { brandUuid: 'x' })).toThrow('brandUuid');
+    expect(() => check(rule, { storeUuid: 'x' }, { bindings: {} })).toThrow('storeUuid');
+    expect(() => check(rule, { storeUuid: 'x' })).toThrow('storeUuid');
   });
 
   test('present-but-null resolves to null (a value, not a missing binding)', () => {
-    expect(check(rule, { brandUuid: null }, { bindings: { brandUuid: null } })).toBe(true);
-    expect(check(rule, { brandUuid: 'x' }, { bindings: { brandUuid: null } })).toBe(
-      'brandUuid must equal null',
+    expect(check(rule, { storeUuid: null }, { bindings: { storeUuid: null } })).toBe(true);
+    expect(check(rule, { storeUuid: 'x' }, { bindings: { storeUuid: null } })).toBe(
+      'storeUuid must equal null',
     );
   });
 
   test('present-but-undefined normalizes to null (not a throw)', () => {
-    expect(check(rule, { brandUuid: null }, { bindings: { brandUuid: undefined } })).toBe(true);
+    expect(check(rule, { storeUuid: null }, { bindings: { storeUuid: undefined } })).toBe(true);
   });
 });
 
 describe('bindRule — normalize nullish, leave absent as tokens', () => {
   test('present undefined → value: null', () => {
-    expect(bindRule(rule, { brandUuid: undefined })).toEqual({
-      field: 'brandUuid',
+    expect(bindRule(rule, { storeUuid: undefined })).toEqual({
+      field: 'storeUuid',
       operator: Operator.equals,
       value: null,
     });
   });
 
   test('present null → value: null', () => {
-    expect(bindRule(rule, { brandUuid: null })).toEqual({
-      field: 'brandUuid',
+    expect(bindRule(rule, { storeUuid: null })).toEqual({
+      field: 'storeUuid',
       operator: Operator.equals,
       value: null,
     });
@@ -49,18 +49,18 @@ describe('bindRule — normalize nullish, leave absent as tokens', () => {
 
 describe('compilers reject an unresolved bind', () => {
   const map: LensFieldMap = {
-    models: { FanUser: { fields: { email: { kind: 'scalar', type: 'String' } } } },
+    models: { Shopper: { fields: { email: { kind: 'scalar', type: 'String' } } } },
   };
   const bindRule = { field: 'email', operator: Operator.equals, bind: 'x' };
 
   test('toPrisma throws on a surviving bind token', () => {
     expect(() =>
-      toPrisma(bindRule, { map: { maps: { prisma: map } }, mapName: 'prisma', model: 'FanUser' }),
+      toPrisma(bindRule, { map: { maps: { prisma: map } }, mapName: 'prisma', model: 'Shopper' }),
     ).toThrow(/Unresolved binding 'x'/);
   });
 
   test('toSql throws on a surviving bind token', () => {
-    expect(() => toSql(bindRule, { map, model: 'FanUser', alias: 't0' })).toThrow(
+    expect(() => toSql(bindRule, { map, model: 'Shopper', alias: 't0' })).toThrow(
       /Unresolved binding 'x'/,
     );
   });
@@ -74,7 +74,7 @@ describe('bindOptional — absence resolves to null at the seam where absence is
     bindOptional: true,
   };
   const map: LensFieldMap = {
-    models: { FanUser: { fields: { region: { kind: 'scalar', type: 'String' } } } },
+    models: { Shopper: { fields: { region: { kind: 'scalar', type: 'String' } } } },
   };
 
   test('check: an unsupplied optional bind compares against null instead of throwing', () => {
@@ -90,7 +90,7 @@ describe('bindOptional — absence resolves to null at the seam where absence is
   test('toPrisma compiles a surviving optional token as null', () => {
     expect(
       getWhere(
-        toPrisma(optional, { map: { maps: { prisma: map } }, mapName: 'prisma', model: 'FanUser' }),
+        toPrisma(optional, { map: { maps: { prisma: map } }, mapName: 'prisma', model: 'Shopper' }),
       ),
     ).toEqual({ region: { equals: null } });
   });
@@ -166,24 +166,24 @@ describe('bindOptional — absence resolves to null at the seam where absence is
   });
 
   test('toSql compiles a surviving optional token as null', () => {
-    const out = toSql(optional, { map, model: 'FanUser', alias: 't0' });
+    const out = toSql(optional, { map, model: 'Shopper', alias: 't0' });
     expect(out.sql).toMatch(/IS NULL/i);
   });
 
   test('a required token still throws everywhere', () => {
-    expect(() => check(rule, { brandUuid: 'x' }, { bindings: {} })).toThrow('brandUuid');
+    expect(() => check(rule, { storeUuid: 'x' }, { bindings: {} })).toThrow('storeUuid');
     expect(() =>
       toPrisma(rule, {
         map: {
           maps: {
             prisma: {
-              models: { FanUser: { fields: { brandUuid: { kind: 'scalar', type: 'String' } } } },
+              models: { Shopper: { fields: { storeUuid: { kind: 'scalar', type: 'String' } } } },
             },
           },
         },
         mapName: 'prisma',
-        model: 'FanUser',
+        model: 'Shopper',
       }),
-    ).toThrow(/Unresolved binding 'brandUuid'/);
+    ).toThrow(/Unresolved binding 'storeUuid'/);
   });
 });

@@ -13,7 +13,7 @@ import { Operator } from '../src/operator';
 
 const map: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -23,7 +23,7 @@ const map: LensFieldMap = {
   },
 };
 
-const lens = createLens({ maps: { prisma: map }, mapName: 'prisma', model: 'FanUser' });
+const lens = createLens({ maps: { prisma: map }, mapName: 'prisma', model: 'Shopper' });
 
 describe('constraints — out-of-bounds investigation', () => {
   test('validateNarrowing allows root.where on a field the same narrowing omits (where scopes incoming rows; omit only narrows output)', () => {

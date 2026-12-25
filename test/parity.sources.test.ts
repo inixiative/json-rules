@@ -161,7 +161,7 @@ describe('a $. value path walks relations like a field', () => {
     },
   } as never;
 
-  test('the Zealot auto-resolve guard compiles and runs', async () => {
+  test('an incident auto-resolve guard compiles and runs', async () => {
     await db.exec(`
       CREATE TABLE "Rule" (id INT, "windowSeconds" INT);
       CREATE TABLE "Incident" (id INT, "lastBreachedAt" TIMESTAMPTZ, "ruleId" INT);

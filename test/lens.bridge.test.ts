@@ -7,7 +7,7 @@ import { Operator } from '../src/operator';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -31,7 +31,7 @@ const salesforceMap: LensFieldMap = {
 const bridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToMany',
 };
@@ -44,7 +44,7 @@ const stitched: FieldMapSet = stitchFieldMaps({
 const lens: Lens = {
   ...stitched,
   mapName: 'prisma',
-  model: 'FanUser',
+  model: 'Shopper',
 };
 
 describe('lens + bridge: toPrisma compiles only the Prisma-pushable subset', () => {

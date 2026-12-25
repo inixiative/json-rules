@@ -141,7 +141,7 @@ describe('toPrisma never nests a constant under OR or NOT', () => {
 describe('toPrisma bridge sentinel inside `any` over-fetches', () => {
   const prismaMap: LensFieldMap = {
     models: {
-      FanUser: {
+      Shopper: {
         fields: {
           id: { kind: 'scalar', type: 'String' },
           crmId: { kind: 'scalar', type: 'String' },
@@ -163,7 +163,7 @@ describe('toPrisma bridge sentinel inside `any` over-fetches', () => {
   const bridge: Bridge = {
     endpoints: [
       { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-      { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+      { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
     ],
     cardinality: 'oneToOne',
   };
@@ -171,7 +171,7 @@ describe('toPrisma bridge sentinel inside `any` over-fetches', () => {
     maps: { prisma: prismaMap, salesforce: salesforceMap },
     bridges: [bridge],
   });
-  const opts = { map: stitched.maps.prisma, model: 'FanUser' };
+  const opts = { map: stitched.maps.prisma, model: 'Shopper' };
   const tech = { field: 'salesforce:Contact.industry', operator: Operator.equals, value: 'tech' };
 
   it('`any: [bridge, x]` compiles to match-all, not `OR: [{}, x]`', () => {

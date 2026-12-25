@@ -242,7 +242,7 @@ describe('R10-5: materializeSources refuses rows a viewer projection cut', () =>
 describe('R10-6/7/8: a source across a bridge over-fetches its local side, and says what to supply', () => {
   const maps = {
     prisma: {
-      models: { FanUser: { fields: { id: s('String'), email: s('String'), crmId: s('String') } } },
+      models: { Shopper: { fields: { id: s('String'), email: s('String'), crmId: s('String') } } },
     },
     salesforce: { models: { Contact: { fields: { id: s('String'), industry: s('String') } } } },
   } as Record<string, LensFieldMap>;
@@ -252,13 +252,13 @@ describe('R10-6/7/8: a source across a bridge over-fetches its local side, and s
       {
         endpoints: [
           { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-          { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+          { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
         ],
         cardinality: 'oneToMany',
       },
     ],
     mapName: 'prisma',
-    model: 'FanUser',
+    model: 'Shopper',
   } as never);
   const rows = [
     { id: 'u1', email: 'a@x', crmId: 'c1', 'salesforce:Contact': { id: 'c1', industry: 'tech' } },
@@ -313,7 +313,7 @@ describe('R10-6/7/8: a source across a bridge over-fetches its local side, and s
           relations: { 'salesforce:Contact': {} },
           sources: { email: { from: 'mapDefaults' } },
         },
-        mapDefaults: { prisma: { models: { FanUser: { sources: { email: tech } } } } },
+        mapDefaults: { prisma: { models: { Shopper: { sources: { email: tech } } } } },
       },
       ['a@x'],
     ],

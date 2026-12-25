@@ -4,7 +4,7 @@ import type { Bridge, FieldMapSet, LensFieldMap } from '../src/fieldMap/types';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         crmId: { kind: 'scalar', type: 'String' },
@@ -25,7 +25,7 @@ const crmMap: LensFieldMap = {
 
 const oneToMany: Bridge = {
   endpoints: [
-    { fieldMap: 'prisma', model: 'FanUser', on: 'id' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'id' },
     { fieldMap: 'crm', model: 'Event', on: 'userId' },
   ],
   cardinality: 'oneToMany',
@@ -36,7 +36,7 @@ const set: FieldMapSet = { maps: { prisma: prismaMap, crm: crmMap }, bridges: [o
 describe('indexBridges null join keys', () => {
   test('many-side rows with null `on` are filtered (do not create "null" key)', () => {
     const out = indexBridges(set, {
-      'prisma:FanUser': [{ id: 'u1' }],
+      'prisma:Shopper': [{ id: 'u1' }],
       'crm:Event': [
         { id: 'e1', userId: 'u1' },
         { id: 'e2', userId: null }, // unbound event — must not group under "null"
@@ -50,12 +50,12 @@ describe('indexBridges null join keys', () => {
 
   test('one-side rows with null `on` already skipped (existing behavior)', () => {
     const out = indexBridges(set, {
-      'prisma:FanUser': [
+      'prisma:Shopper': [
         { id: 'u1' },
         { id: null }, // bad row
       ],
       'crm:Event': [{ id: 'e1', userId: 'u1' }],
     });
-    expect(Object.keys(out.prisma.FanUser.id)).toEqual(['u1']);
+    expect(Object.keys(out.prisma.Shopper.id)).toEqual(['u1']);
   });
 });

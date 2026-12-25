@@ -23,7 +23,7 @@ const map: LensFieldMap = {
 const lens: Lens = { maps: { prisma: map }, mapName: 'prisma', model: 'Shopper' };
 const rule: Condition = { field: 'tier', operator: Operator.equals, value: 'gold' };
 
-const brandBind: Condition = { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' };
+const storeBind: Condition = { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' };
 const regionBind: Condition = { field: 'region', operator: Operator.equals, bind: 'region' };
 
 describe('bindLens — preprocess binds into the lens', () => {
@@ -33,7 +33,7 @@ describe('bindLens — preprocess binds into the lens', () => {
   });
 
   test('resolves a root.where bind, then narrowRule is fully concrete', () => {
-    const n: LensNarrowing = { parent: lens, root: { where: brandBind } };
+    const n: LensNarrowing = { parent: lens, root: { where: storeBind } };
     expect(listLensBindings(n)).toEqual(['storeUuid']);
 
     const resolved = bindLens(n, { storeUuid: 'acme-1' });
@@ -44,7 +44,7 @@ describe('bindLens — preprocess binds into the lens', () => {
   });
 
   test('partial — covers what the map has, leaves the rest as tokens', () => {
-    const a: LensNarrowing = { parent: lens, root: { where: brandBind } };
+    const a: LensNarrowing = { parent: lens, root: { where: storeBind } };
     const b: LensNarrowing = { parent: a, root: { where: regionBind } };
     expect(listLensBindings(b)).toEqual(['region', 'storeUuid']);
 
@@ -56,7 +56,7 @@ describe('bindLens — preprocess binds into the lens', () => {
   });
 
   test('resolves binds in a source eligibility where (toSourceQueries/projection see concrete)', () => {
-    const n: LensNarrowing = { parent: lens, root: { sources: { tier: brandBind } } };
+    const n: LensNarrowing = { parent: lens, root: { sources: { tier: storeBind } } };
     const resolved = bindLens(n, { storeUuid: 'acme-1' });
     expect(projectPaths(resolved).Shopper?.sources.tier).toEqual([
       { field: 'storeUuid', operator: Operator.equals, value: 'acme-1' },
@@ -64,15 +64,15 @@ describe('bindLens — preprocess binds into the lens', () => {
   });
 
   test('does not mutate the input lens', () => {
-    const n: LensNarrowing = { parent: lens, root: { where: brandBind } };
+    const n: LensNarrowing = { parent: lens, root: { where: storeBind } };
     bindLens(n, { storeUuid: 'acme-1' });
-    expect(n.root?.where).toEqual(brandBind);
+    expect(n.root?.where).toEqual(storeBind);
   });
 });
 
 describe('bind-name discipline — unique names + parent:', () => {
   test('a child re-declaring an ancestor bind name is rejected', () => {
-    const a: LensNarrowing = { parent: lens, root: { where: brandBind } };
+    const a: LensNarrowing = { parent: lens, root: { where: storeBind } };
     const b: LensNarrowing = {
       parent: a,
       root: { where: { field: 'region', operator: Operator.equals, bind: 'storeUuid' } },
@@ -81,7 +81,7 @@ describe('bind-name discipline — unique names + parent:', () => {
   });
 
   test('parent:name references an inherited binding read-only — no collision, draws the same value', () => {
-    const a: LensNarrowing = { parent: lens, root: { where: brandBind } };
+    const a: LensNarrowing = { parent: lens, root: { where: storeBind } };
     const b: LensNarrowing = {
       parent: a,
       root: { where: { field: 'region', operator: Operator.equals, bind: 'parent:storeUuid' } },
@@ -119,13 +119,13 @@ describe('bindOptional through a lens', () => {
   test('listLensBindings leaves an optional name out', () => {
     const a: LensNarrowing = {
       parent: lens,
-      root: { where: { all: [brandBind, optionalRegion] } },
+      root: { where: { all: [storeBind, optionalRegion] } },
     };
     expect(listLensBindings(a)).toEqual(['storeUuid']);
   });
 
   test('an optional name still collides with an ancestor declaration', () => {
-    const a: LensNarrowing = { parent: lens, root: { where: brandBind } };
+    const a: LensNarrowing = { parent: lens, root: { where: storeBind } };
     const b: LensNarrowing = {
       parent: a,
       root: {

@@ -19,11 +19,11 @@ Value expressions (3.19.0) return `avg` over no values as null, as SQL's `AVG` d
 the rule in line through this spec. So today one question has two answers:
 
 - A live rule `{ field: 'bookings', aggregate: { mode: 'avg', field: 'points' }, operator: lessThan, value: 3 }`
-  matches a regular with no bookings (0 < 3).
+  matches a shopper with no bookings (0 < 3).
 - The same test on a field derived from `{ field: 'bookings', aggregate: { mode: 'avg', field: 'points' } }`
   and stored (null) does not.
 
-A regular with no scored bookings also lands in every "low average" segment as the worst
+A shopper with no scored bookings also lands in every "low average" segment as the worst
 performer, which is the bug a stored 0 would have.
 
 ## Decision (proposed)
@@ -72,8 +72,8 @@ column.
 
 This changes what existing rules match: any stored rule comparing `avg` with a positive operator
 stops matching rows with no values, and negated ones start matching them. Ships in 3.21.0 with a
-CHANGELOG entry naming the rewrite (`any: [count == 0, avg …]`). An app counts its stored rules
-with `aggregate.mode: 'avg'` before it upgrades: with none, no rule changes what it matches.
+CHANGELOG entry naming the rewrite (`any: [count == 0, avg …]`). An app that stores no
+rule with `aggregate.mode: 'avg'` sees no change.
 
 ## Out of scope
 

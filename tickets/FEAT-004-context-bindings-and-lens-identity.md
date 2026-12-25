@@ -7,7 +7,7 @@
 **Updated**: 2026-06-29
 **Target**: **2.11.0** — additive under the decided design (decided 2026-06-29).
 
-Design discussion: template `INFRA-023`. Motivating case: per-slug email narrowings — a brandless default template must carry its own tenant-scoped narrowing as config, which a runtime `scopeNarrowing((c) => …)` closure can't do.
+Design discussion: template `INFRA-023`. Motivating case: per-slug email narrowings — a default template with no tenant must carry its own tenant-scoped narrowing as config, which a runtime `scopeNarrowing((c) => …)` closure can't do.
 
 ---
 
@@ -26,7 +26,7 @@ That single call removes everything that would have made this a heavy 3.0:
 ## What's built (PR #4)
 
 Core (Condition-level, additive — slices 1–2):
-- **`{ bind }` value source** — third arm of `ValueSource<T>` (`{ value } | { path } | { bind }`), valid anywhere a literal goes (equality, comparison, in/notIn, between, aggregate; date rules extend identically). A narrowing `where` reads `{ field: 'storeUuid', operator: 'equals', bind: 'storeUuid' }` — serializable, brandless.
+- **`{ bind }` value source** — third arm of `ValueSource<T>` (`{ value } | { path } | { bind }`), valid anywhere a literal goes (equality, comparison, in/notIn, between, aggregate; date rules extend identically). A narrowing `where` reads `{ field: 'storeUuid', operator: 'equals', bind: 'storeUuid' }` — serializable, with no tenant baked in.
 - **`check(rule, data, { bindings })`** — resolves a bind from the supplied map; **throws** on a missing required bind (a forgotten tenant scope is a caller bug, never silently zero rows).
 - **`requiredBindings(condition)` → `Set<string>`** and **`resolveBindings(condition, bindings)`** — collect names; substitute the names the map covers, leave the rest as tokens (partial / progressive). Non-mutating.
 

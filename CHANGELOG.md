@@ -673,8 +673,8 @@ A minor rather than 3.21.1: aggregate rules take a new optional key, `coerceType
   (`{ field, arrayOperator: 'notEmpty' }`) instead of "the list".
 - `test/whereSql.mysql.test.ts` / `test/whereSql.postgres.test.ts`: the join cases run `SELECT
   DISTINCT … LEFT JOIN … ON <key> AND <relations[path]> AND <model default> WHERE <root>` on mysqld
-  and PGlite and match `projectRows` — a live regular, prospect only, regular and prospect, an
-  ended regular, a soft-deleted row and no rows, the relation's clamps a layer above the root's
+  and PGlite and match `projectRows` — a live regular row, prospect only, regular and prospect,
+  an ended regular row, a soft-deleted row and no rows, the relation's clamps a layer above the root's
   `where`.
 
 ## 3.15.1 — every date comparison is held to the clock floor
@@ -729,7 +729,7 @@ A minor rather than 3.21.1: aggregate rules take a new optional key, `coerceType
 - **`toPrisma`** compiles `atLeast 1` as `any` and `atMost 0` / `exactly 0` as `none`: a relation
   filter (`some` / `none`, an `EXISTS`), not a `groupBy` step whose matching parent ids
   `executePrismaPlan` inlines into the WHERE as `id IN (...)`. That list grew with the table: a few
-  such rules in one query passed MySQL's 65,535 placeholders on a 9k-row table. Results are
+  such rules in one query passed MySQL's 65,535 placeholders for a tenant with 9k users. Results are
   unchanged; `check()` already read them this way.
 - `countPresenceOperator` / `countsInAStep` (operator catalog) are the one definition: the
   validator and the lens's clamp refusal use them too, so a column comparison inside `atLeast 1`

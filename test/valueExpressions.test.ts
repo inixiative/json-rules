@@ -115,7 +115,7 @@ const completedBookings: ValueExpression = {
   filter: { field: 'status', operator: Operator.equals, value: 'approved' },
 };
 
-const completedReferences: ValueExpression = {
+const completedQuotes: ValueExpression = {
   field: 'storeQuoteRequestShoppers',
   aggregate: { mode: 'count' },
   filter: {
@@ -131,13 +131,13 @@ const completedReferences: ValueExpression = {
   },
 };
 
-const referenceAsks: ValueExpression = {
+const quoteAsks: ValueExpression = {
   field: 'storeQuoteRequestShoppers',
   aggregate: { mode: 'count' },
   filter: isAsk,
 };
 
-const referenceAsksLast90Days: ValueExpression = {
+const quoteAsksLast90Days: ValueExpression = {
   field: 'storeQuoteRequestShoppers',
   aggregate: { mode: 'count' },
   filter: {
@@ -148,7 +148,7 @@ const referenceAsksLast90Days: ValueExpression = {
   },
 };
 
-const lastReferenceAskAt: ValueExpression = {
+const lastQuoteAskAt: ValueExpression = {
   field: 'storeQuoteRequestShoppers',
   aggregate: { mode: 'max', field: 'activatedAt' },
   filter: isAsk,
@@ -206,29 +206,29 @@ const neverAsked = {
 describe('five derived values', () => {
   const at = { now: NOW };
 
-  test('over a regular with history', () => {
+  test('over a shopper with history', () => {
     expect(evaluateValue(completedBookings, regular, at)).toBe(2);
-    expect(evaluateValue(completedReferences, regular, at)).toBe(2);
-    expect(evaluateValue(referenceAsks, regular, at)).toBe(3);
-    expect(evaluateValue(referenceAsksLast90Days, regular, at)).toBe(2);
-    expect(evaluateValue(lastReferenceAskAt, regular, at)).toEqual(daysAgo(10));
+    expect(evaluateValue(completedQuotes, regular, at)).toBe(2);
+    expect(evaluateValue(quoteAsks, regular, at)).toBe(3);
+    expect(evaluateValue(quoteAsksLast90Days, regular, at)).toBe(2);
+    expect(evaluateValue(lastQuoteAskAt, regular, at)).toEqual(daysAgo(10));
   });
 
-  test('over a regular never asked: counts are 0, the last ask is null', () => {
+  test('over a shopper never asked: counts are 0, the last ask is null', () => {
     expect(evaluateValue(completedBookings, neverAsked, at)).toBe(0);
-    expect(evaluateValue(referenceAsks, neverAsked, at)).toBe(0);
-    expect(evaluateValue(referenceAsksLast90Days, neverAsked, at)).toBe(0);
-    expect(evaluateValue(lastReferenceAskAt, neverAsked, at)).toBeNull();
+    expect(evaluateValue(quoteAsks, neverAsked, at)).toBe(0);
+    expect(evaluateValue(quoteAsksLast90Days, neverAsked, at)).toBe(0);
+    expect(evaluateValue(lastQuoteAskAt, neverAsked, at)).toBeNull();
   });
 
   test('a count agrees with the exactly-N array rule over the same filter', () => {
     for (const row of [regular, neverAsked]) {
-      const n = evaluateValue(referenceAsksLast90Days, row, at) as number;
+      const n = evaluateValue(quoteAsksLast90Days, row, at) as number;
       const rule = {
         field: 'storeQuoteRequestShoppers',
         arrayOperator: ArrayOperator.exactly,
         count: n,
-        condition: (referenceAsksLast90Days as AggregateValue).filter as Condition,
+        condition: (quoteAsksLast90Days as AggregateValue).filter as Condition,
       };
       expect(check(rule, row, at)).toBe(true);
     }
@@ -237,10 +237,10 @@ describe('five derived values', () => {
   test('types: four numbers, one nullable date', () => {
     const int: ValueType = { kind: 'Int', isList: false, nullable: false };
     expect(inferValueType(completedBookings, lens)).toEqual(int);
-    expect(inferValueType(completedReferences, lens)).toEqual(int);
-    expect(inferValueType(referenceAsks, lens)).toEqual(int);
-    expect(inferValueType(referenceAsksLast90Days, lens)).toEqual(int);
-    expect(inferValueType(lastReferenceAskAt, lens)).toEqual({
+    expect(inferValueType(completedQuotes, lens)).toEqual(int);
+    expect(inferValueType(quoteAsks, lens)).toEqual(int);
+    expect(inferValueType(quoteAsksLast90Days, lens)).toEqual(int);
+    expect(inferValueType(lastQuoteAskAt, lens)).toEqual({
       kind: 'DateTime',
       isList: false,
       nullable: true,
@@ -249,10 +249,10 @@ describe('five derived values', () => {
 
   test('clock: only the 90-day window reads one, at day', () => {
     expect(valueClockUnit(completedBookings)).toBeNull();
-    expect(valueClockUnit(completedReferences)).toBeNull();
-    expect(valueClockUnit(referenceAsks)).toBeNull();
-    expect(valueClockUnit(referenceAsksLast90Days)).toBe('day');
-    expect(valueClockUnit(lastReferenceAskAt)).toBeNull();
+    expect(valueClockUnit(completedQuotes)).toBeNull();
+    expect(valueClockUnit(quoteAsks)).toBeNull();
+    expect(valueClockUnit(quoteAsksLast90Days)).toBe('day');
+    expect(valueClockUnit(lastQuoteAskAt)).toBeNull();
   });
 
   test('describeValue: the paths each reads, no errors', () => {
@@ -263,13 +263,13 @@ describe('five derived values', () => {
       clockUnit: null,
       errors: [],
     });
-    expect(describeValue(completedReferences, lens).paths).toEqual([
+    expect(describeValue(completedQuotes, lens).paths).toEqual([
       'storeQuoteRequestShoppers',
       'storeQuoteRequestShoppers.affiliation',
       'storeQuoteRequestShoppers.status',
       'storeQuoteRequestShoppers.storeQuoteRequest.status',
     ]);
-    expect(describeValue(completedReferences, lens).modelVisits).toEqual([
+    expect(describeValue(completedQuotes, lens).modelVisits).toEqual([
       {
         mapName: 'app',
         model: 'StoreQuoteRequestShopper',
@@ -281,14 +281,14 @@ describe('five derived values', () => {
         path: 'storeQuoteRequestShoppers.storeQuoteRequest',
       },
     ]);
-    const last = describeValue(lastReferenceAskAt, lens);
+    const last = describeValue(lastQuoteAskAt, lens);
     expect(last.paths).toEqual([
       'storeQuoteRequestShoppers',
       'storeQuoteRequestShoppers.activatedAt',
       'storeQuoteRequestShoppers.affiliation',
     ]);
     expect(last.errors).toEqual([]);
-    expect(describeValue(referenceAsksLast90Days, lens).clockUnit).toBe('day');
+    expect(describeValue(quoteAsksLast90Days, lens).clockUnit).toBe('day');
   });
 });
 
@@ -731,7 +731,7 @@ describe('invalid expressions', () => {
 
   test('validateValue reports each problem at its node', () => {
     expect(codes({ value: 1 })).toEqual([]);
-    expect(codes(lastReferenceAskAt)).toEqual([]);
+    expect(codes(lastQuoteAskAt)).toEqual([]);
     expect(codes(3)).toEqual([]);
     expect(codes(undefined)).toEqual(['$ invalid_value_expression']);
     expect(codes({ list: 'a' })).toEqual(['$.list invalid_list']);

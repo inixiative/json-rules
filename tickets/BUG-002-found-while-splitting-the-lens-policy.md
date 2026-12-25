@@ -40,7 +40,12 @@ the same in each. The last eight were found fixing BUG-001.
 - **Prisma cuts a fractional number to fit an Int column.** `{ field: 'age', operator: 'equals', value:
   30.5 }` matches the row whose `age` is 30, and a `sum` over an Int field does the same. `check()`
   matches nothing, and Postgres refuses `toSql`'s query (`invalid input syntax for type integer`).
-- **`validateRule` accepts an aggregate over a relation for `toSql`,** which throws on it (found 2026-12-24):
-  `{ field: 'orders', aggregate: { mode: 'sum', field: 'total' }, operator: 'greaterThan', value: 5 }`
-  gives "toSql() cannot aggregate relation lists". An array rule there has been refused since 4.16.2.
-  rules-builder shows such a saved rule as valid, and `test/emptyGroups.test.tsx` there expects it.
+- **`validateRule` and the compilers disagree on eight more rules** of the matrix in
+  `test/rails.agreement.test.ts` (found 2026-12-24, asking it about each rule there with the map).
+  It accepts, and the compiler throws on:
+  - `contains` or `lessThan` on an enum column (`toSql` and `toPrisma`), and `matches` on one (`toSql`);
+  - a string compared with a number column, `age equals '30'` (`toSql` and `toPrisma`);
+  - `notContains` or `notStartsWith` on an untagged Json path (`toPrisma`);
+  - `notIn` with a list that holds null, on a list column (`toPrisma`).
+
+  It refuses `between` with a null end (`invalid_date_range`), which both compilers run.

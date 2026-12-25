@@ -240,7 +240,7 @@ describe('aggregate kind validation consistency', () => {
       expect(validateRule(intListRule, { map, model: 'User' }).ok).toBe(true);
       expect(validateRuleInLens(intListRule, lens).ok).toBe(true);
 
-      // Json is accepted by check(), toSql, and validateRuleInLens, and refused by toPrisma.
+      // Json is accepted by check() and validateRuleInLens. toPrisma refuses the column, toSql the relation.
       const jsonRule = {
         field: 'orders',
         aggregate: { mode, field: 'metadata' },
@@ -248,7 +248,9 @@ describe('aggregate kind validation consistency', () => {
         value: 1,
       } as const;
       expect(validateRule(jsonRule, { map, model: 'User' }).ok).toBe(true);
-      expect(validateRule(jsonRule, { map, model: 'User', target: 'toSql' }).ok).toBe(true);
+      expect(
+        validateRule(jsonRule, { map, model: 'User', target: 'toSql' }).errors.map((e) => e.code),
+      ).toEqual(['unsupported_sql_aggregate_field']);
       expect(validateRuleInLens(jsonRule, lens).ok).toBe(true);
       expect(
         validateRule(jsonRule, { map, model: 'User', target: 'toPrisma' }).errors.map(

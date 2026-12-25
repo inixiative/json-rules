@@ -1,3 +1,8 @@
+## 4.16.3 — an aggregate over a relation is refused for `toSql`
+
+- **`validateRule` with `target: 'toSql'` refuses a `sum` or an `avg` over a relation** (`unsupported_sql_aggregate_field`), with the message `toSql` throws. It called the rule valid, and `toSql` then threw. `describeRule` no longer lists `toSql` in `supportedTargets` for such a rule. An aggregate over a list column or a Json array is valid for `toSql` as before, and so is one over a relation for `check()` and `toPrisma`.
+- **Inside an `if` that touches a bridge it is refused too,** as an array rule over a relation already was, though `toSql` compiles that whole `if` to `TRUE`.
+
 ## 4.16.2 — a condition on a list's items
 
 - **`$` names the item itself in an array rule's `condition`,** for a list of plain values: `{ field: 'ratings', arrayOperator: 'any', condition: { field: '$', operator: 'greaterThan', value: 5 } }`. It takes every field operator, on a list column (`Int[]`) or a Json array, tagged or not, and every date operator: on a `DateTime[]` or `String[]` column everywhere, in a Json array in `check()` alone.

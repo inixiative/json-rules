@@ -1,5 +1,7 @@
 import { isPlainObject } from 'es-toolkit';
 import { resolveFuzzy } from './engineGlobals';
+import { isRelationEntry } from './fieldMap/entry';
+import type { FieldMapEntry } from './fieldMap/types';
 import type { MapHop } from './fieldMap/walk';
 import type { FuzzyConfig } from './fuzzy';
 import {
@@ -124,6 +126,15 @@ export const noCompiledForm = (target: 'toSql' | 'toPrisma', what: string, why?:
   new Error(
     `${what} has no ${target === 'toSql' ? 'SQL' : 'Prisma'} form${why ? ` (${why})` : ''}; use ${target === 'toSql' ? 'check()' : 'toSql() or check()'}.`,
   );
+
+/** An aggregate over a relation's rows or over a single value: `toSql()` adds up only a list the
+ *  row itself holds. */
+export const aggregateFieldUnsupported = (field: string, entry: FieldMapEntry): Error =>
+  isRelationEntry(entry)
+    ? new Error(
+        `Field '${field}' is a relation — toSql() cannot aggregate relation lists. Use toPrisma() instead.`,
+      )
+    : noCompiledForm('toSql', `An aggregate over '${field}'`, 'it is not a list');
 
 /** An aggregate rule compared against a column: Prisma computes the aggregate in a groupBy, whose
  *  `having` can't read a column of the row that owns the relation. */

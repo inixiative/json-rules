@@ -1,6 +1,6 @@
 import {
+  aggregateFieldUnsupported,
   aggregateModeNotCompiled,
-  noCompiledForm,
   unknownAggregateMode,
   windowUnsupported,
 } from '../errors';
@@ -50,14 +50,7 @@ const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): strin
   const shape = fieldShape(walk);
   const entry = walk?.kind === 'direct' ? walk.entry : undefined;
 
-  if (entry?.kind === 'object') {
-    throw new Error(
-      `Field '${rule.field}' is a relation — toSql() cannot aggregate relation lists. Use toPrisma() instead.`,
-    );
-  }
-
-  if (entry && !holdsList(entry))
-    throw noCompiledForm('toSql', `An aggregate over '${rule.field}'`, 'it is not a list');
+  if (entry && !holdsList(entry)) throw aggregateFieldUnsupported(rule.field, entry);
 
   const itemPath = itemField ? fieldSegments(itemField) : [];
   if (itemPath.length > 1) {

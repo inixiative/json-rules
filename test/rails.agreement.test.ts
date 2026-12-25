@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import type { Condition } from '../index';
-import { bindRule, narrowRule } from '../index';
+import { bindRule, narrowRule, toSql, validateRule } from '../index';
 import { agree, map, openRails, type Rails } from './rails/harness';
 
 // check(), toSql on Postgres and toPrisma on Prisma agree on every rule they all compile.
@@ -897,6 +897,41 @@ describe('the rule matrix', () => {
         else expect(result[rail]).toEqual(ids);
       }
     });
+});
+
+describe('validateRule refuses an aggregate over a field toSql cannot add up', () => {
+  const schema = { map, model: 'User' };
+  const over = (field: string, mode: string, item?: string) =>
+    rule({ field, aggregate: { mode, field: item }, operator: 'greaterThan', value: 5 });
+  const modes = ['sum', 'avg'];
+
+  test.each(modes)('%s over a relation, in the words toSql throws', (mode) => {
+    for (const field of ['posts', 'org', 'org.users', 'org.users.posts']) {
+      const aggregate = over(field, mode, 'id');
+      const { errors } = validateRule(aggregate, { ...schema, target: 'toSql' });
+      expect(errors).toMatchObject([{ path: '$.field', code: 'unsupported_sql_aggregate_field' }]);
+      expect(errors[0].message).toContain(RELATION_AGGREGATES);
+      expect(() => toSql(aggregate, schema)).toThrow(errors[0].message);
+    }
+  });
+
+  test.each(modes)('%s over a relation is valid for check() and toPrisma', (mode) => {
+    for (const field of ['posts', 'org.users'])
+      for (const target of ['check', 'toPrisma'] as const)
+        expect(validateRule(over(field, mode, 'id'), { ...schema, target }).errors).toEqual([]);
+  });
+
+  test.each(modes)('%s over a list column or a Json array is valid for toSql', (mode) => {
+    for (const aggregate of [
+      over('scores', mode),
+      over('meta.list', mode),
+      over('meta.list', mode, 'x'),
+      over('org.settings.limits', mode),
+    ]) {
+      expect(validateRule(aggregate, { ...schema, target: 'toSql' }).errors).toEqual([]);
+      expect(() => toSql(aggregate, schema)).not.toThrow();
+    }
+  });
 });
 
 describe('a narrowed array rule compiles on Prisma', () => {

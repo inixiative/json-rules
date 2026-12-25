@@ -46,12 +46,10 @@ describe('stitchFieldMaps', () => {
     expect(stitchFieldMaps({ maps: {} })).toEqual({ maps: {}, bridges: undefined });
   });
 
-  test('returns clone with no bridges', () => {
+  test('returns the maps it was given with no bridges', () => {
     const set: FieldMapSet = { maps: { prisma: prismaMap } };
     const out = stitchFieldMaps(set);
-    expect(out.maps).toEqual(set.maps);
-    expect(out).not.toBe(set);
-    expect(out.maps.prisma).not.toBe(set.maps.prisma);
+    expect(out.maps).toBe(set.maps);
   });
 
   test('does not mutate input maps', () => {

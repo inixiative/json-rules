@@ -14,8 +14,8 @@
 Add ordered selection to `ArrayRule` / `AggregateRule` so a rule can predicate
 against the **first/last N** elements of a relation or array. Driving case:
 
-> _"user whose **last fanMission** was more than 30 days ago"_
-> → order `fanMissions` by `completedAt` desc, `take: 1`, then assert that element
+> _"user whose **last booking** was more than 30 days ago"_
+> → order `bookings` by `completedAt` desc, `take: 1`, then assert that element
 > is `before { ago: { days: 30 } }`.
 
 Design: [docs/plans/2026-06-11-date-and-window-primitives-design.md](../docs/plans/2026-06-11-date-and-window-primitives-design.md) (Part 2).
@@ -26,7 +26,7 @@ Flat keys on the array/aggregate rule, alongside the predicate:
 
 ```ts
 {
-  field: 'fanMissions',
+  field: 'bookings',
   orderBy: [{ field: 'completedAt', dir: 'desc' }],
   take: 1,        // optional, positive — count from front of ordered list
   skip: 0,        // optional, positive offset
@@ -64,7 +64,7 @@ No engine default. Author expresses intent via the array operator:
 - [ ] `toPrisma`: extremal rewrite (`none`/`some`); throw on general N/skip
 - [ ] `toSql`: extremal rewrite; throw on general N/skip
 - [ ] Tests:
-  - [ ] take:1 desc + `all` before relative bound (the fanMission case) on all 3 paths
+  - [ ] take:1 desc + `all` before relative bound (the booking case) on all 3 paths
   - [ ] empty window under `all` vs `atLeast:1`
   - [ ] multi-key orderBy
   - [ ] general take:N / skip → check works, Prisma/SQL throw
@@ -83,7 +83,7 @@ No engine default. Author expresses intent via the array operator:
 
 - [ ] Windowing authorable on array/aggregate rules
 - [ ] `check` full; extremal compiles to Prisma/SQL; non-extremal throws clearly
-- [ ] Driving fanMission rule passes on all three targets
+- [ ] Driving booking rule passes on all three targets
 
 ## Related Tickets
 

@@ -13,7 +13,7 @@ categorization whose cases are date literals types as `String`, so a DateTime ta
 Everything else in a value is already typed from the lens: `coerceRule` stamps field rules,
 `coerceValue` stamps `distinct` / `min` / `max` over a DateTime column. A literal has no lens
 field behind it. Its kind can come from two places only: the branch beside it, which the lens
-types, or the caller's target (Zealot's map column), which the caller knows.
+types, or the caller's target (a map column, say), which the caller knows.
 
 ## Shape
 
@@ -33,7 +33,7 @@ ruling): `coerceType` already means "read this value as that kind", on field rul
   stamped literal is honoured there with no categorization-specific code. A field rule is stamped
   by `coerceRule` from its column; a literal has no column, and guessing its kind from a sibling
   branch is inference, not a lens fact. The editor stamps it from the kind the caller expects
-  (Zealot's map column). json-rules takes no expected-type option and adds no `coerceCategorization`.
+  (a map column's). json-rules takes no expected-type option and adds no `coerceCategorization`.
 
 ## Test cases
 

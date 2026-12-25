@@ -4,7 +4,7 @@ import type { Bridge, FieldMapSet, LensFieldMap } from '../src/fieldMap/types';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         crmId: { kind: 'scalar', type: 'String' },
@@ -41,14 +41,14 @@ const crmMap: LensFieldMap = {
 const oneToOne: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToOne',
 };
 
 const oneToMany: Bridge = {
   endpoints: [
-    { fieldMap: 'prisma', model: 'FanUser', on: 'id' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'id' },
     { fieldMap: 'crm', model: 'MarketingEvent', on: 'userId' },
   ],
   cardinality: 'oneToMany',
@@ -71,18 +71,18 @@ describe('indexBridges', () => {
         { id: 'c1', industry: 'tech' },
         { id: 'c2', industry: 'finance' },
       ],
-      'prisma:FanUser': [
+      'prisma:Shopper': [
         { crmId: 'c1', email: 'a@b.com' },
         { crmId: 'c2', email: 'd@e.com' },
       ],
     });
     expect(out.salesforce.Contact.id.c1).toEqual({ id: 'c1', industry: 'tech' });
-    expect(out.prisma.FanUser.crmId.c1).toEqual({ crmId: 'c1', email: 'a@b.com' });
+    expect(out.prisma.Shopper.crmId.c1).toEqual({ crmId: 'c1', email: 'a@b.com' });
   });
 
   test('1-many: "one" side keyed singular, "many" side grouped to arrays', () => {
     const out = indexBridges(oneToManySet, {
-      'prisma:FanUser': [
+      'prisma:Shopper': [
         { id: 'u1', email: 'a@b.com' },
         { id: 'u2', email: 'd@e.com' },
       ],
@@ -92,7 +92,7 @@ describe('indexBridges', () => {
         { id: 'e3', userId: 'u2', campaign: 'launch' },
       ],
     });
-    expect(out.prisma.FanUser.id.u1).toEqual({ id: 'u1', email: 'a@b.com' });
+    expect(out.prisma.Shopper.id.u1).toEqual({ id: 'u1', email: 'a@b.com' });
     expect(out.crm.MarketingEvent.userId.u1).toHaveLength(2);
     expect(out.crm.MarketingEvent.userId.u2).toHaveLength(1);
   });

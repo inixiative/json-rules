@@ -9,7 +9,7 @@ import { Operator } from '../src/operator';
 
 const map: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -18,7 +18,7 @@ const map: LensFieldMap = {
   },
 };
 
-const lens: Lens = { maps: { prisma: map }, mapName: 'prisma', model: 'FanUser' };
+const lens: Lens = { maps: { prisma: map }, mapName: 'prisma', model: 'Shopper' };
 
 describe('narrowing parent-chain cycle detection', () => {
   test('getLensRoot throws on cyclic chain', () => {

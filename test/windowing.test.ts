@@ -3,9 +3,9 @@ import { ArrayOperator, check, DateOperator, Operator } from '../index';
 
 const now = new Date('2026-06-11T00:00:00Z');
 
-describe('Windowing — driving case: last fanMission > 30 days ago', () => {
+describe('Windowing — driving case: last booking > 30 days ago', () => {
   const rule = {
-    field: 'fanMissions',
+    field: 'bookings',
     orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
     take: 1,
     arrayOperator: ArrayOperator.all,
@@ -16,9 +16,9 @@ describe('Windowing — driving case: last fanMission > 30 days ago', () => {
     },
   };
 
-  test('user whose most-recent mission is older than 30 days passes', () => {
+  test('user whose most-recent booking is older than 30 days passes', () => {
     const user = {
-      fanMissions: [
+      bookings: [
         { completedAt: '2026-01-01T00:00:00Z' },
         { completedAt: '2026-04-01T00:00:00Z' }, // most recent, still > 30d ago
       ],
@@ -26,9 +26,9 @@ describe('Windowing — driving case: last fanMission > 30 days ago', () => {
     expect(check(rule, user, { now })).toBe(true);
   });
 
-  test('user with a recent mission fails (most-recent is within 30 days)', () => {
+  test('user with a recent booking fails (most-recent is within 30 days)', () => {
     const user = {
-      fanMissions: [
+      bookings: [
         { completedAt: '2026-01-01T00:00:00Z' },
         { completedAt: '2026-06-01T00:00:00Z' }, // most recent, within 30d
       ],
@@ -104,7 +104,7 @@ describe('Windowing — order/skip/take pipeline', () => {
 
 describe('Windowing — empty-window semantics (author-driven)', () => {
   const base = {
-    field: 'fanMissions',
+    field: 'bookings',
     orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
     take: 1,
     condition: {
@@ -116,21 +116,21 @@ describe('Windowing — empty-window semantics (author-driven)', () => {
 
   test('all is vacuously true on an empty window', () => {
     const rule = { ...base, arrayOperator: ArrayOperator.all };
-    expect(check(rule, { fanMissions: [] }, { now })).toBe(true);
+    expect(check(rule, { bookings: [] }, { now })).toBe(true);
   });
 
   test('atLeast:1 is false on an empty window (existence required)', () => {
     const rule = { ...base, arrayOperator: ArrayOperator.atLeast, count: 1 };
-    expect(check(rule, { fanMissions: [] }, { now })).not.toBe(true);
+    expect(check(rule, { bookings: [] }, { now })).not.toBe(true);
   });
 });
 
 describe('Windowing — pre-window filter (filter → order → skip → take → check)', () => {
-  // "Of the user's COMPLETED missions, the most recent one was > 30 days ago."
-  // The filter must scope the window: without it, take:1 grabs the latest mission
+  // "Of the user's COMPLETED bookings, the most recent one was > 30 days ago."
+  // The filter must scope the window: without it, take:1 grabs the latest booking
   // of any status (a recent pending one) and the check flips.
   const rule = {
-    field: 'fanMissions',
+    field: 'bookings',
     filter: { field: 'status', operator: Operator.equals, value: 'completed' },
     orderBy: [{ field: 'completedAt', dir: 'desc' as const }],
     take: 1,
@@ -143,32 +143,32 @@ describe('Windowing — pre-window filter (filter → order → skip → take �
   };
 
   const user = {
-    fanMissions: [
+    bookings: [
       { status: 'completed', completedAt: '2026-01-01T00:00:00Z' }, // latest completed, > 30d ago
       { status: 'pending', completedAt: '2026-06-10T00:00:00Z' }, // newer, but filtered out
     ],
   };
 
-  test('filter scopes the window — latest COMPLETED mission is > 30 days ago → passes', () => {
+  test('filter scopes the window — latest COMPLETED booking is > 30 days ago → passes', () => {
     expect(check(rule, user, { now })).toBe(true);
   });
 
-  test('without the filter, the latest mission (pending, recent) flips the result → fails', () => {
+  test('without the filter, the latest booking (pending, recent) flips the result → fails', () => {
     const { filter, ...unfiltered } = rule;
     expect(check(unfiltered, user, { now })).not.toBe(true);
   });
 
   test('filter with no order/take narrows which elements the arrayOperator sees', () => {
-    // atLeast 2 completed missions present?
+    // atLeast 2 completed bookings present?
     const r = {
-      field: 'fanMissions',
+      field: 'bookings',
       filter: { field: 'status', operator: Operator.equals, value: 'completed' },
       arrayOperator: ArrayOperator.atLeast,
       count: 2,
       condition: { field: 'status', operator: Operator.equals, value: 'completed' },
     };
     const data = {
-      fanMissions: [
+      bookings: [
         { status: 'completed', completedAt: '2026-01-01T00:00:00Z' },
         { status: 'completed', completedAt: '2026-02-01T00:00:00Z' },
         { status: 'pending', completedAt: '2026-06-10T00:00:00Z' },

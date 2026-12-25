@@ -154,7 +154,7 @@ describe('R9-N2: toSourceQueries takes the compilers’ options', () => {
 describe('R9-P1: a source where across a bridge over-fetches, and its recheck decides', () => {
   const maps = {
     prisma: {
-      models: { FanUser: { fields: { id: s('String'), email: s('String'), crmId: s('String') } } },
+      models: { Shopper: { fields: { id: s('String'), email: s('String'), crmId: s('String') } } },
     },
     salesforce: {
       models: {
@@ -166,12 +166,12 @@ describe('R9-P1: a source where across a bridge over-fetches, and its recheck de
     {
       endpoints: [
         { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-        { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+        { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
       ],
       cardinality: 'oneToMany',
     },
   ];
-  const bridged = createLens({ maps, bridges, mapName: 'prisma', model: 'FanUser' } as never);
+  const bridged = createLens({ maps, bridges, mapName: 'prisma', model: 'Shopper' } as never);
   const rows = [
     {
       id: 'u1',

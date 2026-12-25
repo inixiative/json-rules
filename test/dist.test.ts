@@ -9,7 +9,7 @@ import { Operator } from '../index';
 import type { LensFieldMap } from '../src/fieldMap/types';
 import { getWhere } from './fixtures/helpers';
 
-// Browser bundles (rules-builder, Zealot's storybook) reach the whole package: a top-level
+// Browser bundles (rules-builder, an app's storybook) reach the whole package: a top-level
 // 'node:module' import breaks them. Prisma's AnyNull is still resolved on the server.
 
 const root = join(import.meta.dir, '..');

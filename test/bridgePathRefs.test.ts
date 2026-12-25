@@ -17,17 +17,17 @@ describe('bridge keys in `path:` value refs', () => {
   });
 
   test('context path through bidirectional back-ref', () => {
-    const fanUser: Record<string, unknown> = { id: 'u1', crmId: 'c1', email: 'a@b.com' };
+    const shopper: Record<string, unknown> = { id: 'u1', crmId: 'c1', email: 'a@b.com' };
     const contact: Record<string, unknown> = { id: 'c1', preferredEmail: 'a@b.com' };
-    fanUser['salesforce:Contact'] = contact;
-    contact['prisma:FanUser'] = fanUser;
+    shopper['salesforce:Contact'] = contact;
+    contact['prisma:Shopper'] = shopper;
 
     const rule = {
       field: 'email',
       operator: Operator.equals,
-      path: 'salesforce:Contact.prisma:FanUser.email',
+      path: 'salesforce:Contact.prisma:Shopper.email',
     };
-    expect(check(rule, fanUser)).toBe(true);
+    expect(check(rule, shopper)).toBe(true);
   });
 
   test('`$.` current-element path traverses element bridge key', () => {

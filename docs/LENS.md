@@ -872,16 +872,16 @@ and inside it the condition reads the element directly (`status`, `author.name`)
 `isList` says which relations are to-many; the lens carries no notation of its own.
 
 A consumer validating a rule written inside a loop, say an email template's
-`{{#each recipient.missions as=m}}` with a rule on `m.status`, hands the gate the wrapped form and
+`{{#each recipient.bookings as=m}}` with a rule on `m.status`, hands the gate the wrapped form and
 pins the list to the current element when it evaluates:
 
 ```ts
 validateRuleInLens(
-  { field: 'recipient.missions', arrayOperator: 'any', condition: { field: 'status', operator: 'equals', value: 'live' } },
+  { field: 'recipient.bookings', arrayOperator: 'any', condition: { field: 'status', operator: 'equals', value: 'live' } },
   lens,
 ); // ok
-validateRuleInLens({ field: 'recipient.missions.status', operator: 'equals', value: 'live' }, lens);
-// not_in_lens: 'recipient.missions.status' reads through the to-many relation 'recipient.missions'; …
+validateRuleInLens({ field: 'recipient.bookings.status', operator: 'equals', value: 'live' }, lens);
+// not_in_lens: 'recipient.bookings.status' reads through the to-many relation 'recipient.bookings'; …
 ```
 
 #### The Json boundary

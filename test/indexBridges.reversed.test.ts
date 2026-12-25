@@ -4,7 +4,7 @@ import type { Bridge, FieldMapSet, LensFieldMap } from '../src/fieldMap/types';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         crmId: { kind: 'scalar', type: 'String' },
@@ -29,7 +29,7 @@ const crmMap: LensFieldMap = {
 const reversed: Bridge = {
   endpoints: [
     { fieldMap: 'crm', model: 'MarketingEvent', on: 'userId' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'id' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'id' },
   ],
   cardinality: 'oneToMany',
 };
@@ -44,7 +44,7 @@ describe('indexBridges reversed-endpoint detection', () => {
           { id: 'e1', userId: 'u1' }, // same userId across two rows — keyBy would dedup
           { id: 'e2', userId: 'u1' },
         ],
-        'prisma:FanUser': [{ id: 'u1', crmId: 'c1' }],
+        'prisma:Shopper': [{ id: 'u1', crmId: 'c1' }],
       }),
     ).toThrow(/duplicate/i);
   });
@@ -57,7 +57,7 @@ describe('indexBridges reversed-endpoint detection', () => {
           { id: 'e1', userId: 'u1' },
           { id: 'e2', userId: 'u2' },
         ],
-        'prisma:FanUser': [{ id: 'u1' }, { id: 'u2' }],
+        'prisma:Shopper': [{ id: 'u1' }, { id: 'u2' }],
       }),
     ).not.toThrow();
   });

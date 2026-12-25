@@ -8,7 +8,7 @@ import { ArrayOperator, Operator } from '../src/operator';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -46,14 +46,14 @@ const crmMap: LensFieldMap = {
 const oneToOneContactBridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToOne',
 };
 
 const oneToManyEventsBridge: Bridge = {
   endpoints: [
-    { fieldMap: 'prisma', model: 'FanUser', on: 'id' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'id' },
     { fieldMap: 'crm', model: 'MarketingEvent', on: 'userId' },
   ],
   cardinality: 'oneToMany',
@@ -67,7 +67,7 @@ const stitched = stitchFieldMaps({
 const lens: Lens = {
   ...stitched,
   mapName: 'prisma',
-  model: 'FanUser',
+  model: 'Shopper',
 };
 
 describe('bridge eval — 1-1 (single foreign object)', () => {
@@ -223,7 +223,7 @@ describe('bridge schema — on fields are reachable for callers', () => {
 
   test('lens carries the stitched set, including bridges metadata', () => {
     expect(lens.bridges).toBeDefined();
-    expect(lens.maps.prisma.models.FanUser.fields['salesforce:Contact']).toBeDefined();
-    expect(lens.maps.prisma.models.FanUser.fields['crm:MarketingEvent']).toBeDefined();
+    expect(lens.maps.prisma.models.Shopper.fields['salesforce:Contact']).toBeDefined();
+    expect(lens.maps.prisma.models.Shopper.fields['crm:MarketingEvent']).toBeDefined();
   });
 });

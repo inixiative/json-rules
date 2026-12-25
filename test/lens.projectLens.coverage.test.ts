@@ -18,7 +18,7 @@ const withParent = (
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -49,14 +49,14 @@ const salesforceMap: LensFieldMap = {
 const bridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToOne',
 };
 const bridgeLens: Lens = {
   ...stitchFieldMaps({ maps: { prisma: prismaMap, salesforce: salesforceMap }, bridges: [bridge] }),
   mapName: 'prisma',
-  model: 'FanUser',
+  model: 'Shopper',
 };
 
 describe('projectPaths — bridges', () => {
@@ -68,7 +68,7 @@ describe('projectPaths — bridges', () => {
       },
     });
     const proj = projectPaths(n);
-    const contact = at(proj, 'FanUser.salesforce:Contact');
+    const contact = at(proj, 'Shopper.salesforce:Contact');
     expect(contact.mapName).toBe('salesforce');
     expect(contact.model).toBe('Contact');
     expect(contact.fields.industry).toBeUndefined();
@@ -87,11 +87,11 @@ describe('projectPaths — bridges', () => {
     });
     const proj = projectPaths(n);
     expect(Object.keys(proj).sort()).toEqual([
-      'FanUser',
-      'FanUser.salesforce:Contact',
-      'FanUser.salesforce:Contact.account',
+      'Shopper',
+      'Shopper.salesforce:Contact',
+      'Shopper.salesforce:Contact.account',
     ]);
-    const account = at(proj, 'FanUser.salesforce:Contact.account');
+    const account = at(proj, 'Shopper.salesforce:Contact.account');
     expect(account.mapName).toBe('salesforce');
     expect(account.model).toBe('Account');
     expect(Object.keys(account.fields).sort()).toEqual(['name']);
@@ -108,7 +108,7 @@ describe('projectPaths — bridges', () => {
         relations: { 'salesforce:Contact': { picks: ['industry'] } },
       },
     });
-    const contact = at(projectPaths(n2), 'FanUser.salesforce:Contact');
+    const contact = at(projectPaths(n2), 'Shopper.salesforce:Contact');
     expect(Object.keys(contact.fields).sort()).toEqual(['industry']);
   });
 });

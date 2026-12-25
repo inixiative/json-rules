@@ -76,7 +76,7 @@ export type WhereSqlContext = {
   dialect: SqlDialect;
   column: (path: string, hint?: string) => string;
   tables: Record<string, RelationTable>;
-  /** Key prefix in `tables` (e.g. `''`, `'FanUsersGroup.'`, `'fanUser.'`). */
+  /** Key prefix in `tables` (e.g. `''`, `'ShoppersGroup.'`, `'shopper.'`). */
   tablePrefix: string;
   clamps: RelationClamps;
   vetJoined: (relationPath: string, read: ArrayOperator | 'field') => void;

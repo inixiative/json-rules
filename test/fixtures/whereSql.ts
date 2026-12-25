@@ -14,7 +14,7 @@ import { ArrayOperator, check, Operator, projectRows } from '../../index';
 export const whereSqlMaps: FieldMapSet['maps'] = {
   app: {
     models: {
-      FanUser: {
+      Shopper: {
         fields: {
           id: { kind: 'scalar', type: 'Int' },
           affiliation: { kind: 'scalar', type: 'String' },
@@ -25,33 +25,33 @@ export const whereSqlMaps: FieldMapSet['maps'] = {
           form: {
             kind: 'object',
             type: 'Form',
-            relationName: 'FanUserForm',
+            relationName: 'ShopperForm',
             fromFields: ['formId'],
             toFields: ['id'],
           },
           affiliations: {
             kind: 'object',
-            type: 'FanUserAffiliation',
+            type: 'ShopperAffiliation',
             isList: true,
-            relationName: 'FanUserAffiliations',
+            relationName: 'ShopperAffiliations',
             fromFields: [],
             toFields: [],
           },
         },
       },
       // A soft-delete column the real table lacks, so a model default has a row to hide.
-      FanUserAffiliation: {
+      ShopperAffiliation: {
         fields: {
           id: { kind: 'scalar', type: 'Int' },
-          fanUserId: { kind: 'scalar', type: 'Int' },
+          shopperId: { kind: 'scalar', type: 'Int' },
           affiliation: { kind: 'scalar', type: 'String' },
           endedAt: { kind: 'scalar', type: 'DateTime' },
           deletedAt: { kind: 'scalar', type: 'DateTime' },
-          fanUser: {
+          shopper: {
             kind: 'object',
-            type: 'FanUser',
-            relationName: 'FanUserAffiliations',
-            fromFields: ['fanUserId'],
+            type: 'Shopper',
+            relationName: 'ShopperAffiliations',
+            fromFields: ['shopperId'],
             toFields: ['id'],
           },
         },
@@ -75,7 +75,7 @@ export const forms: Form[] = [
   { id: 3, status: tricky },
 ];
 
-export type FanUser = {
+export type Shopper = {
   id: number;
   affiliation: string | null;
   score: number | null;
@@ -83,10 +83,10 @@ export type FanUser = {
   verifiedAt: Date | null;
   formId: number | null;
 };
-export const fanUsers: FanUser[] = [
+export const shoppers: Shopper[] = [
   {
     id: 1,
-    affiliation: 'advocate',
+    affiliation: 'regular',
     score: 10,
     active: true,
     verifiedAt: new Date('2026-01-02T03:04:05Z'),
@@ -102,10 +102,10 @@ export const fanUsers: FanUser[] = [
     verifiedAt: new Date('2026-02-03T04:05:06Z'),
     formId: 3,
   },
-  { id: 5, affiliation: 'Advocate', score: 7, active: null, verifiedAt: null, formId: 99 },
+  { id: 5, affiliation: 'Regular', score: 7, active: null, verifiedAt: null, formId: 99 },
   {
     id: 6,
-    affiliation: 'advocate ',
+    affiliation: 'regular ',
     score: -1,
     active: false,
     verifiedAt: new Date('2026-03-04T05:06:07Z'),
@@ -115,43 +115,43 @@ export const fanUsers: FanUser[] = [
 
 export type Affiliation = {
   id: number;
-  fanUserId: number;
+  shopperId: number;
   affiliation: string | null;
   endedAt: Date | null;
   deletedAt: Date | null;
 };
-// Fan user 1: an advocate and a prospect row. 2: prospect only. 3: no rows. 4: an ended advocate
-// row. 5: a live advocate row, soft-deleted. 6: a NULL affiliation and a live advocate row. The
-// last row points at no fan user.
+// Shopper 1: a regular and a prospect row. 2: prospect only. 3: no rows. 4: an ended regular
+// row. 5: a live regular row, soft-deleted. 6: a NULL affiliation and a live regular row. The
+// last row points at no shopper.
 export const affiliations: Affiliation[] = [
-  { id: 1, fanUserId: 1, affiliation: 'advocate', endedAt: null, deletedAt: null },
-  { id: 2, fanUserId: 1, affiliation: 'prospect', endedAt: null, deletedAt: null },
-  { id: 3, fanUserId: 2, affiliation: 'prospect', endedAt: null, deletedAt: null },
+  { id: 1, shopperId: 1, affiliation: 'regular', endedAt: null, deletedAt: null },
+  { id: 2, shopperId: 1, affiliation: 'prospect', endedAt: null, deletedAt: null },
+  { id: 3, shopperId: 2, affiliation: 'prospect', endedAt: null, deletedAt: null },
   {
     id: 4,
-    fanUserId: 4,
-    affiliation: 'advocate',
+    shopperId: 4,
+    affiliation: 'regular',
     endedAt: new Date('2026-01-01T00:00:00Z'),
     deletedAt: null,
   },
   {
     id: 5,
-    fanUserId: 5,
-    affiliation: 'advocate',
+    shopperId: 5,
+    affiliation: 'regular',
     endedAt: null,
     deletedAt: new Date('2026-02-01T00:00:00Z'),
   },
-  { id: 6, fanUserId: 6, affiliation: null, endedAt: null, deletedAt: null },
-  { id: 7, fanUserId: 6, affiliation: 'advocate', endedAt: null, deletedAt: null },
-  { id: 8, fanUserId: 99, affiliation: 'advocate', endedAt: null, deletedAt: null },
+  { id: 6, shopperId: 6, affiliation: null, endedAt: null, deletedAt: null },
+  { id: 7, shopperId: 6, affiliation: 'regular', endedAt: null, deletedAt: null },
+  { id: 8, shopperId: 99, affiliation: 'regular', endedAt: null, deletedAt: null },
 ];
 
 /** Each row as check() reads it: the to-one relation nested, null when there is no row, and the
  *  to-many relation as its rows. */
-export const asChecked = (u: FanUser) => ({
+export const asChecked = (u: Shopper) => ({
   ...u,
   form: forms.find((f) => f.id === u.formId) ?? null,
-  affiliations: affiliations.filter((a) => a.fanUserId === u.id),
+  affiliations: affiliations.filter((a) => a.shopperId === u.id),
 });
 
 export const whereSqlColumns = {
@@ -164,17 +164,17 @@ export const whereSqlColumns = {
   'form.id': 'f.id',
   'form.status': 'f.status',
   'affiliations.id': 'a.id',
-  'affiliations.fanUserId': 'a.fan_user_id',
+  'affiliations.shopperId': 'a.shopper_id',
   'affiliations.affiliation': 'a.affiliation',
   'affiliations.endedAt': 'a.ended_at',
   'affiliations.deletedAt': 'a.deleted_at',
 };
 
 export const affiliationTable: RelationTable = {
-  from: 'fan_user_affiliations AS a',
+  from: 'shopper_affiliations AS a',
   columns: {
     id: 'a.id',
-    fanUserId: 'a.fan_user_id',
+    shopperId: 'a.shopper_id',
     affiliation: 'a.affiliation',
     endedAt: 'a.ended_at',
     deletedAt: 'a.deleted_at',
@@ -206,24 +206,24 @@ export const eq = (field: string, value: unknown): Condition =>
 const overAffiliations = (arrayOperator: ArrayOperator, condition?: Condition): Condition =>
   ({ field: 'affiliations', arrayOperator, condition }) as Condition;
 
-/** The advocate condition the app reads: a live advocate affiliation, or no affiliation rows. */
-export const advocateCondition: Condition = {
+/** The regular condition the app reads: a live regular affiliation, or no affiliation rows. */
+export const regularCondition: Condition = {
   any: [
     overAffiliations(ArrayOperator.any, {
-      all: [eq('affiliation', 'advocate'), { field: 'endedAt', operator: Operator.notExists }],
+      all: [eq('affiliation', 'regular'), { field: 'endedAt', operator: Operator.notExists }],
     }),
     overAffiliations(ArrayOperator.none, { field: 'affiliation', operator: Operator.exists }),
   ],
 };
 
 export const whereSqlRules: Record<string, Condition> = {
-  'equals advocate': eq('affiliation', 'advocate'),
+  'equals regular': eq('affiliation', 'regular'),
   'equals null': eq('affiliation', null),
   'equals number': eq('score', 5),
   'equals true': eq('active', true),
   'equals false': eq('active', false),
   'equals quote and backslash': eq('affiliation', tricky),
-  'notEquals advocate': { field: 'affiliation', operator: Operator.notEquals, value: 'advocate' },
+  'notEquals regular': { field: 'affiliation', operator: Operator.notEquals, value: 'regular' },
   'notEquals null': { field: 'affiliation', operator: Operator.notEquals, value: null },
   'notEquals number': { field: 'score', operator: Operator.notEquals, value: 5 },
   'notEquals true': { field: 'active', operator: Operator.notEquals, value: true },
@@ -232,7 +232,7 @@ export const whereSqlRules: Record<string, Condition> = {
     operator: Operator.notEquals,
     value: tricky,
   },
-  'in strings': { field: 'affiliation', operator: Operator.in, value: ['advocate', 'prospect'] },
+  'in strings': { field: 'affiliation', operator: Operator.in, value: ['regular', 'prospect'] },
   'in with null': { field: 'affiliation', operator: Operator.in, value: ['prospect', null] },
   'in only null': { field: 'affiliation', operator: Operator.in, value: [null] },
   'in empty': { field: 'affiliation', operator: Operator.in, value: [] },
@@ -241,7 +241,7 @@ export const whereSqlRules: Record<string, Condition> = {
   'notIn strings': {
     field: 'affiliation',
     operator: Operator.notIn,
-    value: ['advocate', 'prospect'],
+    value: ['regular', 'prospect'],
   },
   'notIn with null': { field: 'affiliation', operator: Operator.notIn, value: ['prospect', null] },
   'notIn only null': { field: 'affiliation', operator: Operator.notIn, value: [null] },
@@ -306,12 +306,12 @@ export const whereSqlRules: Record<string, Condition> = {
   'all empty': { all: [] },
   'any empty': { any: [] },
   false: false,
-  'to-many: the advocate condition': advocateCondition,
+  'to-many: the regular condition': regularCondition,
   'to-many: any': overAffiliations(ArrayOperator.any, eq('affiliation', 'prospect')),
   'to-many: none': overAffiliations(ArrayOperator.none, eq('affiliation', 'prospect')),
   'to-many: all, a NULL row fails': overAffiliations(
     ArrayOperator.all,
-    eq('affiliation', 'advocate'),
+    eq('affiliation', 'regular'),
   ),
   'to-many: all of a negation, a NULL row holds': overAffiliations(ArrayOperator.all, {
     field: 'affiliation',
@@ -326,7 +326,7 @@ export const whereSqlRules: Record<string, Condition> = {
   'to-many: none of an empty any': overAffiliations(ArrayOperator.none, { any: [] }),
   'to-many: beside a column': {
     all: [
-      overAffiliations(ArrayOperator.any, eq('affiliation', 'advocate')),
+      overAffiliations(ArrayOperator.any, eq('affiliation', 'regular')),
       { field: 'active', operator: Operator.notEquals, value: false },
     ],
   },
@@ -334,15 +334,15 @@ export const whereSqlRules: Record<string, Condition> = {
 
 /** The ids check() keeps for a rule, in id order. */
 export const checkedIds = (rule: Condition): number[] =>
-  fanUsers.filter((u) => check(rule, asChecked(u)) === true).map((u) => u.id);
+  shoppers.filter((u) => check(rule, asChecked(u)) === true).map((u) => u.id);
 
 /** The ids a lens keeps, `check()` reading each relation's rows through its clamps. */
 export const lensKeptIds = (lens: LensNarrowing): number[] =>
-  projectRows(lens, fanUsers.map(asChecked)).map((row) => row.id as number);
+  projectRows(lens, shoppers.map(asChecked)).map((row) => row.id as number);
 
 const notDeleted: Condition = { field: 'deletedAt', operator: Operator.notExists };
-const softDelete = { app: { models: { FanUserAffiliation: { where: notDeleted } } } };
-const base = { maps: whereSqlMaps, mapName: 'app', model: 'FanUser' };
+const softDelete = { app: { models: { ShopperAffiliation: { where: notDeleted } } } };
+const base = { maps: whereSqlMaps, mapName: 'app', model: 'Shopper' };
 
 /** The first narrowing: `affiliations` turned on, under the clamps `root` and `mapDefaults` set. */
 const clamped = (
@@ -356,24 +356,24 @@ const clamped = (
 const endedHidden = {
   relations: { affiliations: { where: { field: 'endedAt', operator: Operator.notExists } } },
 };
-const noneAdvocate = overAffiliations(ArrayOperator.none, eq('affiliation', 'advocate'));
+const noneRegular = overAffiliations(ArrayOperator.none, eq('affiliation', 'regular'));
 
 /** Lenses whose `where`s read the to-many `affiliations`. A `where` reads through the clamps of the
  *  layers above its own, never its own layer's or a later one's. `root` is read from the root's
- *  where; `FanUser`, from the FanUser model default. With `darkerThan`, the lens may keep no parent
+ *  where; `Shopper`, from the Shopper model default. With `darkerThan`, the lens may keep no parent
  *  that lens excludes. */
 export const whereSqlLensCases: Record<
   string,
-  { lens: LensNarrowing; read: 'root' | 'FanUser'; darkerThan?: LensNarrowing }
+  { lens: LensNarrowing; read: 'root' | 'Shopper'; darkerThan?: LensNarrowing }
 > = {
-  'the advocate condition, the model default a layer above: a soft-deleted row is invisible': {
-    lens: { parent: clamped({}, softDelete), root: { where: advocateCondition } },
+  'the regular condition, the model default a layer above: a soft-deleted row is invisible': {
+    lens: { parent: clamped({}, softDelete), root: { where: regularCondition } },
     read: 'root',
   },
   'all, the path where a layer above': {
     lens: {
       parent: clamped(endedHidden),
-      root: { where: overAffiliations(ArrayOperator.all, eq('affiliation', 'advocate')) },
+      root: { where: overAffiliations(ArrayOperator.all, eq('affiliation', 'regular')) },
     },
     read: 'root',
   },
@@ -382,7 +382,7 @@ export const whereSqlLensCases: Record<
       parent: clamped({
         relations: { affiliations: { where: { field: 'affiliation', operator: Operator.exists } } },
       }),
-      root: { where: overAffiliations(ArrayOperator.all, eq('affiliation', 'advocate')) },
+      root: { where: overAffiliations(ArrayOperator.all, eq('affiliation', 'regular')) },
     },
     read: 'root',
   },
@@ -394,43 +394,43 @@ export const whereSqlLensCases: Record<
     read: 'root',
   },
   'none, the model default a layer above: a soft-deleted row is invisible': {
-    lens: { parent: clamped({}, softDelete), root: { where: noneAdvocate } },
+    lens: { parent: clamped({}, softDelete), root: { where: noneRegular } },
     read: 'root',
   },
   'none, the model default in the same layer: a soft-deleted row is visible': {
-    lens: clamped({ where: noneAdvocate }, softDelete),
+    lens: clamped({ where: noneRegular }, softDelete),
     read: 'root',
   },
   'none, the model default a layer below: it adds no parent the none excluded': {
-    lens: { parent: clamped({ where: noneAdvocate }), mapDefaults: softDelete },
+    lens: { parent: clamped({ where: noneRegular }), mapDefaults: softDelete },
     read: 'root',
-    darkerThan: clamped({ where: noneAdvocate }),
+    darkerThan: clamped({ where: noneRegular }),
   },
-  'a FanUser model default reading the relation, its clamp a layer above': {
+  'a Shopper model default reading the relation, its clamp a layer above': {
     lens: {
       parent: clamped({}, softDelete),
       mapDefaults: {
         app: {
           models: {
-            FanUser: { where: overAffiliations(ArrayOperator.any, eq('affiliation', 'advocate')) },
+            Shopper: { where: overAffiliations(ArrayOperator.any, eq('affiliation', 'regular')) },
           },
         },
       },
     },
-    read: 'FanUser',
+    read: 'Shopper',
   },
 };
 
-const liveAdvocate: Condition = {
-  all: [eq('affiliation', 'advocate'), { field: 'endedAt', operator: Operator.notExists }],
+const liveRegular: Condition = {
+  all: [eq('affiliation', 'regular'), { field: 'endedAt', operator: Operator.notExists }],
 };
 
 /** Lenses whose root `where` reads `affiliations` on the caller's join (omitted from `tables`),
  *  every clamp on it a layer above the `where`: the join keeps the parents check() keeps, `kept`. */
 export const whereSqlJoinCases: Record<string, { lens: LensNarrowing; kept: number[] }> = {
-  'notEmpty: a live advocate row, the relation where and the soft delete a layer above': {
+  'notEmpty: a live regular row, the relation where and the soft delete a layer above': {
     lens: {
-      parent: clamped({ relations: { affiliations: { where: liveAdvocate } } }, softDelete),
+      parent: clamped({ relations: { affiliations: { where: liveRegular } } }, softDelete),
       root: { where: overAffiliations(ArrayOperator.notEmpty) },
     },
     kept: [1, 6],
@@ -453,7 +453,7 @@ export const whereSqlJoinCases: Record<string, { lens: LensNarrowing; kept: numb
       root: {
         where: {
           all: [
-            overAffiliations(ArrayOperator.any, eq('affiliation', 'advocate')),
+            overAffiliations(ArrayOperator.any, eq('affiliation', 'regular')),
             { field: 'active', operator: Operator.notEquals, value: false },
           ],
         },
@@ -468,25 +468,25 @@ export const whereSqlJoinCases: Record<string, { lens: LensNarrowing; kept: numb
  *  fans the parents out, so DISTINCT. */
 export const joinedQuery = ({ root, relations, mapDefaults }: LensWhereSql): string => {
   const on = [
-    'a.fan_user_id = u.id',
+    'a.shopper_id = u.id',
     relations.affiliations,
-    mapDefaults.app?.models.FanUserAffiliation,
+    mapDefaults.app?.models.ShopperAffiliation,
   ].filter((part) => part !== undefined);
-  return `SELECT DISTINCT u.id FROM fan_users u LEFT JOIN fan_user_affiliations a ON ${on.join(' AND ')} WHERE ${root ?? 'TRUE'} ORDER BY u.id`;
+  return `SELECT DISTINCT u.id FROM shoppers u LEFT JOIN shopper_affiliations a ON ${on.join(' AND ')} WHERE ${root ?? 'TRUE'} ORDER BY u.id`;
 };
 
-/** The columns and tables the lens cases read: paths from the root, and the FanUser default's. */
+/** The columns and tables the lens cases read: paths from the root, and the Shopper default's. */
 export const whereSqlLensColumns = {
   ...whereSqlColumns,
-  'FanUser.id': 'u.id',
-  'FanUser.affiliations.fanUserId': 'a.fan_user_id',
-  'FanUser.affiliations.affiliation': 'a.affiliation',
-  'FanUser.affiliations.deletedAt': 'a.deleted_at',
-  'FanUserAffiliation.deletedAt': 'a.deleted_at',
+  'Shopper.id': 'u.id',
+  'Shopper.affiliations.shopperId': 'a.shopper_id',
+  'Shopper.affiliations.affiliation': 'a.affiliation',
+  'Shopper.affiliations.deletedAt': 'a.deleted_at',
+  'ShopperAffiliation.deletedAt': 'a.deleted_at',
 };
 export const whereSqlLensTables: Record<string, RelationTable> = {
   ...whereSqlTables,
-  'FanUser.affiliations': affiliationTable,
+  'Shopper.affiliations': affiliationTable,
 };
 
 /** Lenses whose root `where` reads the to-one `form` with an open-form clamp a layer above:

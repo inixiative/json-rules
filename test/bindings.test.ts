@@ -5,7 +5,7 @@ describe('requiredBindings', () => {
   test('collects bind names across nested all/any', () => {
     const rule = {
       all: [
-        { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' },
+        { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' },
         {
           any: [
             { field: 'region', operator: Operator.equals, bind: 'region' },
@@ -14,7 +14,7 @@ describe('requiredBindings', () => {
         },
       ],
     };
-    expect(listBindings(rule, { required: true })).toEqual(['brandUuid', 'region']);
+    expect(listBindings(rule, { required: true })).toEqual(['region', 'storeUuid']);
   });
 
   test('empty when there are no binds', () => {
@@ -28,14 +28,14 @@ describe('bindRule', () => {
   test('substitutes covered binds, leaves uncovered ones as tokens (partial)', () => {
     const rule = {
       all: [
-        { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' },
+        { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' },
         { field: 'region', operator: Operator.equals, bind: 'region' },
       ],
     };
-    const out = bindRule(rule, { brandUuid: 'acme-1' });
+    const out = bindRule(rule, { storeUuid: 'acme-1' });
     expect(out).toEqual({
       all: [
-        { field: 'brandUuid', operator: Operator.equals, value: 'acme-1' },
+        { field: 'storeUuid', operator: Operator.equals, value: 'acme-1' },
         { field: 'region', operator: Operator.equals, bind: 'region' },
       ],
     });
@@ -43,16 +43,16 @@ describe('bindRule', () => {
   });
 
   test('fully resolves to a binding-free condition', () => {
-    const rule = { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' };
-    const out = bindRule(rule, { brandUuid: 'acme-1' });
-    expect(out).toEqual({ field: 'brandUuid', operator: Operator.equals, value: 'acme-1' });
+    const rule = { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' };
+    const out = bindRule(rule, { storeUuid: 'acme-1' });
+    expect(out).toEqual({ field: 'storeUuid', operator: Operator.equals, value: 'acme-1' });
     expect(listBindings(out, { required: true })).toEqual([]);
   });
 
   test('does not mutate the input', () => {
-    const rule = { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' };
-    bindRule(rule, { brandUuid: 'acme-1' });
-    expect(rule).toEqual({ field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' });
+    const rule = { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' };
+    bindRule(rule, { storeUuid: 'acme-1' });
+    expect(rule).toEqual({ field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' });
   });
 });
 
@@ -100,14 +100,14 @@ describe('the walk covers every grammar slot', () => {
 describe('bindOptional — an unsupplied optional bind is null, never a missing binding', () => {
   const rule: Condition = {
     all: [
-      { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' },
+      { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' },
       { field: 'region', operator: Operator.equals, bind: 'region', bindOptional: true },
     ],
   };
 
   test('listBindings leaves optional names out; listBindings keeps every name', () => {
-    expect(listBindings(rule, { required: true })).toEqual(['brandUuid']);
-    expect(listBindings(rule)).toEqual(['brandUuid', 'region']);
+    expect(listBindings(rule, { required: true })).toEqual(['storeUuid']);
+    expect(listBindings(rule)).toEqual(['region', 'storeUuid']);
   });
 
   test('a name optional at one leaf and required at another is required', () => {
@@ -123,13 +123,13 @@ describe('bindOptional — an unsupplied optional bind is null, never a missing 
   test('bindRule drops the flag with the token it resolves, leaves an unsupplied optional token in place', () => {
     expect(bindRule(rule, { region: 'eu' })).toEqual({
       all: [
-        { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' },
+        { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' },
         { field: 'region', operator: Operator.equals, value: 'eu' },
       ],
     });
-    expect(bindRule(rule, { brandUuid: 'acme' })).toEqual({
+    expect(bindRule(rule, { storeUuid: 'acme' })).toEqual({
       all: [
-        { field: 'brandUuid', operator: Operator.equals, value: 'acme' },
+        { field: 'storeUuid', operator: Operator.equals, value: 'acme' },
         { field: 'region', operator: Operator.equals, bind: 'region', bindOptional: true },
       ],
     });

@@ -246,7 +246,7 @@ describe("a window's filter: false keeps no item, null is invalid", () => {
 
 describe('a missing or invalid condition throws by name on every rail', () => {
   const sqlOptions = { map, model: 'User' } as never;
-  const whereSqlOptions = { columns, tables, map: { maps }, mapName: 'app', model: 'FanUser' };
+  const whereSqlOptions = { columns, tables, map: { maps }, mapName: 'app', model: 'Shopper' };
   const compile = {
     toPrisma: (r: Condition) => toPrisma(r, { map, model: 'User' }),
     toSql: (r: Condition) => toSql(r, sqlOptions),

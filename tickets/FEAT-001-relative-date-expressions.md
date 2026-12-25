@@ -106,4 +106,4 @@ receive the date config, not just `context`. See design doc → Configuration.
 
 ## Related Tickets
 
-- FEAT-003 (windowing selector — the other half of the driving fanMission rule)
+- FEAT-003 (windowing selector — the other half of the driving booking rule)

@@ -4,7 +4,7 @@ import { createLens } from '../src/lens/createLens';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -30,11 +30,11 @@ describe('createLens', () => {
     const lens = createLens({
       maps: { prisma: prismaMap },
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
     expect(lens.mapName).toBe('prisma');
-    expect(lens.model).toBe('FanUser');
-    expect(lens.maps.prisma.models.FanUser).toBeDefined();
+    expect(lens.model).toBe('Shopper');
+    expect(lens.maps.prisma.models.Shopper).toBeDefined();
     expect(lens.bridges).toBeUndefined();
   });
 
@@ -45,22 +45,22 @@ describe('createLens', () => {
         {
           endpoints: [
             { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-            { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+            { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
           ],
           cardinality: 'oneToOne',
         },
       ],
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
-    expect(lens.maps.prisma.models.FanUser.fields['salesforce:Contact']).toEqual({
+    expect(lens.maps.prisma.models.Shopper.fields['salesforce:Contact']).toEqual({
       kind: 'bridge',
       type: 'salesforce:Contact',
       isList: false,
     });
-    expect(lens.maps.salesforce.models.Contact.fields['prisma:FanUser']).toEqual({
+    expect(lens.maps.salesforce.models.Contact.fields['prisma:Shopper']).toEqual({
       kind: 'bridge',
-      type: 'prisma:FanUser',
+      type: 'prisma:Shopper',
       isList: false,
     });
     expect(lens.bridges).toHaveLength(1);
@@ -74,13 +74,13 @@ describe('createLens', () => {
         {
           endpoints: [
             { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-            { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+            { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
           ],
           cardinality: 'oneToOne',
         },
       ],
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
     expect(prismaMap).toEqual(before);
   });

@@ -4,7 +4,7 @@ import type { Bridge, FieldMapSet, LensFieldMap } from '../src/fieldMap/types';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -28,7 +28,7 @@ const salesforceMap: LensFieldMap = {
 const oneToManyBridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToMany',
 };
@@ -36,7 +36,7 @@ const oneToManyBridge: Bridge = {
 const oneToOneBridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToOne',
 };
@@ -69,12 +69,12 @@ describe('stitchFieldMaps', () => {
       maps: { prisma: prismaMap, salesforce: salesforceMap },
       bridges: [oneToManyBridge],
     });
-    expect(out.maps.salesforce.models.Contact.fields['prisma:FanUser']).toEqual({
+    expect(out.maps.salesforce.models.Contact.fields['prisma:Shopper']).toEqual({
       kind: 'bridge',
-      type: 'prisma:FanUser',
+      type: 'prisma:Shopper',
       isList: true,
     });
-    expect(out.maps.prisma.models.FanUser.fields['salesforce:Contact']).toEqual({
+    expect(out.maps.prisma.models.Shopper.fields['salesforce:Contact']).toEqual({
       kind: 'bridge',
       type: 'salesforce:Contact',
       isList: false,
@@ -86,8 +86,8 @@ describe('stitchFieldMaps', () => {
       maps: { prisma: prismaMap, salesforce: salesforceMap },
       bridges: [oneToOneBridge],
     });
-    expect(out.maps.salesforce.models.Contact.fields['prisma:FanUser'].isList).toBe(false);
-    expect(out.maps.prisma.models.FanUser.fields['salesforce:Contact'].isList).toBe(false);
+    expect(out.maps.salesforce.models.Contact.fields['prisma:Shopper'].isList).toBe(false);
+    expect(out.maps.prisma.models.Shopper.fields['salesforce:Contact'].isList).toBe(false);
   });
 
   test('throws when endpoint fieldMap missing', () => {
@@ -100,7 +100,7 @@ describe('stitchFieldMaps', () => {
     const bridge: Bridge = {
       endpoints: [
         { fieldMap: 'prisma', model: 'Ghost', on: 'id' },
-        { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+        { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
       ],
       cardinality: 'oneToOne',
     };
@@ -122,7 +122,7 @@ describe('stitchFieldMaps', () => {
     const bridge: Bridge = {
       endpoints: [
         { fieldMap: 'salesforce', model: 'Contact', on: 'GHOST' },
-        { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+        { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
       ],
       cardinality: 'oneToMany',
     };
@@ -137,8 +137,8 @@ describe('stitchFieldMaps', () => {
   test('throws on self-bridge', () => {
     const bridge: Bridge = {
       endpoints: [
-        { fieldMap: 'prisma', model: 'FanUser', on: 'id' },
-        { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+        { fieldMap: 'prisma', model: 'Shopper', on: 'id' },
+        { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
       ],
       cardinality: 'oneToOne',
     };
@@ -158,7 +158,7 @@ describe('stitchFieldMaps', () => {
       {
         endpoints: [
           { fieldMap: 'salesforce2', model: 'Account', on: 'id' },
-          { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+          { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
         ],
         cardinality: 'oneToMany',
       },
@@ -167,9 +167,9 @@ describe('stitchFieldMaps', () => {
       maps: { prisma: prismaMap, salesforce: salesforceMap, salesforce2: accountMap },
       bridges,
     });
-    expect(out.maps.prisma.models.FanUser.fields['salesforce:Contact']).toBeDefined();
-    expect(out.maps.prisma.models.FanUser.fields['salesforce2:Account']).toBeDefined();
-    expect(out.maps.salesforce.models.Contact.fields['prisma:FanUser']).toBeDefined();
-    expect(out.maps.salesforce2.models.Account.fields['prisma:FanUser']).toBeDefined();
+    expect(out.maps.prisma.models.Shopper.fields['salesforce:Contact']).toBeDefined();
+    expect(out.maps.prisma.models.Shopper.fields['salesforce2:Account']).toBeDefined();
+    expect(out.maps.salesforce.models.Contact.fields['prisma:Shopper']).toBeDefined();
+    expect(out.maps.salesforce2.models.Account.fields['prisma:Shopper']).toBeDefined();
   });
 });

@@ -7,20 +7,20 @@ import { at } from './fixtures/helpers';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
         name: { kind: 'scalar', type: 'String' },
         deletedAt: { kind: 'scalar', type: 'DateTime' },
         crmId: { kind: 'scalar', type: 'String' },
-        fanMissions: { kind: 'object', type: 'FanMission', isList: true },
+        bookings: { kind: 'object', type: 'Booking', isList: true },
       },
     },
-    FanMission: {
+    Booking: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
-        missionUuid: { kind: 'scalar', type: 'String' },
+        bookingUuid: { kind: 'scalar', type: 'String' },
         status: { kind: 'scalar', type: 'String' },
       },
     },
@@ -41,7 +41,7 @@ const salesforceMap: LensFieldMap = {
 const bridge: Bridge = {
   endpoints: [
     { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-    { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+    { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
   ],
   cardinality: 'oneToMany',
 };
@@ -54,7 +54,7 @@ const stitched = stitchFieldMaps({
 const lens: Lens = {
   ...stitched,
   mapName: 'prisma',
-  model: 'FanUser',
+  model: 'Shopper',
 };
 
 const withParent = (
@@ -65,8 +65,8 @@ const withParent = (
 describe('projectPaths', () => {
   test('empty chain returns single root entry with all fields', () => {
     const out = projectPaths(lens);
-    expect(Object.keys(out)).toEqual(['FanUser']);
-    const root = at(out, 'FanUser');
+    expect(Object.keys(out)).toEqual(['Shopper']);
+    const root = at(out, 'Shopper');
     expect(root.fields.email).toBeDefined();
     expect(root.fields.name).toBeDefined();
   });
@@ -74,7 +74,7 @@ describe('projectPaths', () => {
   test('picks restrict to listed fields at root', () => {
     const n = withParent(lens, { root: { picks: ['email'] } });
     const out = projectPaths(n);
-    const root = at(out, 'FanUser');
+    const root = at(out, 'Shopper');
     expect(root.fields.email).toBeDefined();
     expect(root.fields.name).toBeUndefined();
     expect(root.fields.deletedAt).toBeUndefined();
@@ -83,7 +83,7 @@ describe('projectPaths', () => {
   test('omits drop listed fields at root', () => {
     const n = withParent(lens, { root: { omits: ['deletedAt', 'name'] } });
     const out = projectPaths(n);
-    const root = at(out, 'FanUser');
+    const root = at(out, 'Shopper');
     expect(root.fields.email).toBeDefined();
     expect(root.fields.name).toBeUndefined();
     expect(root.fields.deletedAt).toBeUndefined();
@@ -93,16 +93,16 @@ describe('projectPaths', () => {
     const n = withParent(lens, {
       root: {
         picks: ['email'],
-        relations: { fanMissions: { picks: ['missionUuid'] } },
+        relations: { bookings: { picks: ['bookingUuid'] } },
       },
     });
     const out = projectPaths(n);
-    const root = at(out, 'FanUser');
+    const root = at(out, 'Shopper');
     expect(root.fields.email).toBeDefined();
-    expect(root.fields.fanMissions).toBeDefined();
-    const nested = at(out, 'FanUser.fanMissions');
-    expect(nested.model).toBe('FanMission');
-    expect(nested.fields.missionUuid).toBeDefined();
+    expect(root.fields.bookings).toBeDefined();
+    const nested = at(out, 'Shopper.bookings');
+    expect(nested.model).toBe('Booking');
+    expect(nested.fields.bookingUuid).toBeDefined();
     expect(nested.fields.status).toBeUndefined();
     expect(nested.fields.id).toBeUndefined();
   });
@@ -116,7 +116,7 @@ describe('projectPaths', () => {
       },
     });
     const out = projectPaths(n);
-    const bridged = at(out, 'FanUser.salesforce:Contact');
+    const bridged = at(out, 'Shopper.salesforce:Contact');
     expect(bridged.mapName).toBe('salesforce');
     expect(bridged.model).toBe('Contact');
     expect(bridged.fields.industry).toBeDefined();
@@ -128,7 +128,7 @@ describe('projectPaths', () => {
     const n2 = withParent(n1, { root: { picks: ['email', 'name'] } });
     const n3 = withParent(n2, { root: { omits: ['name'] } });
     const out = projectPaths(n3);
-    const root = at(out, 'FanUser');
+    const root = at(out, 'Shopper');
     expect(root.fields.email).toBeDefined();
     expect(root.fields.name).toBeUndefined();
     expect(root.fields.id).toBeUndefined();
@@ -138,7 +138,7 @@ describe('projectPaths', () => {
   test('does not mutate input', () => {
     const n = withParent(lens, { root: { picks: ['email'] } });
     projectPaths(n);
-    expect(stitched.maps.prisma.models.FanUser.fields.email).toBeDefined();
-    expect(stitched.maps.prisma.models.FanUser.fields.name).toBeDefined();
+    expect(stitched.maps.prisma.models.Shopper.fields.email).toBeDefined();
+    expect(stitched.maps.prisma.models.Shopper.fields.name).toBeDefined();
   });
 });

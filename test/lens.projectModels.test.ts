@@ -136,7 +136,7 @@ describe('projectModels — model-default narrowing applied', () => {
 describe('projectModels — multi-source bridges', () => {
   const prismaMap: LensFieldMap = {
     models: {
-      FanUser: {
+      Shopper: {
         fields: {
           id: { kind: 'scalar', type: 'String' },
           crmId: { kind: 'scalar', type: 'String' },
@@ -165,32 +165,32 @@ describe('projectModels — multi-source bridges', () => {
         {
           endpoints: [
             { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-            { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+            { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
           ],
           cardinality: 'oneToMany',
         },
       ],
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
     const reduced = projectLens(
       { parent: lens, root: { relations: { 'salesforce:Contact': {} } } },
       { by: 'model' },
     );
 
-    expect(reduced.maps.prisma.models.FanUser).toBeDefined();
+    expect(reduced.maps.prisma.models.Shopper).toBeDefined();
     expect(reduced.maps.salesforce.models.Contact).toBeDefined();
-    // Lead has no bridge or relation reaching it from FanUser → pruned.
+    // Lead has no bridge or relation reaching it from Shopper → pruned.
     expect(reduced.maps.salesforce.models.Lead).toBeUndefined();
     expect(reduced.bridges?.length).toBe(1);
   });
 
   test('eliminates a bridge that touches unexposed surface (no surviving bridge field)', () => {
-    // FanUser bridges to Contact directly, and Org bridges to Contact too — so
-    // Contact stays reachable via Org even if FanUser's bridge fields are omitted.
+    // Shopper bridges to Contact directly, and Org bridges to Contact too — so
+    // Contact stays reachable via Org even if Shopper's bridge fields are omitted.
     const prisma: LensFieldMap = {
       models: {
-        FanUser: {
+        Shopper: {
           fields: {
             id: { kind: 'scalar', type: 'String' },
             crmId: { kind: 'scalar', type: 'String' },
@@ -214,7 +214,7 @@ describe('projectModels — multi-source bridges', () => {
         {
           endpoints: [
             { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-            { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+            { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
           ],
           cardinality: 'oneToMany',
         },
@@ -227,11 +227,11 @@ describe('projectModels — multi-source bridges', () => {
         },
       ],
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
-    // Omit BOTH of the FanUser↔Contact bridge's injected fields. Contact is still
+    // Omit BOTH of the Shopper↔Contact bridge's injected fields. Contact is still
     // reachable via Org's bridge, so both endpoint models survive — but the
-    // FanUser↔Contact bridge now has no surviving field and must be dropped.
+    // Shopper↔Contact bridge now has no surviving field and must be dropped.
     const declared: LensNarrowing = {
       parent: lens,
       root: {
@@ -244,18 +244,18 @@ describe('projectModels — multi-source bridges', () => {
     const narrowing: LensNarrowing = {
       parent: declared,
       mapDefaults: {
-        prisma: { models: { FanUser: { omits: ['salesforce:Contact'] } } },
-        salesforce: { models: { Contact: { omits: ['prisma:FanUser'] } } },
+        prisma: { models: { Shopper: { omits: ['salesforce:Contact'] } } },
+        salesforce: { models: { Contact: { omits: ['prisma:Shopper'] } } },
       },
     };
     const reduced = projectLens(narrowing, { by: 'model' });
 
     expect(reduced.maps.salesforce.models.Contact).toBeDefined(); // still reachable via Org
-    // Only the Org↔Contact bridge survives; the FanUser↔Contact bridge is eliminated.
+    // Only the Org↔Contact bridge survives; the Shopper↔Contact bridge is eliminated.
     expect(reduced.bridges?.length).toBe(1);
     const survivor = reduced.bridges?.[0];
     expect(survivor?.endpoints.some((e) => 'model' in e && e.model === 'Org')).toBe(true);
-    expect(survivor?.endpoints.some((e) => 'model' in e && e.model === 'FanUser')).toBe(false);
+    expect(survivor?.endpoints.some((e) => 'model' in e && e.model === 'Shopper')).toBe(false);
   });
 });
 

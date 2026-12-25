@@ -10,13 +10,13 @@ import {
   checkedIds,
   whereSqlColumns as columns,
   eq,
-  fanUsers,
   forms,
   joinedQuery,
   whereSqlLensCases as lensCases,
   lensKeptIds,
   whereSqlMaps as maps,
   whereSqlRules as rules,
+  shoppers,
   whereSqlTables as tables,
   tricky,
   whereSqlJoinCases,
@@ -32,7 +32,7 @@ import {
 // .github/workflows/ci.yml); keep the version in step with the cache key.
 const MYSQL_VERSION = '8.4.11';
 
-const options = { columns, tables, map: { maps }, mapName: 'app', model: 'FanUser' };
+const options = { columns, tables, map: { maps }, mapName: 'app', model: 'Shopper' };
 
 const toBit = (b: boolean | null): string => (b === null ? 'NULL' : b ? '1' : '0');
 const str = (s: string | null): string =>
@@ -61,26 +61,26 @@ beforeAll(async () => {
     'CREATE TABLE forms (id INT PRIMARY KEY, status VARCHAR(64) COLLATE utf8mb4_0900_bin NULL)',
   );
   await sql.unsafe(
-    `CREATE TABLE fan_users (id INT PRIMARY KEY, affiliation VARCHAR(64) COLLATE utf8mb4_0900_bin NULL,
+    `CREATE TABLE shoppers (id INT PRIMARY KEY, affiliation VARCHAR(64) COLLATE utf8mb4_0900_bin NULL,
       score INT NULL, active BOOLEAN NULL, verified_at DATETIME NULL, form_id INT NULL)`,
   );
   await sql.unsafe(
-    `CREATE TABLE fan_user_affiliations (id INT PRIMARY KEY, fan_user_id INT NULL,
+    `CREATE TABLE shopper_affiliations (id INT PRIMARY KEY, shopper_id INT NULL,
       affiliation VARCHAR(64) COLLATE utf8mb4_0900_bin NULL, ended_at DATETIME NULL, deleted_at DATETIME NULL)`,
   );
   await sql.unsafe(
     `INSERT INTO forms VALUES ${forms.map((f) => `(${f.id}, ${str(f.status)})`).join(', ')}`,
   );
   await sql.unsafe(
-    `INSERT INTO fan_user_affiliations VALUES ${affiliations
+    `INSERT INTO shopper_affiliations VALUES ${affiliations
       .map(
         (a) =>
-          `(${a.id}, ${a.fanUserId}, ${str(a.affiliation)}, ${at(a.endedAt)}, ${at(a.deletedAt)})`,
+          `(${a.id}, ${a.shopperId}, ${str(a.affiliation)}, ${at(a.endedAt)}, ${at(a.deletedAt)})`,
       )
       .join(', ')}`,
   );
   await sql.unsafe(
-    `INSERT INTO fan_users VALUES ${fanUsers
+    `INSERT INTO shoppers VALUES ${shoppers
       .map(
         (u) =>
           `(${u.id}, ${str(u.affiliation)}, ${u.score ?? 'NULL'}, ${toBit(u.active)}, ${at(u.verifiedAt)}, ${u.formId ?? 'NULL'})`,
@@ -100,7 +100,7 @@ describe('toWhereSql (mysql) — check() and mysqld agree', () => {
     it(label, async () => {
       const where = toWhereSql(rule, options);
       const viaSql = await ids(
-        `SELECT u.id FROM fan_users u LEFT JOIN forms f ON f.id = u.form_id WHERE ${where} ORDER BY u.id`,
+        `SELECT u.id FROM shoppers u LEFT JOIN forms f ON f.id = u.form_id WHERE ${where} ORDER BY u.id`,
       );
       expect(viaSql).toEqual(checkedIds(rule));
     });
@@ -109,23 +109,23 @@ describe('toWhereSql (mysql) — check() and mysqld agree', () => {
   for (const [label, rule] of Object.entries(rules)) {
     it(`${label}, the to-one relation read in a subquery`, async () => {
       const where = toWhereSql(rule, { ...options, tables: whereSqlToOneTables });
-      const viaSql = await ids(`SELECT u.id FROM fan_users u WHERE ${where} ORDER BY u.id`);
+      const viaSql = await ids(`SELECT u.id FROM shoppers u WHERE ${where} ORDER BY u.id`);
       expect(viaSql).toEqual(checkedIds(rule));
     });
   }
 
   it('the quote-and-backslash value matches exactly its own row', async () => {
     const where = toWhereSql(eq('affiliation', tricky), options);
-    expect(await ids(`SELECT u.id FROM fan_users u WHERE ${where}`)).toEqual([4]);
+    expect(await ids(`SELECT u.id FROM shoppers u WHERE ${where}`)).toEqual([4]);
   });
 
   it("follows the column's collation: a _ci column folds case, which check() does not", async () => {
     // Documented, not a divergence the engine can close: it writes `=` against the caller's column.
-    const where = toWhereSql(eq('affiliation', 'advocate'), {
+    const where = toWhereSql(eq('affiliation', 'regular'), {
       ...options,
       columns: { ...columns, affiliation: 'u.affiliation COLLATE utf8mb4_0900_ai_ci' },
     });
-    expect(await ids(`SELECT u.id FROM fan_users u WHERE ${where} ORDER BY u.id`)).toEqual([1, 5]);
+    expect(await ids(`SELECT u.id FROM shoppers u WHERE ${where} ORDER BY u.id`)).toEqual([1, 5]);
   });
 });
 
@@ -139,17 +139,17 @@ describe('toWhereSql (mysql) — a value of another type is refused, not cast', 
   ];
   for (const [label, rule, cast] of misfits)
     it(label, async () => {
-      expect(fanUsers.filter((u) => check(rule, asChecked(u)) === true)).toEqual([]);
-      expect((await ids(`SELECT u.id FROM fan_users u WHERE ${cast}`)).length).toBeGreaterThan(0);
+      expect(shoppers.filter((u) => check(rule, asChecked(u)) === true)).toEqual([]);
+      expect((await ids(`SELECT u.id FROM shoppers u WHERE ${cast}`)).length).toBeGreaterThan(0);
       expect(() => toWhereSql(rule, options)).toThrow('does not fit');
     });
 });
 
 describe('toLensWhereSql (mysql) — check() and mysqld agree', () => {
-  const base: Lens = { maps, mapName: 'app', model: 'FanUser' };
+  const base: Lens = { maps, mapName: 'app', model: 'Shopper' };
   const rootWhere: Condition = {
     any: [
-      { field: 'affiliation', operator: Operator.notIn, value: ['prospect', 'Advocate'] },
+      { field: 'affiliation', operator: Operator.notIn, value: ['prospect', 'Regular'] },
       { field: 'form', operator: Operator.notExists },
     ],
   };
@@ -164,7 +164,7 @@ describe('toLensWhereSql (mysql) — check() and mysqld agree', () => {
   it('the root where returns the rows check() keeps', async () => {
     const { root } = toLensWhereSql(narrowing, { columns: lensColumns });
     const viaSql = await ids(
-      `SELECT u.id FROM fan_users u LEFT JOIN forms f ON f.id = u.form_id WHERE ${root} ORDER BY u.id`,
+      `SELECT u.id FROM shoppers u LEFT JOIN forms f ON f.id = u.form_id WHERE ${root} ORDER BY u.id`,
     );
     expect(viaSql).toEqual(checkedIds(rootWhere));
   });
@@ -180,13 +180,13 @@ describe('toLensWhereSql (mysql) — check() and mysqld agree', () => {
 });
 
 describe('toLensWhereSql (mysql) — a to-many relation read through its clamps', () => {
-  const keptViaSql = (lens: LensNarrowing, read: 'root' | 'FanUser'): Promise<number[]> => {
+  const keptViaSql = (lens: LensNarrowing, read: 'root' | 'Shopper'): Promise<number[]> => {
     const sqlOf = toLensWhereSql(lens, {
       columns: whereSqlLensColumns,
       tables: whereSqlLensTables,
     });
-    const where = read === 'root' ? sqlOf.root : sqlOf.mapDefaults.app.models.FanUser;
-    return ids(`SELECT u.id FROM fan_users u WHERE ${where ?? 'TRUE'} ORDER BY u.id`);
+    const where = read === 'root' ? sqlOf.root : sqlOf.mapDefaults.app.models.Shopper;
+    return ids(`SELECT u.id FROM shoppers u WHERE ${where ?? 'TRUE'} ORDER BY u.id`);
   };
   for (const [label, { lens, read, darkerThan }] of Object.entries(lensCases)) {
     it(label, async () => {
@@ -217,9 +217,7 @@ describe('toLensWhereSql (mysql) — a to-one relation read in a subquery throug
         columns: whereSqlLensColumns,
         tables: whereSqlToOneLensTables,
       });
-      const viaSql = await ids(
-        `SELECT u.id FROM fan_users u WHERE ${root ?? 'TRUE'} ORDER BY u.id`,
-      );
+      const viaSql = await ids(`SELECT u.id FROM shoppers u WHERE ${root ?? 'TRUE'} ORDER BY u.id`);
       expect(viaSql).toEqual(lensKeptIds(lens));
     });
   }

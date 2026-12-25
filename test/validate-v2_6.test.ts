@@ -63,7 +63,7 @@ describe('validate v2.6 — date expressions', () => {
 describe('validate v2.6 — windowing', () => {
   test('accepts orderBy/take/skip on an array rule', () => {
     const r = validateRule({
-      field: 'fanMissions',
+      field: 'bookings',
       orderBy: [{ field: 'completedAt', dir: 'desc' }],
       take: 1,
       skip: 0,
@@ -75,7 +75,7 @@ describe('validate v2.6 — windowing', () => {
 
   test('rejects negative take', () => {
     const r = validateRule({
-      field: 'fanMissions',
+      field: 'bookings',
       take: -1,
       arrayOperator: ArrayOperator.all,
       condition: { field: 'x', operator: Operator.equals, value: 1 },
@@ -86,7 +86,7 @@ describe('validate v2.6 — windowing', () => {
 
   test('rejects bad orderBy direction', () => {
     const r = validateRule({
-      field: 'fanMissions',
+      field: 'bookings',
       orderBy: [{ field: 'completedAt', dir: 'sideways' }],
       arrayOperator: ArrayOperator.all,
       condition: { field: 'x', operator: Operator.equals, value: 1 },

@@ -7,7 +7,7 @@ import { ArrayOperator, Operator } from '../src/operator';
 
 const prismaMap: LensFieldMap = {
   models: {
-    FanUser: {
+    Shopper: {
       fields: {
         id: { kind: 'scalar', type: 'String' },
         email: { kind: 'scalar', type: 'String' },
@@ -57,16 +57,16 @@ describe('end-to-end: indexBridges → embed → check', () => {
         {
           endpoints: [
             { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-            { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+            { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
           ],
           cardinality: 'oneToOne',
         },
       ],
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
 
-    const fanUsers = [
+    const shoppers = [
       { id: 'u1', email: 'a@b.com', crmId: 'c1' },
       { id: 'u2', email: 'd@e.com', crmId: 'c2' },
     ];
@@ -78,7 +78,7 @@ describe('end-to-end: indexBridges → embed → check', () => {
     };
     const index = indexBridges(lens, rawForeign);
 
-    const enriched = fanUsers.map((u) => ({
+    const enriched = shoppers.map((u) => ({
       ...u,
       'salesforce:Contact': index.salesforce.Contact.id[u.crmId],
     }));
@@ -99,17 +99,17 @@ describe('end-to-end: indexBridges → embed → check', () => {
       bridges: [
         {
           endpoints: [
-            { fieldMap: 'prisma', model: 'FanUser', on: 'id' },
+            { fieldMap: 'prisma', model: 'Shopper', on: 'id' },
             { fieldMap: 'crm', model: 'MarketingEvent', on: 'userId' },
           ],
           cardinality: 'oneToMany',
         },
       ],
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
 
-    const fanUsers = [
+    const shoppers = [
       { id: 'u1', email: 'a@b.com' },
       { id: 'u2', email: 'd@e.com' },
     ];
@@ -122,7 +122,7 @@ describe('end-to-end: indexBridges → embed → check', () => {
     };
     const index = indexBridges(lens, rawForeign);
 
-    const enriched = fanUsers.map((u) => ({
+    const enriched = shoppers.map((u) => ({
       ...u,
       'crm:MarketingEvent': index.crm.MarketingEvent.userId[u.id] ?? [],
     }));
@@ -144,7 +144,7 @@ describe('end-to-end: indexBridges → embed → check', () => {
         {
           endpoints: [
             { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-            { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+            { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
           ],
           cardinality: 'oneToOne',
         },
@@ -157,25 +157,25 @@ describe('end-to-end: indexBridges → embed → check', () => {
         },
       ],
       mapName: 'prisma',
-      model: 'FanUser',
+      model: 'Shopper',
     });
 
-    const fanUser = { id: 'u1', email: 'a@b.com', crmId: 'c1' };
+    const shopper = { id: 'u1', email: 'a@b.com', crmId: 'c1' };
     const rawForeign = {
       'salesforce:Contact': [{ id: 'c1', industry: 'tech', accountId: 'a1' }],
       'billing:Account': [{ id: 'a1', plan: 'enterprise' }],
     };
     const index = indexBridges(lens, rawForeign);
 
-    // Contact indexed by both id (used by FanUser→Contact) and accountId (used by Account→Contact)
+    // Contact indexed by both id (used by Shopper→Contact) and accountId (used by Account→Contact)
     expect(index.salesforce.Contact.id.c1).toBeDefined();
     expect(index.salesforce.Contact.accountId.a1).toBeDefined();
 
-    // Caller composes 2-deep: FanUser → Contact → Account
-    const contact = index.salesforce.Contact.id[fanUser.crmId] as Record<string, unknown>;
+    // Caller composes 2-deep: Shopper → Contact → Account
+    const contact = index.salesforce.Contact.id[shopper.crmId] as Record<string, unknown>;
     const account = index.billing.Account.id[contact.accountId as string];
     const enriched = {
-      ...fanUser,
+      ...shopper,
       'salesforce:Contact': { ...contact, 'billing:Account': account },
     };
 

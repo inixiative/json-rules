@@ -12,12 +12,12 @@
 
 Two capability gaps, surfaced by rules like:
 
-> _"user whose **last fanMission** was **more than 30 days ago**"_
+> _"user whose **last booking** was **more than 30 days ago**"_
 
 That single rule needs both:
 
 1. **Relative / calendar date expressions** authored *in* the rule (no caller pre-computation) — "more than 30 days ago", "this month", "before last month".
-2. **Ordered windowing** — "the last fanMission" = order by date desc, take 1 — then predicate against that window.
+2. **Ordered windowing** — "the last booking" = order by date desc, take 1 — then predicate against that window.
 
 Both must stay pure/serializable and run on all three execution targets (`check`, `toPrisma`, `toSql`) **best-effort**.
 
@@ -161,7 +161,7 @@ design) sit alongside the predicate keys:
 
 ```ts
 {
-  field: 'fanMissions',
+  field: 'bookings',
   orderBy: [{ field: 'completedAt', dir: 'desc' }, { field: 'id', dir: 'asc' }],
   take: 1,          // optional; positive — count from the front of the ordered list
   skip: 0,          // optional; positive offset
@@ -176,7 +176,7 @@ design) sit alongside the predicate keys:
   Maps 1:1 onto Prisma `orderBy` / SQL `ORDER BY` / lodash `orderBy`.
 - Pipeline: **order → skip → take**, producing a sub-array.
 - Direction is `orderBy`'s `dir`. There is **no `first`/`last` keyword** — "last
-  fanMission" is `order by completedAt desc, take 1`. (`last`/`first` were rejected:
+  booking" is `order by completedAt desc, take 1`. (`last`/`first` were rejected:
   `last` collides with the date `{ last: 'month' }` vocabulary, and `take`/`skip` is
   Prisma's own language.)
 - The existing predicate (`arrayOperator` + `condition`, or `aggregate`) evaluates
@@ -190,7 +190,7 @@ array operator, using standard semantics:
 - `all` → vacuously **true** on an empty window
 - `atLeast: 1` / `any` → **false** on an empty window
 
-"Most-recent mission is >30d ago **and one exists**" = `all` on the windowed element
+"Most-recent booking is >30d ago **and one exists**" = `all` on the windowed element
 **AND** `notEmpty` / `atLeast: 1`. "…or they have none" = just `all`. Both
 expressible; no magic.
 
@@ -210,7 +210,7 @@ logically an existence/none predicate, which a `WHERE` clause *can* express.
 - `all` on the windowed element ⇒ `none { … }` (no row violates the bound)
 - existence (`notEmpty` / `atLeast: 1`) ⇒ `some { … }`
 
-e.g. "most-recent fanMission before T" ⇒ `fanMissions: { none: { completedAt: { gte: T } } }`.
+e.g. "most-recent booking before T" ⇒ `bookings: { none: { completedAt: { gte: T } } }`.
 The existence guard appears **only when the author wrote it** (per empty-window rule).
 
 **General `take: N` (N>1) or any `skip`**: needs window functions / lateral joins
@@ -259,4 +259,4 @@ still handles them.
       clear throw for unsupported window shapes
 - [ ] Validator + operator-catalog coverage
 - [ ] README + support-matrix updated
-- [ ] Driving rule ("last fanMission > 30 days ago") passes on all three targets where supported
+- [ ] Driving rule ("last booking > 30 days ago") passes on all three targets where supported

@@ -139,7 +139,7 @@ describe('R11-F1: materializeSources requires every key a read walks, not only t
 
   const bridgedMaps = {
     prisma: {
-      models: { FanUser: { fields: { id: s('String'), email: s('String'), crmId: s('String') } } },
+      models: { Shopper: { fields: { id: s('String'), email: s('String'), crmId: s('String') } } },
     },
     salesforce: { models: { Contact: { fields: { id: s('String'), industry: s('String') } } } },
   } as Record<string, LensFieldMap>;
@@ -149,13 +149,13 @@ describe('R11-F1: materializeSources requires every key a read walks, not only t
       {
         endpoints: [
           { fieldMap: 'salesforce', model: 'Contact', on: 'id' },
-          { fieldMap: 'prisma', model: 'FanUser', on: 'crmId' },
+          { fieldMap: 'prisma', model: 'Shopper', on: 'crmId' },
         ],
         cardinality: 'oneToMany',
       },
     ],
     mapName: 'prisma',
-    model: 'FanUser',
+    model: 'Shopper',
   } as never);
   const rows = [
     { id: 'u1', email: 'a@x', crmId: 'c1', 'salesforce:Contact': { id: 'c1', industry: 'tech' } },
@@ -208,21 +208,21 @@ describe('R11-F1: materializeSources requires every key a read walks, not only t
       };
       expect(validateNarrowing(lens).ok).toBe(true);
       const [query] = toSourceQueries(lens);
-      // The query reads Contact alone; the link to a FanUser (and its clamp) is the recheck.
+      // The query reads Contact alone; the link to a Shopper (and its clamp) is the recheck.
       expect(query.model).toBe('Contact');
       expect(query.prisma.where).toEqual({});
       expect(query.recheck).toEqual({
-        field: 'prisma:FanUser',
+        field: 'prisma:Shopper',
         arrayOperator: 'any',
         condition: where ?? true,
       });
       const supplied = [rows[0], { ...rows[1], email: where ? null : 'b@x' }];
       expect(values(() => materializeSources(lens, supplied))).toEqual([...expected]);
-      // The same set from the query's candidates, each holding its FanUsers inline.
+      // The same set from the query's candidates, each holding its Shoppers inline.
       const contacts = [
-        { id: 'c1', industry: 'tech', 'prisma:FanUser': [supplied[0]] },
-        { id: 'c2', industry: 'retail', 'prisma:FanUser': [supplied[1]] },
-        { id: 'c9', industry: 'unlinked', 'prisma:FanUser': [] },
+        { id: 'c1', industry: 'tech', 'prisma:Shopper': [supplied[0]] },
+        { id: 'c2', industry: 'retail', 'prisma:Shopper': [supplied[1]] },
+        { id: 'c9', industry: 'unlinked', 'prisma:Shopper': [] },
       ];
       expect(values(() => [materializeSourceQuery(query, contacts, { lens })])).toEqual([
         ...expected,

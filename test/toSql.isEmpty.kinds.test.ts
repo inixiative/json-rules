@@ -5,7 +5,7 @@ import { Operator } from '../src/operator';
 import { toSql } from '../src/toSql';
 import { scratchDatabase } from './rails/scratchDatabase';
 
-// The toSql twin of test/toPrisma.isEmpty.kinds.test.ts (2.18.3, ZLT-3899): the
+// The toSql twin of test/toPrisma.isEmpty.kinds.test.ts (2.18.3): the
 // ''-branch belongs to String (and Json) columns only. Postgres rejects '' on a
 // timestamp or integer at parse time, so the two-branch shape on a typed non-String
 // column is guaranteed-unrunnable SQL — including the documented `deletedAt isEmpty`

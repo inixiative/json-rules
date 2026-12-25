@@ -3,10 +3,10 @@ import { check, Operator } from '../index';
 
 describe('bind values (context-bind tokens)', () => {
   test('resolves a bind from options.bindings (equality)', () => {
-    const rule = { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' };
-    expect(check(rule, { brandUuid: 'abc' }, { bindings: { brandUuid: 'abc' } })).toBe(true);
-    expect(check(rule, { brandUuid: 'xyz' }, { bindings: { brandUuid: 'abc' } })).toBe(
-      'brandUuid must equal "abc"',
+    const rule = { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' };
+    expect(check(rule, { storeUuid: 'abc' }, { bindings: { storeUuid: 'abc' } })).toBe(true);
+    expect(check(rule, { storeUuid: 'xyz' }, { bindings: { storeUuid: 'abc' } })).toBe(
+      'storeUuid must equal "abc"',
     );
   });
 
@@ -17,8 +17,8 @@ describe('bind values (context-bind tokens)', () => {
   });
 
   test('throws when a referenced bind is missing from the map', () => {
-    const rule = { field: 'brandUuid', operator: Operator.equals, bind: 'brandUuid' };
-    expect(() => check(rule, { brandUuid: 'abc' }, { bindings: {} })).toThrow('brandUuid');
-    expect(() => check(rule, { brandUuid: 'abc' })).toThrow('brandUuid');
+    const rule = { field: 'storeUuid', operator: Operator.equals, bind: 'storeUuid' };
+    expect(() => check(rule, { storeUuid: 'abc' }, { bindings: {} })).toThrow('storeUuid');
+    expect(() => check(rule, { storeUuid: 'abc' })).toThrow('storeUuid');
   });
 });

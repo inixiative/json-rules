@@ -7,30 +7,30 @@ import { whereSqlMaps } from './fixtures/whereSql';
 const maps: FieldMapSet['maps'] = {
   app: {
     models: {
-      BrandReferenceRequest: {
+      StoreQuoteRequest: {
         fields: {
           id: { kind: 'scalar', type: 'Int' },
           status: { kind: 'scalar', type: 'String' },
           deletedAt: { kind: 'scalar', type: 'DateTime' },
-          brandReferenceRequestFanUsers: {
+          storeQuoteRequestShoppers: {
             kind: 'object',
-            type: 'BrandReferenceRequestFanUser',
+            type: 'StoreQuoteRequestShopper',
             isList: true,
-            relationName: 'RequestFanUsers',
+            relationName: 'RequestShoppers',
             fromFields: [],
             toFields: [],
           },
         },
       },
-      BrandReferenceRequestFanUser: {
+      StoreQuoteRequestShopper: {
         fields: {
           id: { kind: 'scalar', type: 'Int' },
           requestId: { kind: 'scalar', type: 'Int' },
           affiliation: { kind: 'scalar', type: 'String' },
           request: {
             kind: 'object',
-            type: 'BrandReferenceRequest',
-            relationName: 'RequestFanUsers',
+            type: 'StoreQuoteRequest',
+            relationName: 'RequestShoppers',
             fromFields: ['requestId'],
             toFields: ['id'],
           },
@@ -43,7 +43,7 @@ const maps: FieldMapSet['maps'] = {
 const onMysql = <T>(fn: () => T): T =>
   engineGlobals.with({ 'jsonRules.sql.dialect': SqlDialect.mysql }, fn);
 
-const participant = { map: { maps }, mapName: 'app', model: 'BrandReferenceRequestFanUser' };
+const participant = { map: { maps }, mapName: 'app', model: 'StoreQuoteRequestShopper' };
 const columns = {
   requestId: 'p.request_id',
   'request.id': 'r.id',
@@ -51,11 +51,11 @@ const columns = {
   'request.deletedAt': 'r.deleted_at',
 };
 const requestTable: RelationTable = {
-  from: 'brand_reference_request AS r',
+  from: 'store_quote_request AS r',
   columns: { id: 'r.id', status: 'r.status', deletedAt: 'r.deleted_at' },
 };
 const tables = { request: requestTable };
-const keys = 'SELECT r.id FROM brand_reference_request AS r';
+const keys = 'SELECT r.id FROM store_quote_request AS r';
 const write = (
   condition: Condition,
   given: { tables?: Record<string, RelationTable> } = { tables },
@@ -104,7 +104,7 @@ describe('toWhereSql — a to-one relation named in tables reads its row in a su
         toWhereSql(
           {
             all: [
-              { field: 'affiliation', operator: Operator.equals, value: 'advocate' },
+              { field: 'affiliation', operator: Operator.equals, value: 'regular' },
               { field: 'request', operator: Operator.exists },
               { field: 'request.deletedAt', operator: Operator.notExists },
             ],
@@ -112,7 +112,7 @@ describe('toWhereSql — a to-one relation named in tables reads its row in a su
           { columns: { ...columns, affiliation: 'p.affiliation' }, tables, ...participant },
         ),
       ),
-    ).toBe(`(p.affiliation = 'advocate' AND p.request_id IN (${keys} WHERE r.deleted_at IS NULL))`);
+    ).toBe(`(p.affiliation = 'regular' AND p.request_id IN (${keys} WHERE r.deleted_at IS NULL))`);
     // Multi-column `any` stays as separate subqueries OR'd outside (Omni rejects multi-field OR inside a subquery).
     expect(
       write({
@@ -186,7 +186,7 @@ describe('toWhereSql — a to-one relation named in tables reads its row in a su
 });
 
 describe('toLensWhereSql — a model default reads a to-one relation the lens hides, even alongside a joined to-many root', () => {
-  const lens: Lens = { maps, mapName: 'app', model: 'BrandReferenceRequest' };
+  const lens: Lens = { maps, mapName: 'app', model: 'StoreQuoteRequest' };
   const inNotDeletedRequest: Condition = {
     all: [
       { field: 'request', operator: Operator.exists },
@@ -195,25 +195,25 @@ describe('toLensWhereSql — a model default reads a to-one relation the lens hi
   };
   const narrowing: LensNarrowing = {
     parent: lens,
-    root: { relations: { brandReferenceRequestFanUsers: {} } },
+    root: { relations: { storeQuoteRequestShoppers: {} } },
     mapDefaults: {
-      app: { models: { BrandReferenceRequestFanUser: { where: inNotDeletedRequest } } },
+      app: { models: { StoreQuoteRequestShopper: { where: inNotDeletedRequest } } },
     },
   };
   const defaultColumns = {
-    'BrandReferenceRequestFanUser.requestId': 'p.request_id',
-    'BrandReferenceRequestFanUser.request.id': 'r.id',
-    'BrandReferenceRequestFanUser.request.deletedAt': 'r.deleted_at',
+    'StoreQuoteRequestShopper.requestId': 'p.request_id',
+    'StoreQuoteRequestShopper.request.id': 'r.id',
+    'StoreQuoteRequestShopper.request.deletedAt': 'r.deleted_at',
   };
 
   it('compiles the hidden model default into one subquery when tables names the relation', () => {
     const sql = onMysql(() =>
       toLensWhereSql(narrowing, {
         columns: defaultColumns,
-        tables: { 'BrandReferenceRequestFanUser.request': requestTable },
+        tables: { 'StoreQuoteRequestShopper.request': requestTable },
       }),
     );
-    expect(sql.mapDefaults.app.models.BrandReferenceRequestFanUser).toBe(
+    expect(sql.mapDefaults.app.models.StoreQuoteRequestShopper).toBe(
       `p.request_id IN (${keys} WHERE r.deleted_at IS NULL)`,
     );
   });
@@ -229,7 +229,7 @@ describe('toLensWhereSql — a model default reads a to-one relation the lens hi
       parent: narrowing,
       root: {
         where: {
-          field: 'brandReferenceRequestFanUsers',
+          field: 'storeQuoteRequestShoppers',
           arrayOperator: ArrayOperator.notEmpty,
         } as Condition,
       },
@@ -238,22 +238,22 @@ describe('toLensWhereSql — a model default reads a to-one relation the lens hi
       toLensWhereSql(mixed, {
         columns: {
           ...defaultColumns,
-          'brandReferenceRequestFanUsers.requestId': 'p.request_id',
+          'storeQuoteRequestShoppers.requestId': 'p.request_id',
         },
-        tables: { 'BrandReferenceRequestFanUser.request': requestTable },
+        tables: { 'StoreQuoteRequestShopper.request': requestTable },
       }),
     );
     expect(sql.root).toBe('p.request_id IS NOT NULL');
-    expect(sql.mapDefaults.app.models.BrandReferenceRequestFanUser).toBe(
+    expect(sql.mapDefaults.app.models.StoreQuoteRequestShopper).toBe(
       `p.request_id IN (${keys} WHERE r.deleted_at IS NULL)`,
     );
   });
 });
 
 describe('multi-hop to-one paths: nested subqueries and mixed joined + subqueried hops', () => {
-  const affiliation = { map: { maps: whereSqlMaps }, mapName: 'app', model: 'FanUserAffiliation' };
-  const fanUserTable: RelationTable = {
-    from: 'fan_users AS u',
+  const affiliation = { map: { maps: whereSqlMaps }, mapName: 'app', model: 'ShopperAffiliation' };
+  const shopperTable: RelationTable = {
+    from: 'shoppers AS u',
     columns: { id: 'u.id', formId: 'u.form_id' },
   };
   const formTable: RelationTable = {
@@ -261,14 +261,14 @@ describe('multi-hop to-one paths: nested subqueries and mixed joined + subquerie
     columns: { id: 'f.id', status: 'f.status' },
   };
   const affiliationColumns = {
-    fanUserId: 'a.fan_user_id',
-    'fanUser.id': 'u.id',
-    'fanUser.formId': 'u.form_id',
-    'fanUser.form.id': 'f.id',
-    'fanUser.form.status': 'f.status',
+    shopperId: 'a.shopper_id',
+    'shopper.id': 'u.id',
+    'shopper.formId': 'u.form_id',
+    'shopper.form.id': 'f.id',
+    'shopper.form.status': 'f.status',
   };
   const closedForm: Condition = {
-    field: 'fanUser.form.status',
+    field: 'shopper.form.status',
     operator: Operator.equals,
     value: 'closed',
   };
@@ -278,11 +278,11 @@ describe('multi-hop to-one paths: nested subqueries and mixed joined + subquerie
       onMysql(() =>
         toWhereSql(closedForm, {
           columns: affiliationColumns,
-          tables: { fanUser: fanUserTable },
+          tables: { shopper: shopperTable },
           ...affiliation,
         }),
       ),
-    ).toThrow("'form' inside the subquery over 'fanUser'");
+    ).toThrow("'form' inside the subquery over 'shopper'");
   });
 
   it('nests a subquery per hop when tables names each', () => {
@@ -290,65 +290,65 @@ describe('multi-hop to-one paths: nested subqueries and mixed joined + subquerie
       onMysql(() =>
         toWhereSql(closedForm, {
           columns: affiliationColumns,
-          tables: { fanUser: fanUserTable, 'fanUser.form': formTable },
+          tables: { shopper: shopperTable, 'shopper.form': formTable },
           ...affiliation,
         }),
       ),
     ).toBe(
-      "a.fan_user_id IN (SELECT u.id FROM fan_users AS u WHERE u.form_id IN (SELECT f.id FROM forms AS f WHERE f.status = 'closed'))",
+      "a.shopper_id IN (SELECT u.id FROM shoppers AS u WHERE u.form_id IN (SELECT f.id FROM forms AS f WHERE f.status = 'closed'))",
     );
   });
 
   it('supports a joined first hop followed by a subqueried second hop, vetting the joined hop', () => {
-    // Bare toWhereSql: fanUser is joined (`columns['fanUser.formId']`), form is subqueried.
+    // Bare toWhereSql: shopper is joined (`columns['shopper.formId']`), form is subqueried.
     expect(
       onMysql(() =>
         toWhereSql(closedForm, {
-          columns: { 'fanUser.formId': 'u.form_id' },
-          tables: { 'fanUser.form': formTable },
+          columns: { 'shopper.formId': 'u.form_id' },
+          tables: { 'shopper.form': formTable },
           ...affiliation,
         }),
       ),
     ).toBe("u.form_id IN (SELECT f.id FROM forms AS f WHERE f.status = 'closed')");
-    // Under a lens where fanUser is hidden, naming only fanUser.form still refuses the hidden joined hop.
+    // Under a lens where shopper is hidden, naming only shopper.form still refuses the hidden joined hop.
     const narrowing: LensNarrowing = {
-      parent: { maps: whereSqlMaps, mapName: 'app', model: 'FanUser' },
+      parent: { maps: whereSqlMaps, mapName: 'app', model: 'Shopper' },
       root: { relations: { affiliations: {} } },
-      mapDefaults: { app: { models: { FanUserAffiliation: { where: closedForm } } } },
+      mapDefaults: { app: { models: { ShopperAffiliation: { where: closedForm } } } },
     };
     const columns = Object.fromEntries(
-      Object.entries(affiliationColumns).map(([path, sql]) => [`FanUserAffiliation.${path}`, sql]),
+      Object.entries(affiliationColumns).map(([path, sql]) => [`ShopperAffiliation.${path}`, sql]),
     );
     expect(() =>
       onMysql(() =>
         toLensWhereSql(narrowing, {
           columns,
-          tables: { 'FanUserAffiliation.fanUser.form': formTable },
+          tables: { 'ShopperAffiliation.shopper.form': formTable },
         }),
       ),
-    ).toThrow("crosses 'fanUser', a relation the lens hides");
-    // Naming fanUser only refuses the untabled inner hop `form`.
+    ).toThrow("crosses 'shopper', a relation the lens hides");
+    // Naming shopper only refuses the untabled inner hop `form`.
     expect(() =>
       onMysql(() =>
         toLensWhereSql(narrowing, {
           columns,
-          tables: { 'FanUserAffiliation.fanUser': fanUserTable },
+          tables: { 'ShopperAffiliation.shopper': shopperTable },
         }),
       ),
-    ).toThrow("'form' inside the subquery over 'fanUser'");
+    ).toThrow("'form' inside the subquery over 'shopper'");
     // Naming both hops compiles nested subqueries.
     expect(
       onMysql(() =>
         toLensWhereSql(narrowing, {
           columns,
           tables: {
-            'FanUserAffiliation.fanUser': fanUserTable,
-            'FanUserAffiliation.fanUser.form': formTable,
+            'ShopperAffiliation.shopper': shopperTable,
+            'ShopperAffiliation.shopper.form': formTable,
           },
         }),
-      ).mapDefaults.app.models.FanUserAffiliation,
+      ).mapDefaults.app.models.ShopperAffiliation,
     ).toBe(
-      "a.fan_user_id IN (SELECT u.id FROM fan_users AS u WHERE u.form_id IN (SELECT f.id FROM forms AS f WHERE f.status = 'closed'))",
+      "a.shopper_id IN (SELECT u.id FROM shoppers AS u WHERE u.form_id IN (SELECT f.id FROM forms AS f WHERE f.status = 'closed'))",
     );
   });
 });
@@ -359,34 +359,34 @@ describe('toWhereSql — review edge cases (single-arm wrappers, bracket paths, 
     columns: { id: 'f.id', status: 'f.status' },
   };
   const affiliationTable: RelationTable = {
-    from: 'fan_user_affiliations AS a',
-    columns: { id: 'a.id', fanUserId: 'a.fan_user_id', affiliation: 'a.affiliation' },
+    from: 'shopper_affiliations AS a',
+    columns: { id: 'a.id', shopperId: 'a.shopper_id', affiliation: 'a.affiliation' },
   };
-  const fanUserOptions = {
+  const shopperOptions = {
     columns: { id: 'u.id', formId: 'u.form_id' },
     tables: { form: formTable, affiliations: affiliationTable },
     map: { maps: whereSqlMaps },
     mapName: 'app',
-    model: 'FanUser',
+    model: 'Shopper',
   };
 
   it('unwraps single-arm all/any inside ArrayOperator.all so a bare scalar leaf never sits under IS NOT TRUE', () => {
-    const eqAdvocate: Condition = {
+    const eqRegular: Condition = {
       field: 'affiliation',
       operator: Operator.equals,
-      value: 'advocate',
+      value: 'regular',
     };
     const expected =
-      "(u.id IN (SELECT a.fan_user_id FROM fan_user_affiliations AS a WHERE (a.affiliation <> 'advocate' OR a.affiliation IS NULL))) IS NOT TRUE";
+      "(u.id IN (SELECT a.shopper_id FROM shopper_affiliations AS a WHERE (a.affiliation <> 'regular' OR a.affiliation IS NULL))) IS NOT TRUE";
     expect(
       onMysql(() =>
         toWhereSql(
           {
             field: 'affiliations',
             arrayOperator: ArrayOperator.all,
-            condition: { all: [eqAdvocate] },
+            condition: { all: [eqRegular] },
           },
-          fanUserOptions,
+          shopperOptions,
         ),
       ),
     ).toBe(expected);
@@ -396,9 +396,9 @@ describe('toWhereSql — review edge cases (single-arm wrappers, bracket paths, 
           {
             field: 'affiliations',
             arrayOperator: ArrayOperator.all,
-            condition: { any: [{ all: [eqAdvocate] }] },
+            condition: { any: [{ all: [eqRegular] }] },
           },
-          fanUserOptions,
+          shopperOptions,
         ),
       ),
     ).toBe(expected);
@@ -409,7 +409,7 @@ describe('toWhereSql — review edge cases (single-arm wrappers, bracket paths, 
       onMysql(() =>
         toWhereSql(
           { field: '["form"].status', operator: Operator.equals, value: 'open' },
-          fanUserOptions,
+          shopperOptions,
         ),
       ),
     ).toBe("u.form_id IN (SELECT f.id FROM forms AS f WHERE f.status = 'open')");
@@ -417,12 +417,12 @@ describe('toWhereSql — review edge cases (single-arm wrappers, bracket paths, 
       onMysql(() =>
         toWhereSql(
           { field: 'form["status"]', operator: Operator.equals, value: 'open' },
-          fanUserOptions,
+          shopperOptions,
         ),
       ),
     ).toBe("u.form_id IN (SELECT f.id FROM forms AS f WHERE f.status = 'open')");
     expect(
-      onMysql(() => toWhereSql({ field: '["form"]', operator: Operator.exists }, fanUserOptions)),
+      onMysql(() => toWhereSql({ field: '["form"]', operator: Operator.exists }, shopperOptions)),
     ).toBe('u.form_id IN (SELECT f.id FROM forms AS f)');
   });
 
@@ -436,7 +436,7 @@ describe('toWhereSql — review edge cases (single-arm wrappers, bracket paths, 
               { field: 'form', operator: Operator.notExists },
             ],
           },
-          fanUserOptions,
+          shopperOptions,
         ),
       ),
     ).toBe('FALSE');
@@ -452,7 +452,7 @@ describe('toWhereSql — review edge cases (single-arm wrappers, bracket paths, 
               { all: null as never },
             ],
           },
-          fanUserOptions,
+          shopperOptions,
         ),
       ),
     ).toThrow();

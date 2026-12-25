@@ -46,6 +46,7 @@ export {
   type SourceOption,
   type SuppliedBridge,
   stitchFieldMaps,
+  toManyHop,
   validateFieldMaps,
 } from './src/fieldMap';
 export type { FuzzyConfig } from './src/fuzzy';

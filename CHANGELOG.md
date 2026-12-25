@@ -1,3 +1,7 @@
+## 4.16.4 — toManyHop is exported
+
+- **`toManyHop(hops)`** gives the first to-many relation among the hops a path crosses. It is the check every rail already refuses a plain path by, now public, so a consumer that lists the paths a query may order by or search asks the library instead of walking the field map itself: `toManyHop(walkLensPath(lens, path).hops.slice(0, -1))`.
+
 ## 4.16.3 — an aggregate over a relation is refused for `toSql`
 
 - **`validateRule` with `target: 'toSql'` refuses a `sum` or an `avg` over a relation** (`unsupported_sql_aggregate_field`), with the message `toSql` throws. It called the rule valid, and `toSql` then threw. `describeRule` no longer lists `toSql` in `supportedTargets` for such a rule. An aggregate over a list column or a Json array is valid for `toSql` as before, and so is one over a relation for `check()` and `toPrisma`.

@@ -1083,6 +1083,18 @@ resolve at evaluation time. Each hop carries its `FieldMapEntry`, so a consumer
 reads kind, list-ness and requiredness off the walk instead of re-walking the
 map.
 
+`toManyHop` says whether a path crosses a to-many relation on its way, which no
+order key and no plain comparison can read through:
+
+```ts
+import { toManyHop, walkLensPath } from '@inixiative/json-rules';
+
+toManyHop(walkLensPath(narrowing, 'posts.title').hops.slice(0, -1))?.field; // 'posts'
+```
+
+The last hop is the field the path ends on, so it is left out: a list column is
+not a relation crossed.
+
 ### `projectLens(lens, { by: 'model' })` — the leak-safe surface, as a Lens
 
 `projectLens` returns a path-keyed *view* — the graph is flattened away. When

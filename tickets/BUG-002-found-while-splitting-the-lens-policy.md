@@ -40,3 +40,7 @@ the same in each. The last eight were found fixing BUG-001.
 - **Prisma cuts a fractional number to fit an Int column.** `{ field: 'age', operator: 'equals', value:
   30.5 }` matches the row whose `age` is 30, and a `sum` over an Int field does the same. `check()`
   matches nothing, and Postgres refuses `toSql`'s query (`invalid input syntax for type integer`).
+- **`validateRule` accepts an aggregate over a relation for `toSql`,** which throws on it (found 2026-12-24):
+  `{ field: 'orders', aggregate: { mode: 'sum', field: 'total' }, operator: 'greaterThan', value: 5 }`
+  gives "toSql() cannot aggregate relation lists". An array rule there has been refused since 4.16.2.
+  rules-builder shows such a saved rule as valid, and `test/emptyGroups.test.tsx` there expects it.

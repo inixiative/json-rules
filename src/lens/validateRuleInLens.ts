@@ -249,7 +249,6 @@ const visit = (
       // The fields a relation node orders or aggregates by read its elements.
       if (!next.open)
         for (const ref of elementRefs(cond as Record<string, unknown>)) {
-          if (ref === '') continue;
           const read = readLensPath(
             policy,
             next,

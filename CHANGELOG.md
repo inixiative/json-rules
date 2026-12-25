@@ -1,6 +1,6 @@
-## 4.16.5 — a rule with no field name is refused by a lens
+## 4.16.5 — a lens refuses a blank field name
 
-- **`validateRuleInLens` refuses a field rule, a date rule, an array rule or an aggregate whose `field` is empty** (`not_in_lens`), as it refuses any other name the lens doesn't show. It skipped the check, so `{ field: '', operator: 'equals', value: '' }`, which an editor writes for a row nobody finished, was valid, and `toPrisma` compiled it to a filter on a column named `""`. Below a Json column any key is allowed, an empty one too, as before.
+- **`validateRuleInLens` refuses a rule whose `field` is blank** (`not_in_lens`), as it refuses any other name the lens doesn't show. So does the column an aggregate reads, and one an `orderBy` sorts by. It skipped all three, so `{ field: '', operator: 'equals', value: '' }`, which an editor writes for a row nobody finished, was valid, and `toPrisma` compiled it to a filter on a column named `""`. Below a Json column any key is allowed, a blank one too, as before.
 
 ## 4.16.4 — toManyHop is exported
 

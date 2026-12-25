@@ -177,6 +177,26 @@ describe('validateRuleInLens — a blank field name is refused', () => {
     expect(codes({ field: '', arrayOperator: ArrayOperator.notEmpty })).toEqual(['not_in_lens']);
   });
 
+  test('the column an aggregate reads, and one the elements are ordered by', () => {
+    expect(
+      codes({
+        field: 'posts',
+        aggregate: { mode: 'sum', field: '' },
+        operator: Operator.greaterThan,
+        value: 1,
+      }),
+    ).toEqual(['not_in_lens']);
+    expect(
+      codes({
+        field: 'posts',
+        arrayOperator: ArrayOperator.any,
+        orderBy: [{ field: '', dir: 'asc' }],
+        take: 1,
+        condition: { field: 'title', operator: Operator.exists },
+      }),
+    ).toEqual(['not_in_lens']);
+  });
+
   test('inside a Json value, whose keys the lens does not know, it is a key like any other', () => {
     expect(codes({ field: 'meta', arrayOperator: ArrayOperator.any, condition: blank })).toEqual(
       [],

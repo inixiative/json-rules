@@ -71,7 +71,7 @@ const visit = (
       let next: VisitScope = scopes[scopes.length - 1];
       let fieldOk = true;
       let walked: LensPathEnd | null = null;
-      if ('field' in cond && typeof cond.field === 'string' && cond.field !== '') {
+      if ('field' in cond && typeof cond.field === 'string') {
         const step = stepIntoField(policy, scopes, cond.field);
         if ('issue' in step) {
           issues.push({ path: cond.field, ...step.issue });

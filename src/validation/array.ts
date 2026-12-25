@@ -1,11 +1,11 @@
 import { conditionRequired, countRequired, noCompiledForm, unknownOperator } from '../errors';
-import { isRelationEntry } from '../fieldMap/entry';
-import { fieldEntry } from '../fieldMap/walk';
-import { catalogEntry, getValueShape, isOperatorSupportedForTarget } from '../operatorCatalog';
+import { holdsList, isRelationEntry, listItemEntry } from '../fieldMap/entry';
+import { catalogEntry, getValueShape } from '../operatorCatalog';
 import { validateCondition } from './condition';
-import { enterScope, pushIssue, targetSlug } from './context';
+import { enterScope, pushIssue } from './context';
 import { validateGroupStep } from './groupStep';
-import { validateFieldRef } from './ref';
+import { rawWhereTerminalFor } from './rawWhere';
+import { ruleFieldEntry, validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
 
 import { arrayCountsInAStep, validateWindow } from './window';
@@ -36,32 +36,34 @@ export const validateArrayRule = (
   // What the operator reads, as the catalog says: nothing, a predicate per element, or a count of
   // the elements that match.
   const shape = getValueShape(operator, 'array');
-  const inStep = arrayCountsInAStep(rule, context.target);
+  const isPrisma = context.target === 'toPrisma';
+  const isSql = context.target === 'toSql';
+  const held = ruleFieldEntry(rule, context, depth);
+  // SQL, and a rawWhere leaf, test the items of a list column or a Json array.
+  const holdsItems = !held || holdsList(held);
+  const readsItems =
+    shape !== 'none' && holdsItems && (isSql || rawWhereTerminalFor(rule, context, depth) !== null);
+  const inStep = !readsItems && arrayCountsInAStep(rule, context.target);
   if (inStep) validateGroupStep(rule, 'Count operators', path, context, depth);
   // An array a column holds (a scalar list, a Json array) has no Prisma filter over its elements:
   // only its unfiltered emptiness compiles.
-  const held =
-    context.target === 'toPrisma' && typeof rule.field === 'string'
-      ? fieldEntry(rule.field, context.map, context.scopeModels[depth - 1])
-      : undefined;
-  if (held && !isRelationEntry(held) && (shape !== 'none' || rule.filter !== undefined))
+  if (isPrisma && held && !isRelationEntry(held) && shape !== 'none' && !readsItems)
     pushIssue(
       context,
       `${path}.arrayOperator`,
       'unsupported_prisma_array_operator',
       noCompiledForm('toPrisma', `'${operator}' over the array column '${rule.field}'`).message,
     );
-
-  if (!isOperatorSupportedForTarget(operator, 'array', context.target)) {
+  if (isSql && !holdsItems)
     pushIssue(
       context,
       `${path}.arrayOperator`,
-      `unsupported_${targetSlug(context.target)}_array_operator`,
-      `Array operator '${operator}' is not supported by ${context.target}()`,
+      'unsupported_sql_array_operator',
+      noCompiledForm('toSql', `'${operator}' over '${rule.field}'`, 'it is not a list column')
+        .message,
     );
-  }
 
-  // Every rail requires a count and a condition (check, and toPrisma's count step; toSql refuses the operator).
+  // Every rail requires a count and a condition (check, toPrisma's count step, and SQL).
   if (shape === 'count') {
     if (typeof rule.count !== 'number')
       pushIssue(context, `${path}.count`, 'missing_count', countRequired(operator).message);
@@ -90,8 +92,11 @@ export const validateArrayRule = (
       `Array operator '${operator}' does not accept condition`,
     );
   } else {
-    enterScope(context, depth, rule.field, inStep);
+    enterScope(context, depth, rule.field, inStep, readsItems ? listItemEntry(held) : undefined);
+    const { target } = context;
+    if (readsItems) context.target = 'toSql';
     validateCondition(rule.condition, `${path}.condition`, context, depth + 1);
+    context.target = target;
   }
 
   if (shape !== 'count' && rule.count !== undefined)

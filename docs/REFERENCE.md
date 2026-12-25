@@ -544,6 +544,22 @@ bare `path` is always the root row.
 }
 ```
 
+`$` alone is the element itself, for a list of plain values:
+
+```ts
+// some rating is over 5
+{ field: 'ratings', arrayOperator: ArrayOperator.any, condition: { field: '$', operator: Operator.greaterThan, value: 5 } }
+```
+
+Every field and date operator reads it, under every array operator that takes a `condition`, over a
+list column (`Int[]`) or a Json array; `$$` is the element one level out. `check()` and `toSql()`
+run it, and so does `toPrisma()` in [`rawWhere` mode](#postgresql-rawwhere-mode-inixiativeprisma-raw-where);
+Prisma has no filter of its own for it. A date in a Json array compares in `check()` alone. The SQL unnests the list on each row
+(`EXISTS (SELECT 1 FROM unnest(ratings) …)`), which no index serves, so look for one exact item with
+`contains`. A plain value has no fields, so a condition that names one fails in `check()` and is
+refused by both compilers and, on a list column or a tagged one, by a lens. An item is a null, an object or a list where the array holds one,
+and compares as a field holding it does.
+
 A ref deeper than the nesting (`$$.` at the top level, `$$$.` one array deep) throws in
 `check()`, is a `scope_out_of_bounds` issue from `validateRule`, and an error from
 `validateRuleInLens`. A reachable ancestor that lacks the named key fails the comparison
@@ -557,7 +573,8 @@ same visit (a bare path at the root, `$.` inside a relation filter), of exactly 
 no offset. The plan carries a `{ __field }` sentinel that `executePrismaPlan` resolves to
 `prisma.<model>.fields.<column>`; read a plan's where only through it. Anything else throws, and
 `validateRule(rule, { target: 'toPrisma', map, model })` / `describeRule` report it first. Every
-other scope ref (a `$$.` path or any prefixed `field`) is check-only; both compilers throw.
+other scope ref (a `$$.` path or any prefixed `field`) is check-only; both compilers throw. The one
+exception is `field: '$'` in `toSql()` and in a `rawWhere` leaf, compared with a value or a bind.
 
 ### Offsets and Unit Amounts
 
@@ -800,7 +817,7 @@ parents outside the groups where it fails, so childless parents stay in.
 
 ### PostgreSQL `rawWhere` mode (`@inixiative/prisma-raw-where`)
 
-Prisma's generated `where` grammar cannot express regex (`matches`/`notMatches`), `dayIn`/`dayNotIn`, row-level numeric or date offsets, or cross-type column comparisons. On PostgreSQL, opt in via `engineGlobals.set('jsonRules.prismaOptions.rawWhere', runtime)` (where `runtime` is a `RawWhereRuntime` `{ rawWhere, self, isRawWhereClient }` exported by [`@inixiative/prisma-raw-where`](https://github.com/inixiative/prisma-raw-where), or `true` in browsers/tests to compile and validate without executing).
+Prisma's generated `where` grammar cannot express regex (`matches`/`notMatches`), `dayIn`/`dayNotIn`, row-level numeric or date offsets, cross-type column comparisons, or a condition on the items of a list column or a Json array. On PostgreSQL, opt in via `engineGlobals.set('jsonRules.prismaOptions.rawWhere', runtime)` (where `runtime` is a `RawWhereRuntime` `{ rawWhere, self, isRawWhereClient }` exported by [`@inixiative/prisma-raw-where`](https://github.com/inixiative/prisma-raw-where), or `true` in browsers/tests to compile and validate without executing).
 
 When active, `toPrisma` delegates supported single-model leaf gaps to the same SQL builder `toSql` uses, as provenance-checked `{ __rawWhere }` sentinels (built over `RawWhereFragment`). `executePrismaPlan` verifies `isRawWhereClient(client, 'postgres')` and materializes only sentinels emitted in the same JS runtime; cloned or JSON-parsed plans are rejected, and any `__`-prefixed key in rule values is refused by `validateRule` and `toPrisma`.
 
@@ -940,8 +957,8 @@ Every type takes the emptiness and existence operators. The negations, and `in` 
   `?`, and an optional `bind` nobody supplied is no value, not a null to look for.
 - **Two searches have no Prisma form** and throw: a case-insensitive `contains` on a list, and
   `notContains`, `notStartsWith` or `notEndsWith` on text.
-- **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. No rule asks
-  whether some item is greater than a number.
+- **"Has any of"** is an `any` of `contains` rules, and "has all of" an `all` of them. "Has
+  one over 5" is a condition on [the item itself, `$`](#scope-references).
 - **The app must save values of the type it lists.** `check()` reads the row as it is.
 
 ### A value the row doesn't carry
@@ -1281,8 +1298,9 @@ Not every backend supports every rule shape.
 | Field operators | Yes | Most | Yes |
 | `matches` / `notMatches` | Yes | No | Yes |
 | Logical operators | Yes | Yes | Yes |
-| Array `all` / `any` / `none` | Yes | Yes | No |
-| Array `atLeast` / `atMost` / `exactly` | Yes | Yes, with `map` + `model` | No |
+| Array `all` / `any` / `none`, over a relation's rows | Yes | Yes | No |
+| Array `atLeast` / `atMost` / `exactly`, over a relation's rows | Yes | Yes, with `map` + `model` | No |
+| The same over the items of a list column or a Json array (`field: '$'`) | Yes | In `rawWhere` mode | Yes |
 | Array `empty` / `notEmpty` | Yes | Yes | Yes (list and Json columns, not relations) |
 | Aggregate `sum` / `avg`, primitive or object array | Yes | No | Yes |
 | Aggregate `sum` / `avg`, relation list | Yes | Yes, with `map` + `model` | No |
@@ -1293,7 +1311,7 @@ Not every backend supports every rule shape.
 | `path`: a bare root-row column, or `$.` the current element's | Yes (reads the row) | Same model, same visit, exactly the same type, with `equals` / `notEquals` / `lessThan(Equals)` / `greaterThan(Equals)` (a Prisma field reference, resolved by `executePrismaPlan`); anything else throws | Yes (a column; not in a relation filter, not a substring or set operator) |
 | `offset` and unit amounts, value or bind | Yes | Yes | Yes |
 | `offset` and unit amounts, row refs (`$.` or bare) | Yes | No | Yes (not a date offset's) |
-| `$$.` scope refs and `$`-prefixed `field` | Yes | No | No |
+| `$$.` scope refs and `$.`-prefixed `field` | Yes | No | No |
 
 ### NULL Semantics
 
@@ -1355,13 +1373,13 @@ raises `"is not a valid date"` in `check()`, and as a rule value it throws on ev
 - count-based and aggregate relation operators require `{ map, model }`
 - aggregate rules on JSON/native stored arrays are not supported by Prisma; use `toSql()` or `check()` for those
 - an aggregate rule compared against a column (`path`) is refused: Prisma computes the aggregate in a `groupBy`, whose `having` can't read the parent row
-- element conditions (`all` / `any` / `none` / counts) over a scalar list or a Json array are not supported by Prisma; test a list's membership with `contains`
+- element conditions (`all` / `any` / `none` / counts) over a scalar list or a Json array need `rawWhere` mode; without it, test a list's membership with `contains`
 - a field path through a to-many relation (`posts.title`) is an error on both compilers; compare its rows with an array rule on `posts`
 - Prisma loads a NULL scalar-list column as `[]`, so `check()` over Prisma-loaded rows reads it as an empty list while the compilers read NULL; a list Prisma writes is never NULL, so this only matters for rows written outside Prisma
 
 ### SQL Limitations
 
-- complex array element operators are not supported in `toSql()` output (`toWhereSql()`
+- array operators over a relation's rows are not supported in `toSql()` output (`toWhereSql()`
   compiles `any` / `all` / `none` / `empty` / `notEmpty` over a to-many relation as uncorrelated
   `<key> IN (SELECT …)` / `IS NOT TRUE` subqueries when named in `tables`, or joined `notEmpty` /
   `any` when absent):
@@ -1488,7 +1506,7 @@ getOperatorsForKind('Int', 'toPrisma');
 getOperatorsForKind('String', 'check', { positive: 'strict' }); // omits operators that hold on missing values
 getOperatorsForKind('String', 'check', { positive: 'guardedExclusions' }); // the same, plus notEquals and notIn, which need an exists beside them
 
-getArrayOperators('toSql'); // ['empty', 'notEmpty']
+getArrayOperators('toSql'); // ['all', 'any', 'none', 'atLeast', …, 'empty', 'notEmpty']
 getAggregateOperators(); // ['equals', 'notEquals', 'lessThan', …, 'notBetween', 'exists', 'notExists']
 aggregateModesForKind('Int', { compiled: true }); // ['sum', 'avg']
 isCompiledAggregateMode('pick'); // false
@@ -1519,6 +1537,7 @@ To ask whether a whole rule runs on a target (windows, scope refs and operators 
 import { parseScopeRef, readScopeRef } from '@inixiative/json-rules';
 
 parseScopeRef('$$.maxQty'); // { depth: 2, path: 'maxQty' }
+parseScopeRef('$'); // { depth: 1, path: '' }: the element itself
 parseScopeRef('maxQty'); // null: a bare ref
 
 // scopes run outermost first; `$.` is the last, `$$.` the one before it

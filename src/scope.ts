@@ -2,13 +2,20 @@ export type Scopes = readonly unknown[];
 
 export type ScopeRef = { depth: number; path: string };
 
-const SCOPE_REF = /^(\$+)\.(.*)$/;
+const SCOPE_REF = /^(\$+)(?:\.(.*))?$/;
 
-/** A `$`-prefixed ref's depth (one per `$`) and the path after it; `null` for a bare ref. */
+/** The item a condition is checked on, itself. */
+export const ITEM = '$';
+
+/** Whether a ref names a scope itself (`$`, `$$`), not a key in it (`$.name`; `$.` reads the key `''`). */
+export const isWholeScope = (ref: string): boolean => /^\$+$/.test(ref);
+
+/** A `$`-prefixed ref's depth (one per `$`) and the path after it, `''` where it has none (`$` is
+ *  the item itself); `null` for a bare ref. */
 export const parseScopeRef = (ref: string): ScopeRef | null => {
   if (ref.charCodeAt(0) !== 36) return null;
   const match = SCOPE_REF.exec(ref);
-  return match ? { depth: match[1].length, path: match[2] } : null;
+  return match ? { depth: match[1].length, path: match[2] ?? '' } : null;
 };
 
 /** The scope and path a ref names where a bare one reads the innermost row, as a `field` does. */
@@ -86,6 +93,7 @@ export const readOwnPath = (root: unknown, path: string): unknown =>
 export const readField = (ref: string, scopes: Scopes): unknown => {
   const target = readScopeRef(ref, scopes);
   if ('outOfBounds' in target) throw new Error(target.outOfBounds);
+  if (target.path === '' && isWholeScope(ref)) return target.scope;
   return readOwnPath(target.scope, target.path);
 };
 

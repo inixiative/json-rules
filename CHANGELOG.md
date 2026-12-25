@@ -1,3 +1,14 @@
+## 4.16.2 — a condition on a list's items
+
+- **`$` names the item itself in an array rule's `condition`,** for a list of plain values: `{ field: 'ratings', arrayOperator: 'any', condition: { field: '$', operator: 'greaterThan', value: 5 } }`. It takes every field operator, on a list column (`Int[]`) or a Json array, tagged or not, and every date operator: on a `DateTime[]` or `String[]` column everywhere, in a Json array in `check()` alone.
+- **`toSql` compiles `all`, `any`, `none`, `atLeast`, `atMost` and `exactly` over a list's items,** as `EXISTS` or a count over the unnested list. It threw on all six. Over a relation it still throws.
+- **`toPrisma` compiles the same six over a list's items in `rawWhere` mode.** Without it they still throw: Prisma has no filter for them.
+- **`getArrayOperators('toSql')` lists those six.** `validateRule` says where one doesn't compile.
+- **`check()` runs a constant `condition` on a list of plain values:** `atLeast 2` with `condition: true` counts them. It refused, so a rule could pass before `simplifyCondition` and fail after. A condition that names a field of a plain value is still refused.
+- **An aggregate over a single value is refused** by `toSql` and `validateRule`. It compiled, and Postgres failed on it.
+- **A lens refuses a field named inside a list column's condition.** It read the name as the parent row's.
+- **A field literally named `$` is written `["$"]`.** The bare name is the item: `parseScopeRef('$')` gives `{ depth: 1, path: '' }`, where it gave `null`.
+
 ## 4.16.1 — a misspelled lens is refused
 
 A lens with a typo in it used to pass, or run, and hide nothing.

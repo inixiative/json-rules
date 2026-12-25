@@ -12,7 +12,7 @@ import {
   OPPOSITE_OPERATORS,
 } from './operatorCatalog';
 import { fieldScopeRef, parseScopeRef, readPath, type Scopes } from './scope';
-import { allOf, anyOf, conditionShape, leafSources } from './traverse';
+import { allOf, anyOf, conditionShape, leafSources, readsInsideItem } from './traverse';
 import type {
   Condition,
   DateRule,
@@ -55,8 +55,15 @@ const presence = (leaf: Node, operator: 'exists' | 'notExists'): Condition =>
 const sameRowColumn = (leaf: Node): string | null => {
   if (typeof leaf.path !== 'string' || leaf.path === '') return null;
   const ref = fieldScopeRef(leaf.path);
-  return ref.depth === 1 ? ref.path : null;
+  if (ref.depth > 1) return null;
+  return ref.path === '' ? leaf.path : ref.path;
 };
+
+// why: an item of a Json list may be of any type, where an operator's opposite is not its complement.
+const negateItem = (condition: Condition, settle: Settle, depth: number): Condition =>
+  typeof condition === 'boolean' || readsInsideItem(condition)
+    ? negate(condition, settle, depth)
+    : { if: condition, then: false };
 
 const negateLeaf = (node: Node, settle: Settle, depth: number): Condition => {
   const leaf = settle(node, depth);
@@ -115,7 +122,7 @@ const negateLeaf = (node: Node, settle: Settle, depth: number): Condition => {
         return {
           ...leaf,
           arrayOperator: ArrayOperator.any,
-          condition: negate(leaf.condition as Condition, settle, depth + 1),
+          condition: negateItem(leaf.condition as Condition, settle, depth + 1),
         } as Condition;
       case ArrayOperator.empty:
         return { ...leaf, arrayOperator: ArrayOperator.notEmpty } as Condition;
@@ -248,7 +255,7 @@ export const settleIn = ({
         const scoped = parseScopeRef(ref);
         if (!scoped) return readPath(ref, scopes) ?? null;
         if (scoped.depth <= depth) return UNREAD;
-        return readPath(`${'$'.repeat(scoped.depth - depth)}.${scoped.path}`, scopes) ?? null;
+        return readPath(ref.slice(depth), scopes) ?? null;
       },
     }),
   );

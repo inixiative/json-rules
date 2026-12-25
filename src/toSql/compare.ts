@@ -1,4 +1,9 @@
-import { type Comparator, comparatorOf, NEGATED_OPERATORS } from '../operatorCatalog';
+import {
+  type Comparator,
+  comparatorOf,
+  NEGATED_OPERATORS,
+  type OperatorFamily,
+} from '../operatorCatalog';
 import { nextParam } from './params';
 import type { BuilderState } from './types';
 import { isMissing, type ResolvedRhs } from './valueSource';
@@ -17,11 +22,11 @@ const SQL_COMPARATOR: Record<Comparator, string> = {
   equals: '=',
 };
 
-/** An ordered comparison's SQL symbol and whether it negates (keeps NULL); undefined for any
+/** An ordered or counting comparison's SQL symbol and whether it negates (keeps NULL); undefined for any
  *  other operator. */
 export const orderedSql = (
   operator: string,
-  family: 'field' | 'date',
+  family: OperatorFamily,
 ): { symbol: string; negated: boolean } | undefined => {
   const comparator = comparatorOf(operator, family);
   return comparator

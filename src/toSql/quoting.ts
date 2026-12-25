@@ -22,6 +22,10 @@ const jsonStep = (key: string, asText: boolean): string => {
 export const jsonPathSql = (json: string, keys: readonly string[], jsonb = false): string =>
   json + keys.map((key, index) => jsonStep(key, !jsonb && index === keys.length - 1)).join('');
 
+/** The JSONB `json` for a function that reads an array: NULL, so no items, for any other value. */
+export const jsonArraySql = (json: string): string =>
+  `(CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} END)`;
+
 /**
  * A path as SQL: its column, then any JSON sub-path (`jsonPathSql`).
  *

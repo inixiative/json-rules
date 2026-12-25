@@ -1,8 +1,10 @@
 import { isPlainObject } from 'es-toolkit';
+import { noCompiledForm } from '../errors';
+import { holdsList, isRelationEntry } from '../fieldMap/entry';
 import { validateCondition } from './condition';
 import { enterScope, pushIssue, refuseUnknownKeys } from './context';
 import { validateAggregateStep } from './groupStep';
-import { validateFieldRef } from './ref';
+import { ruleFieldEntry, validateFieldRef } from './ref';
 import type { ValidationContext } from './types';
 import { validateWindow } from './window';
 
@@ -18,6 +20,15 @@ export const validateAggregateReads = (
   validateAggregateStep(rule, path, context, depth);
   validateWindow(rule, path, context, depth);
   validateFieldRef(rule, 'Aggregate rule requires a string field', path, context, depth);
+
+  const entry = ruleFieldEntry(rule, context, depth);
+  if (context.target === 'toSql' && entry && !isRelationEntry(entry) && !holdsList(entry))
+    pushIssue(
+      context,
+      `${path}.field`,
+      'unsupported_sql_aggregate_field',
+      noCompiledForm('toSql', `An aggregate over '${rule.field}'`, 'it is not a list').message,
+    );
 
   const { aggregate, condition } = rule;
   const at = `${path}.aggregate`;

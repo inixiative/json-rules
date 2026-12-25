@@ -2,6 +2,7 @@ import { isPlainObject } from 'es-toolkit';
 import { normalizeBooleanArms } from './algebra';
 import { isDateExpr, rollingExpr, rollingShift } from './dateExpr';
 import { isCalendarUnit } from './operatorCatalog';
+import { fieldScopeRef, ITEM } from './scope';
 import type {
   AggregateRule,
   All,
@@ -91,6 +92,18 @@ export const someCondition = <S = undefined>(
   );
   return found;
 };
+
+/** Whether a condition reads inside the item it is checked on, which a plain value has nothing for;
+ *  `$` reads the item itself. */
+export const readsInsideItem = (condition: Condition): boolean =>
+  someCondition(
+    condition,
+    (node) =>
+      !isLogicalNode(node) &&
+      (typeof node.field !== 'string' ||
+        (node.field !== ITEM && fieldScopeRef(node.field).depth === 1)),
+    () => false,
+  );
 
 // Rewrite twin. `rewrite` sees a shallow clone before its children rebuild (pre-order, so a
 // substitution's own children are still walked); `after` sees it once they have (to wrap it

@@ -2,7 +2,8 @@ import { isValid } from 'date-fns';
 import { clockFloorProblem, writtenOffset } from '../clock';
 import { parseDateValue } from '../date';
 import { DEFAULT_ZONE, isDateExpr } from '../dateExpr';
-import { rangeExprRequired, unknownOperator } from '../errors';
+import { noCompiledForm, rangeExprRequired, unknownOperator } from '../errors';
+import { entryShape } from '../fieldMap/shape';
 import { isOrderedValue } from '../number';
 import {
   catalogEntry,
@@ -17,6 +18,7 @@ import {
   canRawWhereDateField,
 } from '../toPrisma/rawWhere/capabilities';
 import type { RawWhereTerminal } from '../toPrisma/rawWhere/terminal';
+import { readsDate } from '../toSql/date';
 import type { DateRule } from '../types';
 import { pushIssue, targetSlug } from './context';
 import { validateDateExpr } from './dateExpr';
@@ -57,6 +59,15 @@ export const validateDateRule = (
       `${path}.dateOperator`,
       `unsupported_${targetSlug(context.target)}_date_operator`,
       `Date operator '${operator}' is not supported by ${context.target}()`,
+    );
+
+  const item = context.itemScopes[depth - 1];
+  if (context.target === 'toSql' && item && !readsDate(entryShape(item)))
+    pushIssue(
+      context,
+      `${path}.dateOperator`,
+      'unsupported_sql_date_operator',
+      noCompiledForm('toSql', "A date rule on '$'", 'it is not a date column').message,
     );
 
   const comparesColumn = comparatorOf(operator, 'date') !== undefined;

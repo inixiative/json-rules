@@ -116,7 +116,7 @@ describe('validateRule', () => {
     expect(result.errors.map((error) => error.code)).toContain('unsupported_prisma_path');
   });
 
-  test('rejects sql-incompatible array operators', () => {
+  test("rejects a condition on an item's fields for sql", () => {
     const result = validateRule(
       {
         field: 'orders',
@@ -127,7 +127,7 @@ describe('validateRule', () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(result.errors[0]?.code).toBe('unsupported_sql_array_operator');
+    expect(result.errors[0]?.code).toBe('unsupported_sql_field');
   });
 
   test('assertValidRule throws a readable error', () => {

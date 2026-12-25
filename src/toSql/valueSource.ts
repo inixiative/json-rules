@@ -1,5 +1,6 @@
 import { resolveDateConfig } from '../date';
 import type { ResolvedDateConfig } from '../dateExpr';
+import { noCompiledForm } from '../errors';
 import type { FieldShape } from '../fieldMap/shape';
 import { checkOnlyScopeRef, fieldScopeRef } from '../scope';
 import type { ValueSourceFields } from '../types';
@@ -26,7 +27,8 @@ export const isMissing = (rhs: ResolvedRhs): boolean =>
  *  and `$.` read the same row. */
 const resolveRef = (ref: string, state: BuilderState): ResolvedRhs => {
   const scoped = fieldScopeRef(ref);
-  if (scoped.depth > 1) throw new Error(checkOnlyScopeRef(ref, 'toSql'));
+  if (state.item) throw noCompiledForm('toSql', `A list item compared with '${ref}', read per row`);
+  if (scoped.depth > 1 || scoped.path === '') throw new Error(checkOnlyScopeRef(ref, 'toSql'));
   const column = resolveField(scoped.path, state);
   if (column.shape === 'relation')
     throw new Error(`'${ref}' is a relation; a value ref reads a column`);

@@ -18,7 +18,7 @@ import {
   type FieldKind,
 } from './operatorCatalog';
 import { readField, readOwnPath, type Scopes } from './scope';
-import { conditionShape, visitCondition } from './traverse';
+import { conditionShape, readsInsideItem, visitCondition } from './traverse';
 import type {
   Absent,
   AggregateRule,
@@ -312,9 +312,9 @@ const checkArray = (condition: ArrayRule, opts: EvalOptions): boolean | string =
   let failures = 0;
 
   if (elementwise && itemCondition !== undefined) {
-    if (arrayValue.length > 0 && arrayValue.every(isPrimitive))
+    if (arrayValue.length > 0 && arrayValue.every(isPrimitive) && readsInsideItem(itemCondition))
       return getError(
-        `contains only primitive values; use 'in' or 'contains' instead of array operators on primitive arrays`,
+        `contains only primitive values, which have no fields; '$' names the item itself`,
       );
 
     const results = arrayValue.map((item) =>

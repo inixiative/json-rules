@@ -1,12 +1,13 @@
 import { fieldShape, isJsonShape } from '../../fieldMap/shape';
 import type { LensFieldMap } from '../../fieldMap/types';
 import { type MapHop, walkWith } from '../../fieldMap/walk';
-import { EQUALITY_OPERATORS, NEGATED_OPERATORS } from '../../operatorCatalog';
+import { EQUALITY_OPERATORS, holdsForEmpty, NEGATED_OPERATORS } from '../../operatorCatalog';
+import { buildArrayRule as buildSqlArrayRule } from '../../toSql/array';
 import { buildDateRule as buildSqlDateRule } from '../../toSql/date';
 import { buildFieldRule as buildSqlFieldRule } from '../../toSql/field';
 import type { BuilderState } from '../../toSql/types';
 import { mapLeafSources } from '../../traverse';
-import type { DateRule, Rule } from '../../types';
+import type { ArrayRule, DateRule, Rule } from '../../types';
 import { hasPath } from '../../valueSource';
 import { isNestedScope } from '../columnRef';
 import { orWhere, overFetch } from '../logical';
@@ -31,7 +32,7 @@ const wrapHops = (
   return keepAbsentHops ? orWhere([nested, ...hopArms(field, options)]) : nested;
 };
 
-const compileRawWhereLeaf = <R extends Rule | DateRule>(
+const compileRawWhereLeaf = <R extends Rule | DateRule | (ArrayRule & { field: string })>(
   rule: R,
   options: ToPrismaOptions | undefined,
   keepAbsentHops: boolean,
@@ -61,8 +62,7 @@ const compileRawWhereLeaf = <R extends Rule | DateRule>(
   }) as R;
   if (!pathsValid) return null;
 
-  assertNoReservedKeys(rule.value);
-  assertNoReservedKeys(rule.offset);
+  assertNoReservedKeys(rule);
 
   const payload = buildRawWherePayload(map, terminal, options, localRule, (state) =>
     render(localRule, state),
@@ -93,3 +93,10 @@ export const tryRawWhereDateRule = (
     NEGATED_OPERATORS.includes(rule.dateOperator),
     buildSqlDateRule,
   );
+
+/** Compile a condition on the items of a list column or a Json array to `{ __rawWhere }` when
+ *  PostgreSQL rawWhere is enabled. An absent hop reads as no items. */
+export const tryRawWhereArrayRule = (
+  rule: ArrayRule & { field: string },
+  options?: ToPrismaOptions,
+): PrismaWhere | null => compileRawWhereLeaf(rule, options, holdsForEmpty(rule), buildSqlArrayRule);

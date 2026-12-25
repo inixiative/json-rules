@@ -1,6 +1,6 @@
-import { unrecognizedCondition } from '../errors';
+import { noCompiledForm, unrecognizedCondition } from '../errors';
 import { refuseRelationsValue } from '../fieldMap/shape';
-import { rejectScopedField } from '../scope';
+import { ITEM, rejectScopedField } from '../scope';
 import { conditionShape } from '../traverse';
 import type { Condition } from '../types';
 import { buildAggregateRule } from './aggregate';
@@ -38,13 +38,21 @@ const compileLeaf = (
   return sql;
 };
 
+// why: a field of an item has no declared type, so only the item itself compiles.
+const requireItemField = (condition: object): void => {
+  if (!('field' in condition) || condition.field === ITEM) return;
+  rejectScopedField(condition, 'toSql');
+  throw noCompiledForm('toSql', `'${condition.field}', a field of a list item,`);
+};
+
 export const buildCondition = (condition: Condition, state: BuilderState): string => {
   if (typeof condition === 'boolean') {
     return condition ? 'TRUE' : 'FALSE';
   }
   const shape = conditionShape(condition);
   if (!shape) throw unrecognizedCondition(condition);
-  rejectScopedField(condition, 'toSql');
+  if (state.item) requireItemField(condition);
+  else rejectScopedField(condition, 'toSql');
 
   const field =
     'field' in condition && typeof condition.field === 'string' ? condition.field : undefined;

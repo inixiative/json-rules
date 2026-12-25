@@ -1,4 +1,4 @@
-import { type JsonTag, jsonTagOf, own, parseJsonType } from '@inixiative/field-map';
+import { jsonTagOf, own, parseJsonType } from '@inixiative/field-map';
 import { isPlainObject } from 'es-toolkit';
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { asksForNullItem, isExistenceTest } from '../field';
@@ -7,7 +7,7 @@ import type { FieldMapSet } from '../fieldMap/types';
 import { type MapStep, type MapVisit, walkMaps } from '../fieldMap/walk';
 import { Operator } from '../operator';
 import { FieldKind, type RuleTarget } from '../operatorCatalog';
-import { canonicalPath, formatPathSegments, pathSegments } from '../scope';
+import { canonicalPath, formatPathSegments, ITEM, pathSegments } from '../scope';
 import { conditionShape, conjuncts, mapCondition } from '../traverse';
 import type { Condition, DateRule, Rule } from '../types';
 import type { ValidationIssue } from '../validation';
@@ -16,8 +16,9 @@ import { markJsonRule } from './jsonMark';
 
 type Maps = FieldMapSet['maps'];
 
-/** The model a rule reads, and what the `equals` rules beside it, or around it, hold each field to. */
-type Scope = { visit: MapVisit; held: ReadonlyMap<string, string> };
+/** The model a rule reads, and what the `equals` rules beside it, or around it, hold each field to.
+ *  `item`: inside a list, what each item holds; null when that isn't known. */
+type Scope = { visit: MapVisit; held: ReadonlyMap<string, string>; item?: JsonHolds | null };
 
 /**
  * Reads each rule on a tagged Json column by the type its rows hold: the tag's own, or the one the
@@ -40,9 +41,10 @@ export const typeJsonRules = (
       rewrite: (node, scope) => {
         if (!['field', 'date'].includes(conditionShape(node) as string)) return node;
         const rule = node as unknown as Rule | DateRule;
-        const step = lastStep(rule.field, scope.visit, maps);
-        const tag = step?.entry?.kind === 'scalar' ? jsonTagOf(step.entry) : null;
-        const type = step && tag && typeOfRows(tag, step, rule.field, scope.held, maps);
+        const inList = scope.item !== undefined;
+        if (inList && rule.field !== ITEM) return node;
+        const step = inList ? null : lastStep(rule.field, scope.visit, maps);
+        const type = scope.item ?? jsonHolds(step, rule.field, scope.held, maps);
         const nullItem = 'operator' in rule && asksForNullItem(rule, rule.value);
         if (!type) {
           // check() finds a null item in the row; a database is asked for one only where a type allows it.
@@ -74,10 +76,12 @@ export const typeJsonRules = (
           issues.push({ path: rule.field, code: 'unsupported_target', message: problem });
         return markJsonRule(node, type.isList ? 'list' : 'value');
       },
-      arms: (node, { visit, held }) => ({ visit, held: heldBeside(node as Condition, held) }),
-      below: (node, { visit }) => {
-        const next = lastStep(node.field, visit, maps)?.next;
-        return next ? { visit: next, held: new Map() } : false;
+      arms: (node, scope) => ({ ...scope, held: heldBeside(node as Condition, scope.held) }),
+      below: (node, { visit, held, item }) => {
+        const step = item === undefined ? lastStep(node.field, visit, maps) : null;
+        if (step?.next) return { visit: step.next, held: new Map() };
+        const list = jsonHolds(step, node.field as string, held, maps);
+        return { visit, held: new Map(), item: list?.isList ? { ...list, isList: false } : null };
       },
     },
     { visit: from, held: new Map() },
@@ -97,14 +101,17 @@ const lastStep = (field: unknown, visit: MapVisit, maps: Maps): MapStep | null =
 const leavesMaps = (field: string, visit: MapVisit, maps: Maps): boolean =>
   [...walkMaps(maps, visit, field)].some(({ at }) => !own(maps, at.mapName));
 
-const typeOfRows = (
-  tag: JsonTag,
-  { at, field }: MapStep,
+/** What the tagged Json column a path ends on holds in the rows read; null when that isn't known. */
+const jsonHolds = (
+  step: MapStep | null,
   path: string,
   held: Scope['held'],
   maps: Maps,
 ): JsonHolds | null => {
+  const tag = step?.entry?.kind === 'scalar' ? jsonTagOf(step.entry) : null;
+  if (!step || !tag) return null;
   if ('type' in tag) return tag;
+  const { at, field } = step;
   const key = held.get(formatPathSegments([...pathSegments(path).slice(0, -1), tag.typeBy]));
   const types = own(own(own(maps, at.mapName)?.jsonTypes, at.modelName), field);
   const name = key === undefined ? undefined : own(types, key);

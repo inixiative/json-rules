@@ -1,5 +1,5 @@
 import type { PrismaProvider } from '../engineGlobals';
-import type { FieldMapSet, LensFieldMap } from '../fieldMap/types';
+import type { FieldMapEntry, FieldMapSet, LensFieldMap } from '../fieldMap/types';
 import type { RuleTarget } from '../operatorCatalog';
 import type { Positive } from '../types';
 
@@ -43,6 +43,8 @@ export type ValidationContext = {
   scopeModels: (string | undefined)[];
   /** Whether each scope sits inside a counting step (a count or relation aggregate condition). */
   stepScopes: boolean[];
+  /** The item each scope is, where it is one of a list SQL unnests. */
+  itemScopes: (FieldMapEntry | undefined)[];
   rowKey?: string;
   /** Whether PostgreSQL `rawWhere` mode is enabled for `target === 'toPrisma'`. */
   rawWhere: boolean;

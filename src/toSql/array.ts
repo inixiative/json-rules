@@ -1,9 +1,23 @@
-import { fieldlessArrayError, unknownOperator, windowUnsupported } from '../errors';
+import {
+  conditionRequired,
+  countRequired,
+  fieldlessArrayError,
+  unknownOperator,
+  windowUnsupported,
+} from '../errors';
+import { listItemEntry } from '../fieldMap/entry';
+import type { FieldMapEntry } from '../fieldMap/types';
+import { arrayFitViolation } from '../lens/fieldFit';
 import { ArrayOperator } from '../operator';
+import { ITEM } from '../scope';
 import type { ArrayRule } from '../types';
 import { hasWindow } from '../window';
+import { orderedSql } from './compare';
 import { emptinessSql } from './emptiness';
 import { resolveField, resolveFieldSql } from './join';
+import { nextParam } from './params';
+import { jsonArraySql } from './quoting';
+import { buildCondition } from './recurse';
 import type { BuilderState } from './types';
 import { walkField } from './walk';
 
@@ -18,6 +32,9 @@ export const buildArrayRule = (rule: ArrayRule, state: BuilderState): string => 
     throw new Error(
       `Field '${rule.field}' is a relation — relation arrays are not supported in SQL; use toPrisma().`,
     );
+
+  const misfit = entry && arrayFitViolation(rule.field, rule.arrayOperator, entry);
+  if (misfit) throw new Error(`toSql: ${misfit.message}`);
 
   switch (rule.arrayOperator) {
     case ArrayOperator.empty:
@@ -39,12 +56,43 @@ export const buildArrayRule = (rule: ArrayRule, state: BuilderState): string => 
     case ArrayOperator.atLeast:
     case ArrayOperator.atMost:
     case ArrayOperator.exactly:
-      throw new Error(
-        `Array operator '${rule.arrayOperator}' with conditions is not supported in SQL. ` +
-          'Use application-level filtering for complex array operations.',
-      );
+      return itemsSql(rule, rule.field, entry, state);
 
     default:
       throw unknownOperator((rule as ArrayRule).arrayOperator, 'array');
   }
+};
+
+/** A condition on the items themselves (`$`), over the rows a list column or a Json array unnests to.
+ *  A Json value that isn't an array has none, as with emptiness. */
+const itemsSql = (
+  rule: ArrayRule,
+  field: string,
+  entry: FieldMapEntry | undefined,
+  state: BuilderState,
+): string => {
+  const { arrayOperator, condition, count } = rule;
+  if (condition === undefined) throw conditionRequired(arrayOperator);
+  const isNative = entry?.isList === true;
+  const list = resolveFieldSql(field, state, { jsonb: !isNative });
+  const rows = isNative ? `unnest(${list})` : `jsonb_array_elements(${jsonArraySql(list)})`;
+  const items = `${rows} AS item(value)`;
+  const outer = state.item;
+  state.item = {
+    kind: 'direct',
+    hops: [],
+    entry: listItemEntry(entry),
+    model: '',
+    column: ITEM,
+  };
+  const matches = buildCondition(condition, state);
+  state.item = outer;
+
+  const some = (where: string): string => `EXISTS (SELECT 1 FROM ${items} WHERE ${where})`;
+  if (arrayOperator === ArrayOperator.any) return some(matches);
+  if (arrayOperator === ArrayOperator.none) return `NOT ${some(matches)}`;
+  // An item the condition reads as NULL doesn't match.
+  if (arrayOperator === ArrayOperator.all) return `NOT ${some(`(${matches}) IS NOT TRUE`)}`;
+  if (count === undefined) throw countRequired(arrayOperator);
+  return `(SELECT COUNT(*) FROM ${items} WHERE ${matches}) ${orderedSql(arrayOperator, 'array')?.symbol} ${nextParam(state, count)}`;
 };

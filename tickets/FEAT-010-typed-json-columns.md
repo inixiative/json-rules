@@ -24,9 +24,18 @@ things should be really straightforward."
   25 ms as `equals` and 0.7 ms as `gte: 93, lte: 93`.
 - **No index settings in the tag.** An index is an `@@index` line in the schema.
 
+## Conditions on an item (4.16.1)
+
+Aron, 2026-12-24: "I think plain dollar for the item itself seems totally fine." `field: '$'` in an
+array rule's `condition` is the item, on a Json list and a native one. It follows from `$.name`, and a
+rule that forgets its `field` is still an error, which leaving `field` out would have lost. Prisma has no
+filter for it, so `toPrisma` sends it through `rawWhere` (Aron: "For the things that we can't do in
+Prisma, we should be using Prisma Raw, no?").
+
 ## Not built
 
-- Searching a list for null. A first version had it: about 80 lines, and most of its review bugs.
+- An item compared with another column (`{ field: '$', operator: 'equals', path: 'age' }`) in the
+  database. `check()` runs it. The unnested list sits in a subquery on the row, so raw SQL can read the
+  row's other columns. Aron, 2026-12-24: "we can come back to that later."
 - Checking `jsonTypes` in `validateFieldMaps`. A type JSON doesn't hold throws when a rule uses it.
-- Whether some item of a list is greater than a number.
 - Dates compared in the database. That needs one stored format the app holds every write to.

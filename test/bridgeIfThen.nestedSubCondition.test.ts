@@ -112,7 +112,7 @@ describe('bridge nested inside arrayRule.condition under if/then — toPrisma', 
 });
 
 describe('bridge nested inside arrayRule.condition under if/then — toSql', () => {
-  // Note: toSql throws on `any`-with-condition (NON_SQL_TARGETS in operator catalog).
+  // Note: toSql throws on an array rule over a relation's rows.
   // The guard must detect the bridge in the if-clause BEFORE recursing into the
   // unsupported arrayRule — otherwise we hit the throw instead of over-fetching.
   it('bridge in `if` arrayRule.condition → TRUE (guard catches before throw)', () => {

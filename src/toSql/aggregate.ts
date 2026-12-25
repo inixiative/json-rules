@@ -1,4 +1,10 @@
-import { aggregateModeNotCompiled, unknownAggregateMode, windowUnsupported } from '../errors';
+import {
+  aggregateModeNotCompiled,
+  noCompiledForm,
+  unknownAggregateMode,
+  windowUnsupported,
+} from '../errors';
+import { holdsList } from '../fieldMap/entry';
 import { fieldShape } from '../fieldMap/shape';
 import { AGGREGATE_MODES, isCompiledAggregateMode } from '../operatorCatalog';
 import { fieldSegments } from '../scope';
@@ -6,7 +12,7 @@ import type { AggregateRule, Rule } from '../types';
 import { hasWindow, isNullOverNoValues } from '../window';
 import { buildFieldRule } from './field';
 import { resolveFieldSql } from './join';
-import { jsonPathSql } from './quoting';
+import { jsonArraySql, jsonPathSql } from './quoting';
 import type { BuilderState } from './types';
 import { walkField } from './walk';
 
@@ -50,6 +56,9 @@ const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): strin
     );
   }
 
+  if (entry && !holdsList(entry))
+    throw noCompiledForm('toSql', `An aggregate over '${rule.field}'`, 'it is not a list');
+
   const itemPath = itemField ? fieldSegments(itemField) : [];
   if (itemPath.length > 1) {
     throw new Error(
@@ -62,7 +71,7 @@ const buildAggregateSubquery = (rule: AggregateRule, state: BuilderState): strin
   // Json value that is not an array — JSON null among them — has no elements, as check() reads
   // a null array.
   const read = resolveFieldSql(rule.field, state, { jsonb: !isNative });
-  const field = isNative ? read : `(CASE WHEN jsonb_typeof(${read}) = 'array' THEN ${read} END)`;
+  const field = isNative ? read : jsonArraySql(read);
 
   if (isNative) {
     if (itemField) {

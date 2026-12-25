@@ -13,6 +13,9 @@ model User {
   createdAt DateTime?
   meta      Json?
   tags      String[]
+  scores    Int[]
+  days      DateTime[]
+  roles     Role[]
   role      Role?
   orgId     Int?
   org       Org?      @relation(fields: [orgId], references: [id])

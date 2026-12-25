@@ -16,6 +16,7 @@ import {
   type RawWhereRuntime,
   toPrisma,
   toSql,
+  validateRule,
 } from '../index';
 import { PrismaClient } from './rails/generated/client';
 import { map, NOW } from './rails/harness';
@@ -153,6 +154,33 @@ describe.skipIf(!rawWhereModule)(
 
       return prismaIds;
     };
+
+    test('a condition on the items of a list, at the root, behind a to-one hop and in a relation', async () => {
+      const over = (field: string, arrayOperator: string, condition: unknown, count?: number) =>
+        ({
+          field,
+          arrayOperator,
+          condition,
+          ...(count === undefined ? {} : { count }),
+        }) as Condition;
+      const startsWithB = { field: '$', operator: 'startsWith', value: 'b' };
+      const present = { field: '$', operator: 'exists' };
+      const cases: Array<[Condition, number[], boolean?]> = [
+        [over('tags', 'any', startsWithB), [1]],
+        [over('tags', 'none', startsWithB), [2, 3, 4, 5]],
+        [over('tags', 'all', startsWithB), [2, 3, 5]],
+        [over('tags', 'atLeast', present, 2), [1, 4]],
+        [over('meta.list', 'any', { field: '$', operator: 'equals', value: 'Beta' }), [1]],
+        [over('org.settings.list', 'none', present), [1, 2, 3, 4, 5]],
+        [over('org.users', 'any', over('tags', 'any', startsWithB)), [1], false],
+        [over('org.users', 'none', over('tags', 'any', startsWithB)), [2, 3, 4, 5], false],
+        [{ if: over('tags', 'any', startsWithB), then: false }, [2, 3, 4, 5]],
+      ];
+      for (const [rule, ids, sqlSupported = true] of cases) {
+        expect(await expectAllRailsAgree(rule, { sqlSupported })).toEqual(ids);
+        expect(validateRule(rule, { target: 'toPrisma', map, model: 'User' }).ok).toBe(true);
+      }
+    });
 
     test('matches / notMatches at root, case-insensitive, behind optional to-one hop, and under boolean combinators', async () => {
       expect(

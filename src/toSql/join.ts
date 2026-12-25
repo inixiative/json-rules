@@ -3,7 +3,7 @@ import { pastScalarError, toManyHopError } from '../errors';
 import { type FieldShape, fieldShape } from '../fieldMap/shape';
 import type { FieldMapEntry, LensFieldMap } from '../fieldMap/types';
 import { columnSegments, forwardFkColumns, type MapHop, toManyHop } from '../fieldMap/walk';
-import { fieldSegments } from '../scope';
+import { fieldSegments, ITEM } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { escapeIdentifier } from './escape';
 import { quoteField } from './quoting';
@@ -44,6 +44,7 @@ export const resolveField = (
       shape: segments.length > 1 ? 'json-path' : 'unknown',
     };
   };
+  if (field === ITEM && state.item) return valueSql('item.value', fieldShape(state.item), jsonb);
   if (!state.map || !state.currentModel || !state.currentAlias) return asWritten();
   const { walk } = walkFieldUnwrappingForwardFk(field, state);
   if (!walk) return asWritten();
@@ -77,10 +78,14 @@ export const resolveField = (
     if (!keys || !joined) return asWritten();
     return { sql: `${escapeIdentifier(joined)}.${escapeIdentifier(keys[0].there)}`, shape };
   }
-  const sql = quoteField(columnSegments(walk), alias, jsonb);
-  // A JSON null in a Json column is null, as check() reads it.
-  return { sql: shape === 'json' && !jsonb ? `NULLIF(${sql}, 'null'::jsonb)` : sql, shape };
+  return valueSql(quoteField(columnSegments(walk), alias, jsonb), shape, jsonb);
 };
+
+// A JSON null is null, as check() reads it.
+const valueSql = (sql: string, shape: FieldShape, jsonb: boolean): FieldSql => ({
+  sql: shape === 'json' && !jsonb ? `NULLIF(${sql}, 'null'::jsonb)` : sql,
+  shape,
+});
 
 export const resolveFieldSql = (
   field: string,

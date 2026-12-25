@@ -51,7 +51,6 @@ export const isFieldKind = (name: unknown): name is FieldKind =>
   typeof name === 'string' && Object.hasOwn(FieldKind, name);
 
 export const ALL_TARGETS: readonly RuleTarget[] = ['check', 'toPrisma', 'toSql'];
-const NON_SQL_TARGETS: readonly RuleTarget[] = ['check', 'toPrisma'];
 const NON_PRISMA_TARGETS: readonly RuleTarget[] = ['check', 'toSql'];
 
 export const ValueShape = {
@@ -261,23 +260,23 @@ type ArrayCatalogEntry = {
 };
 
 export const ARRAY_OPERATOR_CATALOG: Record<ArrayOperator, ArrayCatalogEntry> = {
-  [ArrayOperator.all]: { targets: NON_SQL_TARGETS, valueShape: 'predicate', holdsOnNoRows: true },
-  [ArrayOperator.any]: { targets: NON_SQL_TARGETS, valueShape: 'predicate', holdsOnNoRows: false },
-  [ArrayOperator.none]: { targets: NON_SQL_TARGETS, valueShape: 'predicate', holdsOnNoRows: true },
+  [ArrayOperator.all]: { targets: ALL_TARGETS, valueShape: 'predicate', holdsOnNoRows: true },
+  [ArrayOperator.any]: { targets: ALL_TARGETS, valueShape: 'predicate', holdsOnNoRows: false },
+  [ArrayOperator.none]: { targets: ALL_TARGETS, valueShape: 'predicate', holdsOnNoRows: true },
   [ArrayOperator.atLeast]: {
-    targets: NON_SQL_TARGETS,
+    targets: ALL_TARGETS,
     valueShape: 'count',
     comparator: 'gte',
     holdsOnNoRows: true,
   },
   [ArrayOperator.atMost]: {
-    targets: NON_SQL_TARGETS,
+    targets: ALL_TARGETS,
     valueShape: 'count',
     comparator: 'lte',
     holdsOnNoRows: true,
   },
   [ArrayOperator.exactly]: {
-    targets: NON_SQL_TARGETS,
+    targets: ALL_TARGETS,
     valueShape: 'count',
     comparator: 'equals',
     holdsOnNoRows: true,

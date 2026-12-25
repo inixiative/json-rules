@@ -43,9 +43,9 @@ const cases: [string, unknown, string[], RuleTarget?][] = [
     ['unknown_key'],
   ],
   [
-    'all on toSql',
+    "a condition on an item's fields on toSql",
     { field: 'a', arrayOperator: 'all', condition: cond },
-    ['unsupported_sql_array_operator'],
+    ['unsupported_sql_field'],
     'toSql',
   ],
   ['an unknown array operator', { field: 'a', arrayOperator: 'bogus' }, ['invalid_array_operator']],

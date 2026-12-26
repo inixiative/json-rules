@@ -522,6 +522,10 @@ export const isCompiledAggregateMode = (mode: unknown): boolean =>
 export const isNumericAggregateMode = (mode: unknown): mode is 'sum' | 'avg' =>
   isValueAggregateMode(mode) && AGGREGATE_MODE_CATALOG[mode].result === 'number';
 
+/** Whether `mode` counts rows (`count`). */
+export const isCountAggregateMode = (mode: unknown): mode is 'count' =>
+  isValueAggregateMode(mode) && AGGREGATE_MODE_CATALOG[mode].result === 'count';
+
 /** The modes an aggregate rule compares (`sum`, `avg`, `pick`). */
 export const AGGREGATE_MODES = Object.keys(AGGREGATE_MODE_CATALOG).filter(
   (mode) => AGGREGATE_MODE_CATALOG[mode as ValueAggregateMode].comparable,

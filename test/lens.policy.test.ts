@@ -476,14 +476,12 @@ describe('what a later layer leaves as it was', () => {
 });
 
 describe('an axis or label the lens hides from a viewer', () => {
-  it('is fetched for the source that reads it, so the fetched rows materialize', () => {
+  it('shuts the source and drops the hidden axis, fetching neither', () => {
     const byOrg: LensNarrowing = {
       parent: users,
       root: { omits: ['orgId', 'id'], sources: { name: { groupBy: 'orgId', label: 'id' } } },
     };
-    expect(toLensSelect(byOrg).select).toEqual({ id: true, name: true, orgId: true });
-    expect(materializeSources(byOrg, [{ id: 1, name: 'Ada', orgId: 7 }])[0].options).toEqual([
-      { value: 'Ada', label: '1', groups: ['7'] },
-    ]);
+    expect(toLensSelect(byOrg).select).toEqual({ name: true });
+    expect(materializeSources(byOrg, [{ id: 1, name: 'Ada', orgId: 7 }])[0].options).toEqual([]);
   });
 });

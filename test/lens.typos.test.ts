@@ -112,7 +112,7 @@ describe('enum values', () => {
     const options = [{ value: 'free' }, { value: 'internal' }];
     const parent = projectLens(rootOver({ sources: { tier: true } }, unlisted), {
       by: 'model',
-      sourceValues: [{ path: '', mapName: 'app', model: 'User', field: 'tier', options }],
+      sourceValues: [{ path: 'User', mapName: 'app', model: 'User', field: 'tier', options }],
     });
     const pick = (value: string) => issuesOf({ parent, root: { enumPicks: { tier: [value] } } });
     expect(pick('free')).toEqual([]);

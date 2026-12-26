@@ -6,6 +6,7 @@ import { type MapVisit, walkMaps } from '../fieldMap/walk';
 import { formatPathSegments, pathSegments } from '../scope';
 import { allOf } from '../traverse';
 import type { Row } from '../types';
+import { sortOptions } from './optionSet.ts';
 import {
   clampConditions,
   type Policy,
@@ -21,7 +22,6 @@ import {
   groupAtPath,
   groupsAtPaths,
   planReads,
-  sortOptions,
   sourcePlansWith,
 } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';
@@ -167,6 +167,8 @@ export const materializeSources = (
       mapName: at.mapName,
       model: at.modelName,
       field,
+      ...(label !== undefined && { label }),
+      ...(groupBy !== undefined && { groupBy }),
       options: sortOptions(byKey),
     };
   });

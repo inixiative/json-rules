@@ -22,11 +22,11 @@ export const validateGroupBy = (
   // Every layer's `where` applies to one option set: other axes would silently regroup the options
   // the parent shows.
   for (const at of checkedNode.parentVisits) {
-    const inForce = resolveVisit(layer.above, at).sources.get(field)?.groupBy?.value;
-    if (inForce && !isEqualValue(inForce, axes))
+    const ancestorAxes = resolveVisit(layer.above, at).sources.get(field)?.groupBy;
+    if (ancestorAxes && !isEqualValue(ancestorAxes, axes))
       reportIssue(layer, path, {
         code: 'not_visible',
-        message: `groupBy [${axes}] conflicts with an ancestor layer's groupBy [${inForce}]`,
+        message: `groupBy [${axes}] conflicts with an ancestor layer's groupBy [${ancestorAxes}]`,
       });
   }
 };

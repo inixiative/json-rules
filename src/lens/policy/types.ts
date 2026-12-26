@@ -70,12 +70,13 @@ export type VisitClamp = LayeredWhere & { isModelDefault: boolean };
 
 /** A column's declared source, composed across the layers. */
 export type VisitSource = {
-  wheres: readonly LayeredWhere[];
-  label?: InForce<string>;
-  groupBy?: InForce<string[]>;
+  wheres: readonly Pick<LayeredWhere, 'where' | 'narrowed'>[];
+  label?: string;
+  /** Every label ever declared on this source while its field was shown, across layers: a later
+   *  layer hiding the field, shutting the source or relabelling it never reopens an earlier label
+   *  for rule comparisons. */
+  blockedLabels: readonly string[];
+  groupBy?: string[];
   /** The first layer that points it at its model's own source (`from: 'mapDefaults'`). */
   pointerLayerIndex?: number;
 };
-
-/** The value the layers settle on, and the layer that set it: restating it doesn't move it. */
-export type InForce<T> = { value: T; layerIndex: number };

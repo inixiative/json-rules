@@ -2,6 +2,7 @@ import { isEqualValue } from '../../equal.ts';
 import {
   hiddenRelationPrefix,
   isFieldShown,
+  lensPathEnd,
   normalizeGroupBy,
   resolveVisit,
   shownLabelOrGroupBy,
@@ -46,7 +47,7 @@ export const validateLabelAndGroupByShownWithKey = (
             ? `label '${source.label}' crosses '${crossed}', a relation the lens does not show there (not turned on, or omitted)`
             : `'${field}' is shown and its label '${source.label}' is hidden: show both or hide both`,
         });
-      } else if (!fieldShown && labelShown) {
+      } else if (!fieldShown && lensPathEnd(composed, at, source.label) !== null) {
         reportIssue(layer, path, {
           code: 'invalid_source',
           message: `'${field}' is hidden and its label '${source.label}' is shown: show both or hide both`,

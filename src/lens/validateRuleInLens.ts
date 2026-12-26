@@ -6,9 +6,8 @@ import { entryKind, valueKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import type { MapVisit } from '../fieldMap/walk.ts';
 import {
-  ARRAY_PRESENCE_OPERATORS,
   INTEGER_KINDS,
-  isFieldlessAggregateMode,
+  isCountAggregateMode,
   isNumericAggregateMode,
   NUMERIC_KINDS,
 } from '../operatorCatalog';
@@ -20,7 +19,7 @@ import {
   valueRefRoles,
   visitCondition,
 } from '../traverse';
-import type { ArrayRule, Condition, DateRule, Rule, WindowFields } from '../types';
+import type { Condition, DateRule, Rule, WindowFields } from '../types';
 import { type ValidationIssue, type ValidationResult, validationResult } from '../validation';
 import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
@@ -53,8 +52,7 @@ const nodeSourceLabelComparisonIssue = (
 ): ValidationIssue | null => {
   const isPresence = 'operator' in cond && isExistenceTest(cond as unknown as Rule);
   if (kind === 'aggregate') {
-    const isComparison = 'operator' in cond || 'dateOperator' in cond;
-    if (!isComparison || isPresence || isFieldlessAggregateMode(aggregate?.mode)) return null;
+    if (!('operator' in cond) || isPresence || isCountAggregateMode(aggregate?.mode)) return null;
     if (typeof aggregate?.field === 'string')
       return aggregateEnd
         ? sourceLabelComparisonIssue(policy, aggregateEnd, aggregate.field)
@@ -63,22 +61,9 @@ const nodeSourceLabelComparisonIssue = (
       ? null
       : sourceLabelComparisonIssue(policy, walked, (cond as { field: string }).field);
   }
-  if (isRelationEntry(walked.entry)) return null;
-  if (kind === 'array') {
-    const arrayRule = cond as ArrayRule;
-    const isPresenceOnly =
-      ARRAY_PRESENCE_OPERATORS.includes(arrayRule.arrayOperator) &&
-      arrayRule.condition === undefined &&
-      arrayRule.filter === undefined;
-    return isPresenceOnly || typeof arrayRule.field !== 'string'
-      ? null
-      : sourceLabelComparisonIssue(policy, walked, arrayRule.field);
-  }
-  if (kind !== 'field' && kind !== 'date') return null;
-  const field = (cond as Rule | DateRule).field;
-  return isWholeScope(field) || isPresence
-    ? null
-    : sourceLabelComparisonIssue(policy, walked, field);
+  if (isRelationEntry(walked.entry) || (kind !== 'field' && kind !== 'date') || isPresence)
+    return null;
+  return sourceLabelComparisonIssue(policy, walked, (cond as Rule | DateRule).field);
 };
 
 const visit = (
@@ -169,6 +154,10 @@ const visit = (
         const { item } = target.scope;
         if (item) {
           if (!isWholeScope(ref)) issues.push({ path: ref, ...itemFieldIssue(item) });
+          else if (strictSources) {
+            const labelComparisonIssue = sourceLabelComparisonIssue(policy, item, ref);
+            if (labelComparisonIssue) issues.push(labelComparisonIssue);
+          }
           continue;
         }
         const read = readLensPath(

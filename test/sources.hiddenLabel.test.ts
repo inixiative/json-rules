@@ -410,6 +410,25 @@ describe('options fetched under a wider lens', () => {
     // Label `name` is shown, `tier` is hidden: groups are stripped even with no source declared.
     const noTier = onCategory(base, { picks: ['id', 'name'] });
     expect(projectedOptions(noTier, fetchedGrouped)).toEqual({ byPath: named, byModel: named });
+
+    // A projected-surface Lens (where omitted `tier` is absent from `model.fields`) strips groups too.
+    const projectedSurface = onCategory(projectLens(noTier, { by: 'model' }), {});
+    expect(projectedOptions(projectedSurface, fetchedGrouped)).toEqual({
+      byPath: named,
+      byModel: named,
+    });
+  });
+
+  test('a nonexistent label on a hidden key reports only not_in_lens, not a spurious pair error', () => {
+    expect(
+      errorsOf(onCategory(base, { picks: ['code'], sources: { id: { label: 'nonExistent' } } })),
+    ).toEqual([
+      {
+        code: 'not_in_lens',
+        path: PATH,
+        message: "label column 'nonExistent' not on model",
+      },
+    ]);
   });
 });
 

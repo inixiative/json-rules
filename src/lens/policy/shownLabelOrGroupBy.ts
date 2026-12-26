@@ -16,7 +16,6 @@ export const shownLabelOrGroupBy = <T extends string | string[]>(
 ): T | undefined => {
   if (value === undefined) return undefined;
   const paths: readonly string[] = typeof value === 'string' ? [value] : value;
-  let hidden = false;
   for (const path of paths) {
     const segments = pathSegments(path);
     for (const { index, at: visit, field, entry, next } of walkMaps(
@@ -25,8 +24,8 @@ export const shownLabelOrGroupBy = <T extends string | string[]>(
       segments,
     )) {
       if (!entry || (!next && index < segments.length - 1)) continue;
-      if (!isFieldShown(resolveVisit(policy, visit), field)) hidden = true;
+      if (!isFieldShown(resolveVisit(policy, visit), field)) return undefined;
     }
   }
-  return hidden ? undefined : value;
+  return value;
 };

@@ -393,6 +393,7 @@ describe('strictSources — rules compare the key, not a source label', () => {
       root: {
         relations: {
           tag: { picks: ['id', 'aliases'], sources: { id: { label: 'aliases' } } },
+          tags: { picks: ['code'] },
         },
       },
     };
@@ -435,6 +436,46 @@ describe('strictSources — rules compare the key, not a source label', () => {
           aggregate: { mode: 'pick' },
           operator: Operator.contains,
           value: 'vip',
+        },
+        listLabelLens,
+      ).errors.map((e) => e.code),
+    ).toEqual(['source_label_not_comparable']);
+    // Scalar-list label comparisons inside aggregate filters and item-scope RHS refs are also blocked.
+    for (const rule of [
+      {
+        field: 'tag.aliases',
+        aggregate: { mode: 'pick' },
+        take: 1,
+        filter: { field: '$', operator: Operator.equals, value: 'vip' },
+        operator: Operator.exists,
+      },
+      {
+        field: 'tag.aliases',
+        aggregate: { mode: 'pick' },
+        take: 1,
+        filter: { field: '$$.note', operator: Operator.equals, path: '$' },
+        operator: Operator.exists,
+      },
+      {
+        field: 'tag.aliases',
+        arrayOperator: ArrayOperator.any,
+        condition: {
+          field: '$$.tags',
+          arrayOperator: ArrayOperator.any,
+          condition: { field: 'code', operator: Operator.equals, path: '$$' },
+        },
+      },
+    ] as Condition[]) {
+      expect(validateRuleInLens(rule, listLabelLens).errors.map((e) => e.code)).toEqual([
+        'source_label_not_comparable',
+      ]);
+    }
+    expect(
+      describeValue(
+        {
+          field: 'tag.aliases',
+          aggregate: { mode: 'distinct' },
+          filter: { field: '$', operator: Operator.equals, value: 'vip' },
         },
         listLabelLens,
       ).errors.map((e) => e.code),

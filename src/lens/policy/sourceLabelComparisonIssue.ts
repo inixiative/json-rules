@@ -1,5 +1,5 @@
 import { isEqualValue } from '../../equal.ts';
-import { formatPathSegments, parseScopeRef, pathSegments } from '../../scope';
+import { formatPathSegments, isWholeScope, parseScopeRef, pathSegments } from '../../scope';
 import type { ValidationIssue } from '../../validation';
 import type { LensPathEnd } from './lensPath.ts';
 import { resolveVisit } from './resolveVisit.ts';
@@ -50,7 +50,9 @@ export const sourceLabelComparisonIssue = (
   if (!blocked) return null;
   const parsed = parseScopeRef(ref);
   const prefix = parsed ? `${'$'.repeat(parsed.depth)}.` : '';
-  const target = blocked.keyPath ? `${prefix}${blocked.keyPath}` : null;
+  // When `ref` is a whole-scope item ref (`$`/`$$`), `end` is anchored above the item scope, so
+  // omit the replacement path rather than emitting a scope ref the compilers cannot run.
+  const target = !isWholeScope(ref) && blocked.keyPath ? `${prefix}${blocked.keyPath}` : null;
   const message = target
     ? `'${ref}' labels '${target}' and cannot be compared in a rule: compare '${target}' instead`
     : `'${ref}' labels '${blocked.key}' and cannot be compared in a rule`;

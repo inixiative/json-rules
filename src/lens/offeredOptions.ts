@@ -2,13 +2,7 @@ import type { SourceOption } from '../fieldMap/types';
 import type { MapVisit } from '../fieldMap/walk.ts';
 import { andCondition } from '../traverse';
 import { accumulateOption, sortOptions } from './optionSet.ts';
-import {
-  lensPathEnd,
-  offeredSource,
-  type Policy,
-  shownLabelOrGroupBy,
-  type VisitSource,
-} from './policy';
+import { lensPathEnd, offeredSource, type Policy, type VisitSource } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 
 /** The options fetched for a field, as a visit offers them, whatever lens fetched them: none where
@@ -24,7 +18,7 @@ export const offeredOptions = (
   const offered = source && offeredSource(policy, at, source);
   if (offered && andCondition(offered.wheres.map(({ narrowed }) => narrowed)) === false) return [];
   const isAxisHidden =
-    (groupBy !== undefined && shownLabelOrGroupBy(policy, at, [...groupBy]) === undefined) ||
+    groupBy?.some((axis) => !lensPathEnd(policy, at, axis)) ||
     (source?.groupBy !== undefined && offered?.groupBy === undefined);
   if (!isAxisHidden || !options.some(({ groups }) => groups)) return options;
   const byKey = new Map<string, SourceOption>();

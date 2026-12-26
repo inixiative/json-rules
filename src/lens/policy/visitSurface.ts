@@ -43,11 +43,10 @@ const layerSurface = (lens: Lens, layer: PolicyLayer, at: MapVisit): VisitSurfac
     layer.index === 0 ? turnedOnRelations(lens, layer, at) : [...above.shownRelations];
   const isShown = (relation: string): boolean =>
     above.shownRelations.has(relation) && !omitted.has(relation);
-  const hiding = nodes.map(({ node: { picks, omits }, depth }) => ({
+  const hiding = nodes.map(({ node: { picks, omits } }) => ({
     picks,
     omits,
     layerIndex: layer.index,
-    depth,
   }));
   return {
     declaredRelations: above.declaredRelations,

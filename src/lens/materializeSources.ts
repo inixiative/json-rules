@@ -168,6 +168,7 @@ export const materializeSources = (
       model: at.modelName,
       field,
       ...(label !== undefined && { label }),
+      ...(groupBy !== undefined && { groupBy }),
       options: sortOptions(byKey),
     };
   });

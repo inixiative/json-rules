@@ -12,7 +12,6 @@ import {
   toLensSelect,
   toSourceQueries,
   validateNarrowing,
-  validateRuleInLens,
 } from '../index';
 import type { LensFieldMap } from '../src/fieldMap/types';
 import { Operator } from '../src/operator';
@@ -79,183 +78,133 @@ const projectedOptions = (lens: LensNarrowing, sourceValues: SourceValues[]) => 
 });
 const SHUT = { byPath: [], byModel: [] };
 
-describe('the layer that writes a labelled source on a path', () => {
+describe('the declaring layer of a labelled source shows both halves or neither', () => {
   const sources = { id: { label: 'name' } };
-  const pointer = { id: { from: 'mapDefaults' } };
+  const pointer = { id: { from: 'mapDefaults' as const } };
   const labelledByDefault: LensNarrowing['mapDefaults'] = {
     app: { models: { Category: { sources } } },
   };
+  const DEFAULT_PATH = 'mapDefaults.app.models.Category.sources.id';
 
   test.each<[string, object]>([
     ['both picked', { picks: ['id', 'name'], sources }],
     ['both hidden', { picks: ['code'], sources }],
+    ['unlabelled source with key alone', { picks: ['id'], sources: { id: true } }],
+    ['self-labelled source', { picks: ['name'], sources: { name: { label: 'name' } } }],
   ])('is valid with %s', (_what, category) => {
     expect(errorsOf(onCategory(base, category))).toEqual([]);
   });
 
-  test.each<[string, LensNarrowing]>([
-    ['its own label', onCategory(base, { picks: ['name'], sources })],
-    [
-      "the model default's",
-      onCategory(
-        { ...onCategory(base, {}), mapDefaults: labelledByDefault },
-        { picks: ['name'], sources: pointer },
-      ),
-    ],
-    [
-      'the label its own default gives it',
-      {
-        ...onCategory(base, { picks: ['name'], sources: { id: true } }),
-        mapDefaults: labelledByDefault,
-      },
-    ],
-  ])('is refused for showing %s and hiding the field', (_what, lens) => {
-    expect(errorsOf(lens)).toEqual([
+  test('is refused when showing the key and hiding the label', () => {
+    expect(errorsOf(onCategory(base, { picks: ['id'], sources }))).toEqual([
       {
         code: 'invalid_source',
         path: PATH,
-        message:
-          "'id' is hidden and its label 'name' is shown, so the source offers nothing: show 'id' or hide 'name'",
+        message: "'id' is shown and its label 'name' is hidden: show both or hide both",
       },
     ]);
   });
 
-  test('may point at a source its parent already points at, and hide the field', () => {
+  test('is refused when hiding the key and showing the label', () => {
+    expect(errorsOf(onCategory(base, { picks: ['name'], sources }))).toEqual([
+      {
+        code: 'invalid_source',
+        path: PATH,
+        message: "'id' is hidden and its label 'name' is shown: show both or hide both",
+      },
+    ]);
+  });
+
+  test('is refused when a new pointer hides the key or hides the label', () => {
+    const parent: LensNarrowing = {
+      ...onCategory(base, { picks: ['id', 'name'] }),
+      mapDefaults: labelledByDefault,
+    };
+    expect(errorsOf(parent)).toEqual([]);
+    expect(errorsOf(onCategory(parent, { picks: ['name'], sources: pointer }))).toEqual([
+      {
+        code: 'invalid_source',
+        path: PATH,
+        message: "'id' is hidden and its label 'name' is shown: show both or hide both",
+      },
+    ]);
+    expect(errorsOf(onCategory(parent, { picks: ['id'], sources: pointer }))).toEqual([
+      {
+        code: 'invalid_source',
+        path: PATH,
+        message: "'id' is shown and its label 'name' is hidden: show both or hide both",
+      },
+    ]);
+  });
+
+  test('enforces both-or-neither for a model default across every visit of the model', () => {
+    expect(
+      errorsOf({ ...onCategory(base, { picks: ['code'] }), mapDefaults: labelledByDefault }),
+    ).toEqual([]);
+    expect(
+      errorsOf({ ...onCategory(base, { picks: ['id', 'name'] }), mapDefaults: labelledByDefault }),
+    ).toEqual([]);
+    expect(
+      errorsOf({ ...onCategory(base, { picks: ['id'] }), mapDefaults: labelledByDefault }),
+    ).toEqual([
+      {
+        code: 'invalid_source',
+        path: DEFAULT_PATH,
+        message: "'id' is shown and its label 'name' is hidden: show both or hide both",
+      },
+    ]);
+    expect(
+      errorsOf({ ...onCategory(base, { picks: ['name'] }), mapDefaults: labelledByDefault }),
+    ).toEqual([
+      {
+        code: 'invalid_source',
+        path: DEFAULT_PATH,
+        message: "'id' is hidden and its label 'name' is shown: show both or hide both",
+      },
+    ]);
+  });
+
+  test('a path that overrides the default label is checked against its own label, not the default', () => {
+    const overridden: LensNarrowing = {
+      ...onCategory(base, { picks: ['id', 'code'], sources: { id: { label: 'code' } } }),
+      mapDefaults: labelledByDefault,
+    };
+    expect(errorsOf(overridden)).toEqual([]);
+  });
+
+  test('may restate a parent pointer while hiding the field', () => {
     const pointed: LensNarrowing = {
-      ...onCategory(base, { sources: pointer }),
+      ...onCategory(base, { picks: ['id', 'name'], sources: pointer }),
       mapDefaults: labelledByDefault,
     };
     expect(errorsOf(pointed)).toEqual([]);
     expect(errorsOf(onCategory(pointed, { omits: ['id'], sources: pointer }))).toEqual([]);
   });
-});
 
-describe('a label its own layer hides: shown in the picker, compared by no rule', () => {
-  // Customers sorted into segments: picked by name, stored by id.
-  const crmMap: LensFieldMap = {
-    models: {
-      Customer: {
-        fields: {
-          id: text,
-          tag: { kind: 'object', type: 'Tag' },
-          segmentMembers: { kind: 'object', type: 'SegmentMember', isList: true },
-        },
+  test('a declared groupBy axis must be shown when the field is shown, and may be hidden when both halves are hidden', () => {
+    expect(
+      errorsOf(
+        onCategory(base, {
+          picks: ['id', 'name'],
+          sources: { id: { label: 'name', groupBy: 'tier' } },
+        }),
+      ),
+    ).toEqual([
+      {
+        code: 'invalid_source',
+        path: PATH,
+        message: "groupBy 'tier' reads a hidden column",
       },
-      SegmentMember: {
-        fields: { id: text, segment: { kind: 'object', type: 'Segment' } },
-      },
-      Segment: { fields: { id: text, name: text } },
-      Tag: { fields: { id: text, name: text } },
-    },
-  };
-  const crm: Lens = { maps: { app: crmMap }, mapName: 'app', model: 'Customer' };
-  const pointer = { id: { from: 'mapDefaults' as const } };
-  const byItsName = { sources: { id: { label: 'name' } } };
-  const customers: LensNarrowing = {
-    parent: crm,
-    mapDefaults: { app: { models: { Segment: byItsName, Tag: byItsName } } },
-    root: {
-      relations: {
-        tag: { picks: ['id', 'name'], sources: pointer },
-        segmentMembers: {
-          picks: [],
-          relations: { segment: { picks: ['id'], sources: pointer } },
-        },
-      },
-    },
-  };
-  const onSegment = (segment: object): LensNarrowing => ({
-    parent: customers,
-    root: { relations: { segmentMembers: { relations: { segment } } } },
-  });
-  const path = 'Customer.segmentMembers.segment';
-  const pickerOf = (lens: LensNarrowing) => {
-    const query = toSourceQueries(lens).find((candidate) => candidate.path === path);
-    if (!query) throw new Error('no segment source');
-    return { label: query.label, isShut: isMatchNothing(query.prisma?.where ?? {}) };
-  };
-  const bySegment = (field: string): Condition => ({
-    field: 'segmentMembers',
-    arrayOperator: 'any',
-    condition: { field: `segment.${field}`, operator: Operator.equals, value: 's1' },
-  });
-
-  test('the picker names each segment, and a rule may store its id alone', () => {
-    expect(errorsOf(customers)).toEqual([]);
-    expect(pickerOf(customers)).toEqual({ label: 'name', isShut: false });
-    expect(validateRuleInLens(bySegment('id'), customers).ok).toBe(true);
-    expect(describeRuleSources(bySegment('id'), customers)).toMatchObject([
-      { path, field: 'id', values: ['s1'] },
     ]);
-    expect(validateRuleInLens(bySegment('name'), customers).ok).toBe(false);
-  });
-
-  test('a tag, whose name the same lens shows, may be compared by either', () => {
-    for (const field of ['tag.id', 'tag.name'])
-      expect(
-        validateRuleInLens({ field, operator: Operator.equals, value: 'x' }, customers).ok,
-      ).toBe(true);
-  });
-
-  const idAlone = { picks: ['id'] };
-  const labelled = { ...idAlone, ...byItsName };
-  const segmentOn = { relations: { segmentMembers: { relations: { segment: {} } } } };
-  const defaults = (parent: Lens | LensNarrowing, models: Record<string, object>) => ({
-    parent,
-    mapDefaults: { app: { models } },
-  });
-  const onMember = (segment: object) => ({ SegmentMember: { relations: { segment } } });
-  const byDefault: LensNarrowing = { ...defaults(crm, { Segment: labelled }), root: segmentOn };
-  const byMember: LensNarrowing = { ...defaults(crm, onMember(labelled)), root: segmentOn };
-  const byCustomer: LensNarrowing = defaults(crm, {
-    Customer: { relations: { segmentMembers: { relations: { segment: labelled } } } },
-  });
-
-  // A later layer hides the name only where its parent still let it name it.
-  test.each<[string, 'named' | 'shut', LensNarrowing]>([
-    ['a path that says nothing', 'named', onSegment({})],
-    ['a path without the name', 'named', onSegment(idAlone)],
-    ['a default that omits it', 'shut', defaults(customers, { Segment: { omits: ['name'] } })],
-    ['a default without it', 'shut', defaults(customers, { Segment: idAlone })],
-    ['a default with it', 'named', defaults(customers, { Segment: { picks: ['id', 'name'] } })],
-    ['a default under a default', 'named', defaults(byDefault, { Segment: idAlone })],
-    ['a path under a default', 'named', { parent: byDefault, root: onSegment(idAlone).root }],
-    ['the same relation object', 'named', defaults(byMember, onMember(idAlone))],
-    ['a default under a relation object', 'shut', defaults(byMember, { Segment: idAlone })],
-    ['a nearer relation object', 'shut', defaults(byCustomer, onMember(idAlone))],
-  ])('below the layer that labels it, %s leaves the picker %s', (_what, picker, later) => {
-    expect(errorsOf(later)).toEqual([]);
-    const isShut = picker === 'shut';
-    expect(pickerOf(later)).toEqual({ label: isShut ? undefined : 'name', isShut });
-    expect(describeRuleSources(bySegment('id'), later)).toMatchObject([{ values: ['s1'] }]);
-  });
-
-  test('a later layer that hides nothing more keeps the options fetched above it', () => {
-    const options = [{ value: 's1', label: 'Regulars' }];
-    const sourceValues: SourceValues[] = [
-      { path, mapName: 'app', model: 'Segment', field: 'id', label: 'name', options },
-    ];
-    const { fields } = projectLens(onSegment(idAlone), { sourceValues })[path];
-    expect(fields.id.options).toEqual(options);
-  });
-
-  test('a layer that hides the name another hid above it may not label by it', () => {
-    const above = { ...customers, mapDefaults: undefined, root: segmentOn };
-    const hidden: LensNarrowing = { parent: above, root: onSegment(idAlone).root };
-    expect(errorsOf({ parent: hidden, root: onSegment(labelled).root })).toMatchObject([
-      { code: 'invalid_source' },
-    ]);
-  });
-
-  test('a later `omits` of the name, refused by the check, still shuts it read unchecked', () => {
-    const unchecked = onSegment({ omits: ['name'] });
-    expect(errorsOf(unchecked)).toMatchObject([{ code: 'not_visible' }]);
-    expect(pickerOf(unchecked)).toEqual({ label: undefined, isShut: true });
+    expect(
+      errorsOf(
+        onCategory(base, { picks: ['code'], sources: { id: { label: 'name', groupBy: 'tier' } } }),
+      ),
+    ).toEqual([]);
   });
 });
 
-test("a model default's source is valid, and offers nothing, where a path shows only its label", () => {
-  // An invitation email prints who sent it, under defaults that source every organization by id.
+describe('a model default with a labelled source and a path showing only its label', () => {
   const invitation: Lens = {
     maps: {
       app: {
@@ -270,17 +219,28 @@ test("a model default's source is valid, and offers nothing, where a path shows 
     mapName: 'app',
     model: 'Inquiry',
   };
-  const email: LensNarrowing = {
-    parent: invitation,
-    root: { picks: ['id'], relations: { sourceOrganization: { picks: ['name'] } } },
-    mapDefaults: { app: { models: { Organization: { sources: { id: { label: 'name' } } } } } },
-  };
-  expect(errorsOf(email)).toEqual([]);
-  expect(Object.keys(projectLens(email)['Inquiry.sourceOrganization'].fields)).toEqual(['name']);
-  expect(toLensSelect(email).select).toMatchObject({
-    sourceOrganization: { select: { name: true } },
+
+  test('is refused until the path shows both halves or neither', () => {
+    const nameOnly: LensNarrowing = {
+      parent: invitation,
+      root: { picks: ['id'], relations: { sourceOrganization: { picks: ['name'] } } },
+      mapDefaults: { app: { models: { Organization: { sources: { id: { label: 'name' } } } } } },
+    };
+    expect(errorsOf(nameOnly)).toEqual([
+      {
+        code: 'invalid_source',
+        path: 'mapDefaults.app.models.Organization.sources.id',
+        message: "'id' is hidden and its label 'name' is shown: show both or hide both",
+      },
+    ]);
+
+    const both: LensNarrowing = {
+      parent: invitation,
+      root: { picks: ['id'], relations: { sourceOrganization: { picks: ['id', 'name'] } } },
+      mapDefaults: { app: { models: { Organization: { sources: { id: { label: 'name' } } } } } },
+    };
+    expect(errorsOf(both)).toEqual([]);
   });
-  expect(toSourceQueries(email)).toEqual([]);
 });
 
 describe('a later layer that hides the label shuts the source', () => {
@@ -432,6 +392,24 @@ describe('options fetched under a wider lens', () => {
       byPath: options,
       byModel: options,
     });
+  });
+
+  test('never leak a hidden label or groupBy axis even on a field this lens does not source', () => {
+    const unsourced = onCategory(base, { picks: ['id'] });
+    const grouped = onCategory(base, {
+      picks: ['id', 'name', 'tier'],
+      sources: { id: { label: 'name', groupBy: 'tier' } },
+    });
+    const fetchedGrouped = materializeSources(grouped, rows);
+    expect(fetchedGrouped[0].label).toBe('name');
+    expect(fetchedGrouped[0].groupBy).toEqual(['tier']);
+    // Label `name` is hidden on `unsourced`: options are dropped even though `id` has no source.
+    expect(projectedOptions(unsourced, wide)).toEqual(SHUT);
+    expect(projectedOptions(unsourced, fetchedGrouped)).toEqual(SHUT);
+
+    // Label `name` is shown, `tier` is hidden: groups are stripped even with no source declared.
+    const noTier = onCategory(base, { picks: ['id', 'name'] });
+    expect(projectedOptions(noTier, fetchedGrouped)).toEqual({ byPath: named, byModel: named });
   });
 });
 

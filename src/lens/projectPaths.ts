@@ -10,13 +10,13 @@ import {
   isFieldShown,
   LensRefusal,
   modelSourceIssue,
+  offeredSource,
   type Policy,
   relationHops,
   resolvedVisits,
   resolvePolicy,
   resolveVisit,
   shownLabelOrGroupBy,
-  shownSource,
   type VisitEffect,
   visitPath,
 } from './policy';
@@ -54,9 +54,12 @@ export type SourceValues = {
   mapName: string;
   model: string;
   field: string;
-  /** What `options` were labelled by, as the query says. A source offers none of them where the lens
-   *  hides that label, unless it is still labelled by it. Left out, that can't be checked. */
+  /** What `options` were labelled by, as the query says. Options fetched under a label the lens
+   *  hides are dropped at projection. Left out on static caller-supplied options. */
   label?: string;
+  /** The `groupBy` axes `options` were partitioned by, as the query says. Groups are dropped when
+   *  the lens hides any of them. */
+  groupBy?: readonly string[];
   options: readonly SourceOption[];
 };
 
@@ -127,7 +130,7 @@ const projectVisit = (
     const issue = isPointer ? modelSourceIssue(policy, at, field) : null;
     if (issue) throw new LensRefusal(issue.message, issue.code);
     if (!isFieldShown(effect, field)) continue;
-    const { wheres, label, groupBy } = shownSource(policy, at, source);
+    const { wheres, label, groupBy } = offeredSource(policy, at, source);
     sources[field] = wheres.map(({ narrowed }) => narrowed);
     if (label !== undefined) sourceLabels[field] = label;
     if (groupBy !== undefined) sourceGroupBys[field] = groupBy;
@@ -147,7 +150,7 @@ const projectVisit = (
 };
 
 /** The options handed in, by the path and field they were fetched for. */
-export const fetchedBy = (opts: ProjectLensOptions): Map<string, SourceValues> => {
+export const sourceValuesByPathField = (opts: ProjectLensOptions): Map<string, SourceValues> => {
   const out = new Map<string, SourceValues>();
   for (const sv of opts.sourceValues ?? []) out.set(`${sv.path}|${sv.field}`, sv);
   return out;
@@ -159,7 +162,7 @@ export const projectPaths = (
 ): PathProjection => projectPathsWith(resolvePolicy(lensOrNarrowing), opts);
 
 export const projectPathsWith = (policy: Policy, opts: ProjectLensOptions = {}): PathProjection => {
-  const fetched = fetchedBy(opts);
+  const fetched = sourceValuesByPathField(opts);
   const out: PathProjection = {};
   for (const { path, at, effect } of resolvedVisits(policy))
     out[path] = projectVisit(policy, at, effect, fetched);
@@ -188,5 +191,5 @@ export const lensVisitWith = (
   const at =
     relationPath === '' ? anchor : relationHops(policy.lens.maps, anchor, relationPath).end;
   if (!at || !modelOf(own(policy.lens.maps, at.mapName), at.modelName)) return null;
-  return projectVisit(policy, at, resolveVisit(policy, at), fetchedBy(opts));
+  return projectVisit(policy, at, resolveVisit(policy, at), sourceValuesByPathField(opts));
 };

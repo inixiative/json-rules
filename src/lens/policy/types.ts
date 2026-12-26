@@ -58,13 +58,8 @@ export type VisitDataNarrowing = {
 
 export type VisitEffect = VisitSurface & VisitDataNarrowing;
 
-/** One node's picks and omits, and where it stands (`LayerNode`). */
-type Hiding = {
-  picks?: readonly string[];
-  omits?: readonly string[];
-  layerIndex: number;
-  depth: number;
-};
+/** One node's picks and omits. */
+type Hiding = { picks?: readonly string[]; omits?: readonly string[]; layerIndex: number };
 
 /** A `where` as its layer wrote it, and as it reads: every relation it crosses carrying the clamps
  *  of the layers above. */
@@ -76,11 +71,12 @@ export type VisitClamp = LayeredWhere & { isModelDefault: boolean };
 /** A column's declared source, composed across the layers. */
 export type VisitSource = {
   wheres: readonly Pick<LayeredWhere, 'where' | 'narrowed'>[];
-  label?: InForce<string>;
-  groupBy?: InForce<string[]>;
+  label?: string;
+  /** Every label ever declared on this source while its field was shown, across layers: a later
+   *  layer hiding the field, shutting the source or relabelling it never reopens an earlier label
+   *  for rule comparisons. */
+  blockedLabels: readonly string[];
+  groupBy?: string[];
   /** The first layer that points it at its model's own source (`from: 'mapDefaults'`). */
   pointerLayerIndex?: number;
 };
-
-/** The value the layers settle on, and the layer that set it: restating it doesn't move it. */
-export type InForce<T> = { value: T; layerIndex: number };

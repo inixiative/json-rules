@@ -68,6 +68,10 @@ declare module '@inixiative/globals' {
     /** The finest clock unit a rule may read, singular or plural: a rule naming a finer one
      *  fails to evaluate. */
     'jsonRules.clock.finestUnit': ClockUnit | RelativeUnit;
+    /** Whether `validateRuleInLens` (and the `{ lens }` compilers) refuse rules that compare a
+     *  source's label column. Defaults to `true`; relax inside `engineGlobals.with` only for
+     *  ephemeral filters that are never saved. */
+    'jsonRules.lens.strictSources': boolean;
   }
 }
 
@@ -124,6 +128,11 @@ const assertFinestUnit = (value: unknown): void => {
   );
 };
 
+const assertStrictSourcesSetting = (value: unknown): void => {
+  if (typeof value === 'boolean') return;
+  throw new Error(`jsonRules.lens.strictSources is true or false (got ${String(value)}).`);
+};
+
 registerEngineGlobals(
   'jsonRules',
   {
@@ -134,6 +143,7 @@ registerEngineGlobals(
     'prismaOptions.rawWhere': false,
     'sql.dialect': SqlDialect.postgres,
     'clock.finestUnit': 'second',
+    'lens.strictSources': true,
   },
   {
     'string.caseInsensitive': assertCaseInsensitiveSetting,
@@ -142,6 +152,7 @@ registerEngineGlobals(
     'prismaOptions.rawWhere': assertRawWhereSetting,
     'sql.dialect': assertSqlDialect,
     'clock.finestUnit': assertFinestUnit,
+    'lens.strictSources': assertStrictSourcesSetting,
   },
 );
 
@@ -210,3 +221,7 @@ export const isPrismaRawWhereEnabled = (options?: {
   if (!enabled) return false;
   return prismaProvider(options?.datasource?.provider) === 'postgresql';
 };
+
+/** Whether a lens gate refuses rules that compare a source's label (`jsonRules.lens.strictSources`). */
+export const isStrictSourcesEnabled = (): boolean =>
+  engineGlobals.get('jsonRules.lens.strictSources');

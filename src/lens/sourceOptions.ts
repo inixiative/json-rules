@@ -21,13 +21,13 @@ import {
   clampConditions,
   LensRefusal,
   labelColumn,
+  offeredSource,
   type PathlessIssue,
   type Policy,
   type RelationHop,
   relationHops,
   resolvedVisits,
   resolveVisit,
-  shownSource,
   type VisitSource,
 } from './policy';
 import { assertPrismaCompilable } from './prismaCompileRefusal.ts';
@@ -291,7 +291,7 @@ export const sourcePlansWith = (policy: Policy): SourcePlan[] => {
   return resolvedVisits(policy).flatMap(({ path, at, effect }) => {
     const visit = projection[path];
     return Object.keys(visit.sources).map((field) => {
-      const source = shownSource(policy, at, effect.sources.get(field) as VisitSource);
+      const source = offeredSource(policy, at, effect.sources.get(field) as VisitSource);
       const { label, groupBy, pointerLayerIndex } = source;
       const wheres = source.wheres.map(({ where }) => narrowAt(where, policy, at));
       // Relations below the path keep every layer's narrowing, a pointer's included.

@@ -10,7 +10,7 @@ import type {
 import { offeredOptions } from './offeredOptions.ts';
 import { optionKey } from './optionSet.ts';
 import { LensRefusal, type Policy, resolvedVisits, resolvePolicy } from './policy';
-import { fetchedBy, type ProjectLensOptions, projectFields } from './projectPaths.ts';
+import { type ProjectLensOptions, projectFields, sourceValuesByPathField } from './projectPaths.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 const modelKey = (mapName: string, modelName: string): string => `${mapName}::${modelName}`;
@@ -55,7 +55,7 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
   // dedup by (group, value) across paths — the same key the materializers use —
   // so a grouped field's partition survives the union; a later occurrence wins. Each path adds
   // only what it offers, or options one hides would come back on another's field.
-  const fetchedByPathField = fetchedBy(opts);
+  const fetchedByPathField = sourceValuesByPathField(opts);
   const offeredByModelField = new Map<string, Map<string, SourceOption>>();
 
   const surface = new Map<string, SurfaceModel>();

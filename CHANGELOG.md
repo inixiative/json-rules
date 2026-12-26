@@ -1,13 +1,13 @@
-## 4.16.6 — a source whose label a later layer hides offers nothing
+## 4.17.0 — labelled sources move as a pair, and strict mode blocks rules on source labels
 
-A later layer that hid a source's label left it offering ids nobody could read, or the hidden names again.
+A labelled source pairs a key column (`id`) with its display label (`name`): people pick by name and rules store the key.
 
-- **A later layer that hides the label shuts the source.** It offers nothing, where it offered each value with no label. The field stays readable, and `describeRuleSources` still reports what a rule names there.
-- **Options fetched under a wider lens no longer bring back what a later layer hides.** Handed to `projectLens` as `sourceValues`, they reopened a source shut with `false`, and returned hidden labels and groups. `SourceValues` now carries the `label` its options were labelled by. A later `where` still isn't applied to them.
+- **Labelled sources show both halves or neither (`invalid_source`).** `validateNarrowing` refuses a layer that declares a labelled source (directly, via `mapDefaults`, or by pointing at `mapDefaults` for the first time) while showing only one of the key and its label. Declared `groupBy` axes on a shown sourced column must also be shown; the own-layer hiding exemption is removed. Unlabelled sources (`sources: { id: true }`) still need only their own column.
+- **Rules cannot compare a source's label under strict mode (`source_label_not_comparable`).** `validateRuleInLens`, `describeRule`, and the `{ lens }` compilers refuse rules that compare a source's label column — on either side (LHS, RHS `path` / `offset` / magnitude refs, aggregate comparisons, scalar-list array rules, and dotted labels). Presence tests (`exists`, `notExists`, `isEmpty`, `notEmpty`, literal `null`), lens and source `where` clamps, window `orderBy`, and value reads (`describeValue` path reads and non-comparison aggregates) stay allowed. Monotonic across layers: hiding the key, shutting the source, or relabelling it never reopens an earlier label.
+- **New `engineGlobals` setting: `jsonRules.lens.strictSources` (default `true`).** Relax inside `engineGlobals.with({ 'jsonRules.lens.strictSources': false }, fn)` for ephemeral one-off filters that are never saved.
+- **A later layer that hides the label shuts the source.** It offers nothing, where it offered each value with no label. The field stays readable, and `describeRuleSources` still reports what a rule names there. Hiding a `groupBy` axis drops the grouping alone; hiding the key drops the source and leaves the label readable.
+- **Options fetched under a wider lens no longer bring back what a later layer hides.** Handed to `projectLens` as `sourceValues`, they reopened a source shut with `false`, and returned hidden labels and groups. `SourceValues` now carries the `label` and `groupBy` its options were fetched with. A later `where` still isn't applied to them.
 - **`projectLens(…, { by: 'model' })` takes from each path only what that path offers, and all of it.** It took options from any `path` given, one the lens doesn't have included. An enum value one path hides came back through another, or was lost where the path that hides it came first. Given one path and field twice, it takes the last, as the form by path does.
-- **`validateNarrowing` refuses a layer that declares a source on a path, or points at one there, hiding its field and showing its label** (`invalid_source`): `'id' is hidden and its label 'name' is shown, so the source offers nothing: show 'id' or hide 'name'`. A model default's source may still meet such a path, and a later layer may still hide the field of its parent's source.
-
-A layer may still hide the label of a source it labels itself: the picker shows it, and no rule may compare it. A later layer's `picks` that leaves out such a label or axis no longer drops it where that layer couldn't name it.
 
 ## 4.16.5 — a lens refuses a blank field name
 

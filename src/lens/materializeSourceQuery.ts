@@ -114,6 +114,7 @@ export const materializeSourceQuery = (
     model: query.model,
     field: query.field,
     ...(query.label !== undefined && { label: query.label }),
+    ...(query.groupBy !== undefined && { groupBy: query.groupBy }),
     options: order === SourceOptionOrder.query ? [...byKey.values()] : sortOptions(byKey),
   };
 };

@@ -522,6 +522,10 @@ export const isCompiledAggregateMode = (mode: unknown): boolean =>
 export const isNumericAggregateMode = (mode: unknown): mode is 'sum' | 'avg' =>
   isValueAggregateMode(mode) && AGGREGATE_MODE_CATALOG[mode].result === 'number';
 
+/** Whether `mode` reads no column value (`count`). */
+export const isFieldlessAggregateMode = (mode: unknown): mode is 'count' =>
+  isValueAggregateMode(mode) && AGGREGATE_MODE_CATALOG[mode].result === 'count';
+
 /** The modes an aggregate rule compares (`sum`, `avg`, `pick`). */
 export const AGGREGATE_MODES = Object.keys(AGGREGATE_MODE_CATALOG).filter(
   (mode) => AGGREGATE_MODE_CATALOG[mode as ValueAggregateMode].comparable,
@@ -629,6 +633,8 @@ export const countsInAStep = (rule: {
   countPresenceOperator(rule) === null;
 /** Array operators that test each element against a condition. */
 export const ARRAY_CONDITION_OPERATORS = arrayWithShape('predicate', 'count');
+/** Array operators that test only whether the array is empty (`empty`, `notEmpty`). */
+export const ARRAY_PRESENCE_OPERATORS = arrayWithShape('none');
 /** The array operators `toWhereSql` writes over a to-many relation (uncorrelated key-membership
  *  subqueries via `tables`, or joined `notEmpty` / `any` when absent from `tables`). */
 export const WHERE_SQL_ARRAY_OPERATORS: readonly string[] = [

@@ -1,10 +1,17 @@
+import { isStrictSourcesEnabled } from '../engineGlobals';
 import { ambiguousCondition, relationNotValue, relationsNotValue } from '../errors';
 import { isExistenceTest } from '../field';
 import { isRelationEntry } from '../fieldMap/entry.ts';
 import { entryKind, valueKind } from '../fieldMap/shape';
 import type { FieldMapEntry } from '../fieldMap/types';
 import type { MapVisit } from '../fieldMap/walk.ts';
-import { INTEGER_KINDS, isNumericAggregateMode, NUMERIC_KINDS } from '../operatorCatalog';
+import {
+  ARRAY_PRESENCE_OPERATORS,
+  INTEGER_KINDS,
+  isFieldlessAggregateMode,
+  isNumericAggregateMode,
+  NUMERIC_KINDS,
+} from '../operatorCatalog';
 import { isWholeScope, parseScopeRef, readScopeRef } from '../scope';
 import {
   conditionShape,
@@ -13,7 +20,7 @@ import {
   valueRefRoles,
   visitCondition,
 } from '../traverse';
-import type { Condition, DateRule, Rule, WindowFields } from '../types';
+import type { ArrayRule, Condition, DateRule, Rule, WindowFields } from '../types';
 import { type ValidationIssue, type ValidationResult, validationResult } from '../validation';
 import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
@@ -29,17 +36,57 @@ import {
   lensPathEnd,
   readLensPath,
   resolvePolicy,
+  sourceLabelComparisonIssue,
   stepIntoField,
   type VisitScope,
 } from './policy';
 import { typeJsonRules } from './typeJsonRules.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
+const nodeSourceLabelComparisonIssue = (
+  policy: Policy,
+  kind: ReturnType<typeof conditionShape>,
+  cond: Exclude<Condition, boolean>,
+  walked: LensPathEnd,
+  aggregate: { mode?: unknown; field?: unknown } | undefined,
+  aggregateEnd: LensPathEnd | null,
+): ValidationIssue | null => {
+  const isPresence = 'operator' in cond && isExistenceTest(cond as unknown as Rule);
+  if (kind === 'aggregate') {
+    const isComparison = 'operator' in cond || 'dateOperator' in cond;
+    if (!isComparison || isPresence || isFieldlessAggregateMode(aggregate?.mode)) return null;
+    if (typeof aggregate?.field === 'string')
+      return aggregateEnd
+        ? sourceLabelComparisonIssue(policy, aggregateEnd, aggregate.field)
+        : null;
+    return isRelationEntry(walked.entry)
+      ? null
+      : sourceLabelComparisonIssue(policy, walked, (cond as { field: string }).field);
+  }
+  if (isRelationEntry(walked.entry)) return null;
+  if (kind === 'array') {
+    const arrayRule = cond as ArrayRule;
+    const isPresenceOnly =
+      ARRAY_PRESENCE_OPERATORS.includes(arrayRule.arrayOperator) &&
+      arrayRule.condition === undefined &&
+      arrayRule.filter === undefined;
+    return isPresenceOnly || typeof arrayRule.field !== 'string'
+      ? null
+      : sourceLabelComparisonIssue(policy, walked, arrayRule.field);
+  }
+  if (kind !== 'field' && kind !== 'date') return null;
+  const field = (cond as Rule | DateRule).field;
+  return isWholeScope(field) || isPresence
+    ? null
+    : sourceLabelComparisonIssue(policy, walked, field);
+};
+
 const visit = (
   rule: Condition,
   policy: Policy,
   root: VisitScope,
   issues: ValidationIssue[],
+  strictSources: boolean,
 ): void =>
   visitCondition<readonly VisitScope[]>(
     rule,
@@ -85,6 +132,10 @@ const visit = (
       // compared as a field rule on that column is. A list pick tests the list and a pick with
       // no `aggregate.field` a scalar list's elements: neither names one column to check.
       const { aggregate } = cond as unknown as { aggregate?: { mode?: unknown; field?: unknown } };
+      const aggregateEnd =
+        kind === 'aggregate' && !next.open && typeof aggregate?.field === 'string'
+          ? lensPathEnd(policy, next, aggregate.field)
+          : null;
       const pickedColumn =
         kind === 'aggregate' &&
         !next.open &&
@@ -93,7 +144,7 @@ const visit = (
         typeof aggregate.field === 'string'
           ? aggregate.field
           : null;
-      const compared = pickedColumn === null ? walked : lensPathEnd(policy, next, pickedColumn);
+      const compared = pickedColumn === null ? walked : aggregateEnd;
       const terminalFieldName = compared?.field ?? null;
       const terminalIsEnum = compared?.entry.kind === 'enum';
       const terminalEnumType = compared?.entry.type ?? null;
@@ -142,6 +193,10 @@ const visit = (
             message: 'a value ref reads a column, not a relation',
           });
           continue;
+        }
+        if (strictSources) {
+          const labelComparisonIssue = sourceLabelComparisonIssue(policy, read.end, ref);
+          if (labelComparisonIssue) issues.push(labelComparisonIssue);
         }
         const kind = entryKind(entry);
         if (role === 'value' || role === 'shift' || kind === undefined) continue;
@@ -196,6 +251,20 @@ const visit = (
         );
       }
 
+      // Under strictSources, a rule cannot compare a column that labels a source: presence tests
+      // stay allowed, as do aggregate value reads (which carry no operator) and window orderBy.
+      if (strictSources && walked) {
+        const labelComparisonIssue = nodeSourceLabelComparisonIssue(
+          policy,
+          kind,
+          cond,
+          walked,
+          aggregate,
+          aggregateEnd,
+        );
+        if (labelComparisonIssue) issues.push(labelComparisonIssue);
+      }
+
       if (pickedColumn !== null && compared && !isRelationEntry(compared.entry))
         issues.push(
           ...leafFitViolations(
@@ -208,10 +277,7 @@ const visit = (
       // via `valueReads`, which `inferValueType` types): validate its column and any `coerceType`.
       if (kind === 'aggregate' && 'operator' in cond && isNumericAggregateMode(aggregate?.mode)) {
         const isRelationList = terminalEntry !== null && isRelationEntry(terminalEntry);
-        const itemWalked =
-          isRelationList && !next.open && typeof aggregate.field === 'string'
-            ? lensPathEnd(policy, next, aggregate.field)
-            : null;
+        const itemWalked = isRelationList ? aggregateEnd : null;
         if (itemWalked && !isRelationEntry(itemWalked.entry) && itemWalked.entry.isList) {
           issues.push({
             path: aggregate.field as string,
@@ -295,9 +361,10 @@ export const checkConditionAtVisit = (
   cond: Condition,
   policy: Policy,
   at: MapVisit,
+  strictSources: boolean,
 ): ValidationIssue[] => {
   const issues: ValidationIssue[] = [];
-  visit(cond, policy, { ...at, open: false }, issues);
+  visit(cond, policy, { ...at, open: false }, issues, strictSources);
   return issues;
 };
 
@@ -309,7 +376,12 @@ export const validateAndNarrowRule = (
 ): { gate: ValidationResult; narrowed?: Condition } => {
   const policy = resolvePolicy(lensOrNarrowing);
   try {
-    const issues = checkConditionAtVisit(rule, policy, anchorScope(policy));
+    const issues = checkConditionAtVisit(
+      rule,
+      policy,
+      anchorScope(policy),
+      isStrictSourcesEnabled(),
+    );
     // What the gate admits, narrowRule must be able to narrow: a clamp it can't re-root under a
     // hop the rule crosses is refused here, with its message.
     const narrowed = issues.length === 0 ? narrowRuleWithPolicy(rule, policy) : undefined;

@@ -557,6 +557,51 @@ describe('subLens', () => {
       projectLens(atOrders, { by: 'model', sourceValues: parentSourceValues }).maps.app.models.Order
         .fields.status.options,
     ).toEqual([{ value: 'paid' }]);
+
+    const selfMap: LensFieldMap = {
+      models: {
+        User: {
+          fields: {
+            id: { kind: 'scalar', type: 'String' },
+            role: { kind: 'scalar', type: 'String' },
+            manager: { kind: 'object', type: 'User', isList: false },
+          },
+        },
+      },
+    };
+    const selfBase = createLens({ maps: { app: selfMap }, mapName: 'app', model: 'User' });
+    const selfParent: LensNarrowing = {
+      parent: selfBase,
+      root: {
+        picks: ['id', 'role'],
+        sources: { role: true },
+        relations: {
+          manager: {
+            picks: ['id', 'role'],
+            sources: { role: true },
+            relations: {
+              manager: {
+                picks: ['id', 'role'],
+                sources: { role: true },
+              },
+            },
+          },
+        },
+      },
+    };
+    const selfValues = materializeSources(selfParent, [
+      { id: 'u1', role: 'ROOT_ONLY', manager: { id: 'm1', role: 'MGR_ONLY', manager: null } },
+    ]);
+    const atManager = subLens(selfParent, 'manager') as LensNarrowing;
+    expect(lensVisit(atManager, '', { sourceValues: selfValues })?.fields.role.options).toEqual([
+      { value: 'MGR_ONLY' },
+    ]);
+    expect(
+      projectLens(atManager, { by: 'path', sourceValues: selfValues }).User?.fields.role.options,
+    ).toEqual([{ value: 'MGR_ONLY' }]);
+    expect(
+      lensVisit(atManager, 'manager', { sourceValues: selfValues })?.fields.role.options,
+    ).toEqual([]);
   });
 
   test('at layer directly over a bare base lens never reads the menu or overflows cyclic maps', () => {

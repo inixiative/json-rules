@@ -8,7 +8,6 @@ import {
   clampConditions,
   hiddenRelationPrefix,
   isFieldShown,
-  isSubLens,
   LensRefusal,
   modelSourceIssue,
   offeredSource,
@@ -19,7 +18,6 @@ import {
   resolveVisit,
   shownLabelOrGroupBy,
   type VisitEffect,
-  visitPath,
 } from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
@@ -98,16 +96,14 @@ export const projectFields = (
   return fields;
 };
 
-/** Look up fetched options for a visit/field, falling back to the base-lens absolute path when
- *  projecting a sub-lens (since `toSourceQueries` and `materializeSources` run on the parent). */
+/** Look up fetched options for a visit/field by its absolute path from the base lens (the path
+ *  `toSourceQueries` and `materializeSources` emit, avoiding self-relation collisions on sub-lenses). */
 export const fetchedSourceValuesAt = (
   policy: Policy,
   at: MapVisit,
   field: string,
   fetchedByPathField: ReadonlyMap<string, SourceValues>,
 ): SourceValues | undefined => {
-  const local = fetchedByPathField.get(`${visitPath(policy, at.relPath)}|${field}`);
-  if (local || !isSubLens(policy)) return local;
   const fullPath = at.relPath.length
     ? `${policy.lens.model}.${formatPathSegments(at.relPath)}`
     : policy.lens.model;

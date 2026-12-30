@@ -56,8 +56,8 @@ const mapLayerConditions = (nrw: LensNarrowing, fn: Rewrite): LensNarrowing => {
   }
   return {
     ...nrw,
-    root: nrw.root ? mapNodeConditions(nrw.root, fn) : undefined,
-    mapDefaults: nrw.mapDefaults ? mapDefaults : undefined,
+    ...(nrw.root ? { root: mapNodeConditions(nrw.root, fn) } : {}),
+    ...(nrw.mapDefaults ? { mapDefaults } : {}),
   };
 };
 

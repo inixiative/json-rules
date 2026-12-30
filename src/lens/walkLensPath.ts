@@ -1,7 +1,19 @@
-import { anchorScope, type LensPathResolution, resolvePolicy, resolvePolicyPath } from './policy';
+import {
+  anchorScope,
+  type LensPathHop,
+  type LensPathResolution,
+  localRelPath,
+  resolvePolicy,
+  resolvePolicyPath,
+} from './policy';
 import type { Lens, LensNarrowing } from './types.ts';
 
 export type { LensPathHop, LensPathResolution } from './policy';
+
+const localizeHop = (anchorRelPath: readonly string[], hop: LensPathHop): LensPathHop => ({
+  ...hop,
+  relPath: [...localRelPath(anchorRelPath, hop.relPath)],
+});
 
 /**
  * Resolve one dotted path through a lens, hop by hop, verifying as it walks: every hop is checked
@@ -15,5 +27,11 @@ export const walkLensPath = (
   path: string,
 ): LensPathResolution => {
   const policy = resolvePolicy(lensOrNarrowing);
-  return resolvePolicyPath(policy, anchorScope(policy), path).resolution;
+  const { resolution } = resolvePolicyPath(policy, anchorScope(policy), path);
+  const anchor = policy.anchor.relPath;
+  if (anchor.length === 0) return resolution;
+  const hops = resolution.hops.map((hop) => localizeHop(anchor, hop));
+  return resolution.outcome === 'resolved'
+    ? { ...resolution, hops, terminal: hops[hops.length - 1] }
+    : { ...resolution, hops };
 };

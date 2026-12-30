@@ -1,6 +1,5 @@
 import { fieldOf, modelOf, own } from '@inixiative/field-map';
 import { type MapVisit, visitBelow } from '../../fieldMap/walk.ts';
-import { anchorVisit } from './relationHops.ts';
 import type { Policy } from './types.ts';
 import { visitSurface } from './visitSurface.ts';
 
@@ -23,6 +22,6 @@ export const visitsOnSurface = (policy: Policy): MapVisit[] => {
       if (next) visit(next);
     }
   };
-  visit(anchorVisit(lens));
+  visit(policy.anchor);
   return visits;
 };

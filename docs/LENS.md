@@ -1549,3 +1549,11 @@ check(composedAll, {
   ],
 }); // true
 ```
+
+### Re-anchoring with `subLens(lens, path)`
+
+`subLens(lens, path)` hands a consumer a sub-lens rooted at a shown relation path (e.g. `subLens(userLens, 'posts')`) as a serializable layer `{ parent, at }`. It returns the same lens on `''` and `null` wherever `lensVisit` returns `null`.
+
+- **No widening:** the sub-lens stays inside the original policy stack rather than minting a new base lens, so model-default trees, omits, clamps, and `strictSources` dotted-label restrictions from above carry through intact.
+- **Stacking narrowings:** a holder of a sub-lens can stack further narrowings (`root`, `mapDefaults`) or deeper `subLens` calls below it, writing paths relative to the new anchor. `validateNarrowing`, `storeLens`/`composeLens`, `bindLens`, `validateRuleInLens`, `coerceRule`, `narrowRule`, `describeRule`, `describeRuleSources`, `lensVisit`, `projectLens`, `walkLensPath`, `readLensValue`, and value expressions all operate from the new anchor.
+- **Element-row & compile contract:** `narrowRule` and `readLensValue` enforce the sub-lens anchor's own clamps and everything below it, assuming element rows were already admitted through the parent lens (ancestor clamps above the anchor cannot run on a detached element row). Compile, fetch, source-materialization, and `clampLens` postures refuse a sub-lens with `LensRefusal` (`unsupported_sub_lens`); to compile a sub-lens rule against the database, embed it in an array/relation rule under the parent lens (avoiding bare root-row `path` refs in clamps meant for embedding). Parent-fetched `sourceValues` attach to `lensVisit` / `projectLens` on a sub-lens without re-keying.

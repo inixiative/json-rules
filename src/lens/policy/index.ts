@@ -27,6 +27,14 @@ export {
   SOURCE_SPEC_KEYS,
   sourceEntryIssue,
 } from './sourceSpec.ts';
+export {
+  assertNotSubLens,
+  isRelPathAtOrBelow,
+  isSubLens,
+  localRelPath,
+  resolveSubLensAnchor,
+  resolveSubLensLayer,
+} from './subLensAnchor.ts';
 export type { PathlessIssue, Policy, VisitClamp, VisitEffect, VisitSource } from './types.ts';
 export { clampConditions, isFieldShown, keeps } from './visitEffect.ts';
 export { visitPath } from './visitPath.ts';

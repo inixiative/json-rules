@@ -29,10 +29,11 @@ const visitDataNarrowing = (
   const clamps = [...above.clamps];
   const sources = new Map(above.sources);
   let { orderBy } = above;
-  for (const { node, place } of layerNodes(lens, layer.narrowing, at)) {
+  const anchorDepth = layer.above.anchor.relPath.length;
+  for (const { node, place } of layerNodes(lens, layer.narrowing, at, layer.above.anchor.relPath)) {
     orderBy = readOrderBy(node.orderBy, layer, at) ?? orderBy;
     if (node.where !== undefined) {
-      const onRootRow = place === 'path' && at.relPath.length === 0;
+      const onRootRow = place === 'path' && at.relPath.length === anchorDepth;
       const clamp = readClamp(node.where, layer, at, onRootRow);
       clamps.push({ ...clamp, isModelDefault: place === 'default' });
     }

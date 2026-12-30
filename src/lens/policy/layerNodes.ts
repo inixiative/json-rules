@@ -3,7 +3,7 @@ import type { MapVisit } from '../../fieldMap/walk.ts';
 import type { Lens, LensNarrowing, ModelNarrowing } from '../types.ts';
 import { isOffPathVisit } from './offPath.ts';
 import { visitsOnPath } from './relationHops.ts';
-import { isRelPathAtOrBelow } from './subLensAnchor.ts';
+import { isRelPathAtOrBelow, localRelPath } from './subLensAnchor.ts';
 
 /** A node a layer narrows a visit with, and where it was written: the model's own default, a
  *  relation object under a default of a model above it on the path, or the path under `root`. */
@@ -34,21 +34,20 @@ export const layerNodes = (
   at: MapVisit,
   anchorRelPath: readonly string[] = [],
 ): LayerNode[] => {
-  if (narrowing.at !== undefined) return [];
   if (isOffPathVisit(at)) {
     const def = modelDefault(narrowing, at);
     return def ? [{ place: 'default', node: def }] : [];
   }
   if (!isRelPathAtOrBelow(at.relPath, anchorRelPath)) return [];
-  const localRelPath = at.relPath.slice(anchorRelPath.length);
+  const relative = localRelPath(anchorRelPath, at.relPath);
   const nodes: LayerNode[] = [];
   const add = (place: LayerNode['place'], node: ModelNarrowing | undefined): void => {
     if (node) nodes.push({ place, node });
   };
   const onTheWay = visitsOnPath(lens, at.relPath).slice(anchorRelPath.length, -1);
   for (const [depth, visit] of onTheWay.entries())
-    add('defaultRelation', nodeOnPath(modelDefault(narrowing, visit), localRelPath.slice(depth)));
+    add('defaultRelation', nodeOnPath(modelDefault(narrowing, visit), relative.slice(depth)));
   add('default', modelDefault(narrowing, at));
-  add('path', nodeOnPath(narrowing.root, localRelPath));
+  add('path', nodeOnPath(narrowing.root, relative));
   return nodes;
 };

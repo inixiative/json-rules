@@ -4,7 +4,7 @@ import { formatPathSegments } from '../../scope';
 import type { Condition } from '../../types.ts';
 import { toLensSelectWith } from '../lensRows.ts';
 import { narrowAt, narrowRuleWithPolicy } from '../narrowRule.ts';
-import { isSubLens, type Policy, resolvedVisits, visitsOnSurface } from '../policy';
+import { isSubLens, localRelPath, type Policy, resolvedVisits, visitsOnSurface } from '../policy';
 import { projectModelsWith } from '../projectModels.ts';
 import { lensVisitWith } from '../projectPaths.ts';
 import { type SourcePlan, sourcePlansWith } from '../sourceOptions.ts';
@@ -28,11 +28,10 @@ export const validatePostures = (layer: CheckedLayer): void => {
   // Planned once: the fetch select reads what the plans read.
   if (!sub) collectRefusals(layer, () => toLensSelectWith(composed, () => undefined, plans));
   else collectRefusals(layer, () => narrowRuleWithPolicy(true, composed));
-  const anchorDepth = composed.anchor.relPath.length;
   for (const at of visitsOnSurface(composed)) {
-    const localRelPath = at.relPath.slice(anchorDepth);
-    collectRefusals(layer, () => lensVisitWith(composed, formatPathSegments(localRelPath)));
-    collectRefusals(layer, () => narrowRuleReaching(composed, localRelPath));
+    const relative = localRelPath(composed.anchor.relPath, at.relPath);
+    collectRefusals(layer, () => lensVisitWith(composed, formatPathSegments(relative)));
+    collectRefusals(layer, () => narrowRuleReaching(composed, relative));
   }
 };
 

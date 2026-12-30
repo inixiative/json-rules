@@ -47,7 +47,6 @@ const mapNodeConditions = <T extends ModelDefaultNarrowing | ModelNarrowing>(
 
 // One narrowing layer's condition slots: its root and every map default's models.
 const mapLayerConditions = (nrw: LensNarrowing, fn: Rewrite): LensNarrowing => {
-  if (nrw.at !== undefined) return { ...nrw };
   const mapDefaults: Record<string, NarrowingDefaults> = {};
   for (const [mapName, defaults] of Object.entries(nrw.mapDefaults ?? {})) {
     const models: Record<string, ModelDefaultNarrowing> = {};
@@ -57,8 +56,8 @@ const mapLayerConditions = (nrw: LensNarrowing, fn: Rewrite): LensNarrowing => {
   }
   return {
     ...nrw,
-    root: nrw.root ? mapNodeConditions(nrw.root, fn) : undefined,
-    mapDefaults: nrw.mapDefaults ? mapDefaults : undefined,
+    ...(nrw.root ? { root: mapNodeConditions(nrw.root, fn) } : {}),
+    ...(nrw.mapDefaults ? { mapDefaults } : {}),
   };
 };
 

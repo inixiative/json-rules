@@ -26,8 +26,6 @@ const visitDataNarrowing = (
 ): VisitDataNarrowing => {
   if (!layer) return { clamps: [], sources: new Map(), orderBy: null };
   const above = resolveVisit(layer.above, at);
-  if (layer.narrowing.at !== undefined)
-    return { clamps: above.clamps, sources: above.sources, orderBy: above.orderBy };
   const clamps = [...above.clamps];
   const sources = new Map(above.sources);
   let { orderBy } = above;

@@ -19,6 +19,7 @@ import {
   anchorScope,
   type LensPathHop,
   lensPathEnd,
+  localRelPath,
   type Policy,
   stepIntoField,
   type VisitScope,
@@ -47,9 +48,8 @@ export type ModelVisit = {
  */
 export const collectModelVisits = (policy: Policy, condition: Condition): ModelVisit[] => {
   const found = new Map<string, ModelVisit>();
-  const anchorDepth = policy.anchor.relPath.length;
   const add = (mapName: string, model: string, relPath: readonly string[]): void => {
-    const path = formatPathSegments(relPath.slice(anchorDepth));
+    const path = formatPathSegments(localRelPath(policy.anchor.relPath, relPath));
     found.set(separatedKey(path, mapName, model), { mapName, model, path });
   };
 

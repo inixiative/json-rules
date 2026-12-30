@@ -15,6 +15,8 @@ import {
   LensRefusal,
   lensVisit,
   listLensBindings,
+  materializeSourceQuery,
+  materializeSources,
   narrowRule,
   projectLens,
   projectRows,
@@ -456,6 +458,77 @@ describe('subLens', () => {
       at: 'secretOrders',
     };
     expect(validateNarrowing(invalidHiddenAt).ok).toBe(false);
+
+    const invalidTypeAt: LensNarrowing = {
+      parent: narrowedUser,
+      at: 5 as unknown as string,
+    };
+    expect(validateNarrowing(invalidTypeAt).ok).toBe(false);
+    expect(() => validateRuleInLens({ field: 'id', operator: 'exists' }, invalidTypeAt)).toThrow(
+      LensRefusal,
+    );
+  });
+
+  test('at layer directly over a bare base lens never reads the menu or overflows cyclic maps', () => {
+    expect(validateNarrowing({ parent: baseLens, at: 'orders' }).ok).toBe(false);
+    expect(validateNarrowing({ parent: baseLens, at: '' }).ok).toBe(true);
+    expect(Object.keys(projectLens({ parent: baseLens, at: '' }, { by: 'path' }))).toEqual([
+      'User',
+    ]);
+    expect(
+      validateRuleInLens(
+        {
+          field: 'secretOrders',
+          arrayOperator: 'any',
+          condition: { field: 'internalNote', operator: 'exists' },
+        },
+        { parent: baseLens, at: '' },
+      ).ok,
+    ).toBe(false);
+
+    const cyclicMap: LensFieldMap = {
+      models: {
+        User: {
+          fields: {
+            id: { kind: 'scalar', type: 'String' },
+            posts: { kind: 'object', type: 'Post', isList: true },
+          },
+        },
+        Post: {
+          fields: {
+            id: { kind: 'scalar', type: 'String' },
+            author: { kind: 'object', type: 'User', isList: false },
+          },
+        },
+      },
+    };
+    const cyclicBase = createLens({ maps: { app: cyclicMap }, mapName: 'app', model: 'User' });
+    expect(validateNarrowing({ parent: cyclicBase, at: 'posts' }).ok).toBe(false);
+    expect(validateNarrowing({ parent: cyclicBase, at: '' }).ok).toBe(true);
+    expect(Object.keys(projectLens({ parent: cyclicBase, at: '' }, { by: 'path' }))).toEqual([
+      'User',
+    ]);
+  });
+
+  test('supports bridge subLenses and narrowing below a bridge subLens', () => {
+    const atAccount = subLens(narrowedUser, 'crm:Account') as LensNarrowing;
+    expect(
+      validateRuleInLens({ field: 'tier', operator: 'equals', value: 'pro' }, atAccount).ok,
+    ).toBe(true);
+    expect(readLensValue(atAccount, { id: 'a1', tier: 'pro' }, 'tier')).toEqual({
+      ok: true,
+      value: 'pro',
+    });
+
+    const narrowedAccount: LensNarrowing = {
+      parent: atAccount,
+      root: { omits: ['tier'] },
+    };
+    expect(validateNarrowing(narrowedAccount)).toEqual({ ok: true, errors: [] });
+    expect(
+      validateRuleInLens({ field: 'tier', operator: 'equals', value: 'pro' }, narrowedAccount).ok,
+    ).toBe(false);
+    expect(validateRuleInLens({ field: 'id', operator: 'exists' }, narrowedAccount).ok).toBe(true);
   });
 
   test('round-trips through storeLens/composeLens and binds through bindLens', () => {
@@ -520,5 +593,22 @@ describe('subLens', () => {
     expectUnsupported(() => toLensWhereSql(atOrders, { columns: {} }));
     expectUnsupported(() => projectRows(atOrders, []));
     expectUnsupported(() => clampLens(atOrders, { root: { where: true } }));
+    expectUnsupported(() => materializeSources(atOrders, []));
+    expectUnsupported(() =>
+      materializeSourceQuery(
+        {
+          path: 'User.orders',
+          mapName: 'app',
+          model: 'Order',
+          field: 'status',
+          composedWhere: true,
+          prisma: { model: 'Order', select: { status: true }, where: {} },
+          sql: { sql: null, params: [] },
+          recheck: true,
+        },
+        [],
+        { lens: atOrders },
+      ),
+    );
   });
 });

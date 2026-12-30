@@ -2,6 +2,7 @@ import { modelOf, own } from '@inixiative/field-map';
 import { isRelationEntry } from '../../fieldMap/entry';
 import { type MapVisit, walkMaps } from '../../fieldMap/walk.ts';
 import { formatPathSegments, pathSegments } from '../../scope';
+import type { LensNarrowing } from '../types.ts';
 import { LensRefusal } from './lensRefusal.ts';
 import type { PathlessIssue, Policy } from './types.ts';
 import { visitSurface } from './visitSurface.ts';
@@ -14,6 +15,12 @@ export const isRelPathAtOrBelow = (
 ): boolean =>
   relPath.length >= anchorRelPath.length &&
   anchorRelPath.every((segment, index) => relPath[index] === segment);
+
+export const localRelPath = (
+  anchorRelPath: readonly string[],
+  relPath: readonly string[],
+): readonly string[] =>
+  isRelPathAtOrBelow(relPath, anchorRelPath) ? relPath.slice(anchorRelPath.length) : relPath;
 
 export const assertNotSubLens = (policy: Policy, caller: string): void => {
   if (!isSubLens(policy)) return;
@@ -34,8 +41,7 @@ export const resolveSubLensAnchor = (
   if (segments.length === 0)
     return { issue: { code: 'not_in_lens', message: `'${path}' is not a relation path` } };
 
-  let last: MapVisit | null = null;
-  let steps = 0;
+  let last: MapVisit = policy.anchor;
   for (const { index, field, at, entry, next } of walkMaps(
     policy.lens.maps,
     policy.anchor,
@@ -62,11 +68,27 @@ export const resolveSubLensAnchor = (
         },
       };
     last = next;
-    steps += 1;
   }
-  if (!last || steps !== segments.length)
-    return {
-      issue: { code: 'not_in_lens', message: `'${path}' does not resolve through the lens` },
-    };
   return { anchor: last };
+};
+
+/** Validate and resolve a `subLens` (`at`) layer against its parent policy. Single check shared by
+ *  `policyBelow` (throws `LensRefusal`) and `validateNarrowing` (reports an issue on `'at'`). */
+export const resolveSubLensLayer = (
+  above: Policy,
+  narrowing: LensNarrowing,
+): { anchor: MapVisit } | { issue: PathlessIssue } => {
+  if (narrowing.root !== undefined || narrowing.mapDefaults !== undefined)
+    return {
+      issue: {
+        code: 'invalid_sub_lens',
+        message:
+          "a sub-lens layer ('at') re-anchors only and may not carry 'root' or 'mapDefaults'; narrow it in a layer below",
+      },
+    };
+  if (typeof narrowing.at !== 'string')
+    return {
+      issue: { code: 'wrong_kind', message: `'at' must be a dotted relation path string` },
+    };
+  return resolveSubLensAnchor(above, narrowing.at);
 };

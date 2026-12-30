@@ -3,7 +3,7 @@ import { collectChain, getLensRoot, isLens } from '../chain.ts';
 import type { Lens, LensNarrowing } from '../types.ts';
 import { LensRefusal } from './lensRefusal.ts';
 import { anchorVisit } from './relationHops.ts';
-import { resolveSubLensAnchor } from './subLensAnchor.ts';
+import { resolveSubLensLayer } from './subLensAnchor.ts';
 import type { Policy, PolicyLayer } from './types.ts';
 
 const policyOf = (lens: Lens, anchor: MapVisit, layer: PolicyLayer | null): Policy => ({
@@ -18,18 +18,20 @@ const menuOf = (lens: Lens): Policy => policyOf(lens, anchorVisit(lens), null);
 
 /** The policy one more layer down: a narrowing, reading what the policy above it shows. */
 export const policyBelow = (above: Policy, narrowing: LensNarrowing): Policy => {
-  let anchor = above.anchor;
   if (narrowing.at !== undefined) {
-    if (narrowing.root !== undefined || narrowing.mapDefaults !== undefined)
-      throw new LensRefusal(
-        `subLens: a sub-lens layer ('at') re-anchors only and may not carry 'root' or 'mapDefaults'`,
-        'invalid_sub_lens',
-      );
-    const resolved = resolveSubLensAnchor(above, narrowing.at);
+    // A sub-lens directly over a base lens reads what the base lens shows (no relations on), never
+    // the raw menu — matching `resolvePolicy(base)` and `subLens(base, ...)`.
+    const parent = above.layer === null ? policyBelow(above, { parent: above.lens }) : above;
+    const resolved = resolveSubLensLayer(parent, narrowing);
     if ('issue' in resolved) throw new LensRefusal(resolved.issue.message, resolved.issue.code);
-    anchor = resolved.anchor;
+    return policyOf(parent.lens, resolved.anchor, {
+      narrowing,
+      above: parent,
+      index: parent.layer ? parent.layer.index + 1 : 0,
+      trees: new Map(),
+    });
   }
-  return policyOf(above.lens, anchor, {
+  return policyOf(above.lens, above.anchor, {
     narrowing,
     above,
     index: above.layer ? above.layer.index + 1 : 0,

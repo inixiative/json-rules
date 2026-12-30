@@ -659,7 +659,7 @@ format grows a node type, and it goes blind silently.
 
 ### Composing conditions and compiled WHEREs
 
-- `andCondition(conditions)` and `orCondition(conditions)` compose `Condition[]` while folding `true`/`false` (and plain empty `all`/`any` groups), flattening plain nested groups of the same kind (preserving groups with `error`), and dropping structurally duplicate arms in first-seen order.
+- `andCondition(conditions)` and `orCondition(conditions)` compose `Condition[]` while folding `true`/`false` (and plain empty `all`/`any` groups), flattening plain nested groups of the same kind (preserving groups with `error`), and dropping structurally duplicate arms in first-seen order. Null and undefined throw: write `condition ?? true` (or `?? false`) for what an absent one means.
 - `andWhere(arms)` and `orWhere(arms)` are the Prisma `WHERE` twin, folding `matchAll()` (`{}`) and `matchNothing()` (`{ OR: [] }`) properly because Prisma drops `{ OR: [] }` inside an `AND` list. Use `isMatchAll(where)` and `isMatchNothing(where)` to inspect compiled outputs instead of comparing shapes by hand.
 
 ### Algebraic simplification (`simplifyCondition`)

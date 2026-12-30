@@ -36,6 +36,20 @@ describe('andCondition / orCondition', () => {
     expect(orCondition([a, { all: [] }])).toBe(true);
   });
 
+  test('refuses an absent condition instead of guessing what it means', () => {
+    const a = eq('a', '1');
+    for (const absent of [null, undefined] as unknown as Condition[]) {
+      const message = `condition 1 is ${absent}; pass true or false`;
+      expect(() => andCondition([a, absent])).toThrow(`andCondition: ${message}`);
+      expect(() => orCondition([a, absent])).toThrow(`orCondition: ${message}`);
+      expect(() => andCondition([absent])).toThrow('condition 0 is');
+      expect(() => andCondition([false, absent])).toThrow(message);
+      expect(() => orCondition([true, absent])).toThrow(message);
+      expect(() => andCondition([a, { all: [a, absent] }])).toThrow(message);
+      expect(() => orCondition([a, { any: [a, absent] }])).toThrow(message);
+    }
+  });
+
   test('flattens plain nested groups of the same kind and preserves custom error groups', () => {
     const a = eq('a', '1');
     const b = eq('b', '2');

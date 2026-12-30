@@ -8,7 +8,7 @@ import {
   validationResult,
 } from '../../validation';
 import { validateBindNames } from '../bindings.ts';
-import { resolvePolicy, resolveSubLensLayer } from '../policy';
+import { LensRefusal, resolvePolicy, resolveSubLensLayer } from '../policy';
 import type { LensNarrowing } from '../types.ts';
 import { checkedLayer } from './checkedLayer.ts';
 import { reportIssue } from './reportIssue.ts';
@@ -34,12 +34,19 @@ const subLensIssues = (narrowing: LensNarrowing): ValidationIssue[] => {
  *  `invalid_source`, `invalid_order_by`, `invalid_binding`, `invalid_sub_lens`, or the lens gate's
  *  for a `where`), once however many visits it is found at. */
 export const validateNarrowing = (narrowing: LensNarrowing): ValidationResult => {
-  if (narrowing.at !== undefined) {
-    const precheck = subLensIssues(narrowing);
-    if (precheck.length > 0) return validationResult(precheck);
+  let layer: ReturnType<typeof checkedLayer>;
+  try {
+    if (narrowing.at !== undefined) {
+      const precheck = subLensIssues(narrowing);
+      if (precheck.length > 0) return validationResult(precheck);
+    }
+    layer = checkedLayer(narrowing);
+  } catch (error) {
+    if (error instanceof LensRefusal)
+      return validationResult([{ path: 'parent', code: error.code, message: error.message }]);
+    throw error;
   }
-  const layer = checkedLayer(narrowing);
-  refuseUnknownKeys(narrowing, LAYER_KEYS, 'a layer', '$', layer);
+  if (narrowing.at === undefined) refuseUnknownKeys(narrowing, LAYER_KEYS, 'a layer', '$', layer);
   validateMapDefaults(layer);
   validateRoot(layer);
   for (const message of validateBindNames(narrowing))

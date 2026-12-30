@@ -2,7 +2,9 @@ import { isEqualValue } from '../../equal.ts';
 import { formatPathSegments, isWholeScope, parseScopeRef, pathSegments } from '../../scope';
 import type { ValidationIssue } from '../../validation';
 import type { LensPathEnd } from './lensPath.ts';
+import { visitsOnPath } from './relationHops.ts';
 import { resolveVisit } from './resolveVisit.ts';
+import { isRelPathAtOrBelow } from './subLensAnchor.ts';
 import type { Policy } from './types.ts';
 import { isFieldShown } from './visitEffect.ts';
 
@@ -35,6 +37,24 @@ const blockedSourceLabel = (policy: Policy, end: LensPathEnd): BlockedSourceLabe
         return { key, keyPath };
       }
       fallback ??= { key, keyPath: null };
+    }
+  }
+  const first = end.hops[0];
+  if (
+    first &&
+    policy.anchor.relPath.length > 0 &&
+    isRelPathAtOrBelow(first.relPath, policy.anchor.relPath)
+  ) {
+    const ancestors = visitsOnPath(policy.lens, policy.anchor.relPath).slice(0, -1);
+    const ruleFields = end.hops.map((h) => h.field);
+    for (const [depth, ancestor] of ancestors.entries()) {
+      const effect = resolveVisit(policy, ancestor);
+      if (effect.sources.size === 0) continue;
+      const tail = [...first.relPath.slice(depth), ...ruleFields];
+      for (const [key, source] of effect.sources) {
+        if (source.blockedLabels.some((label) => isEqualValue(pathSegments(label), tail)))
+          fallback ??= { key, keyPath: null };
+      }
     }
   }
   return fallback;

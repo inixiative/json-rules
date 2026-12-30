@@ -1,12 +1,14 @@
 import { modelOf, own } from '@inixiative/field-map';
 import type { FieldMapEntry, LensModelEntry, SourceOption } from '../fieldMap/types';
 import type { MapVisit } from '../fieldMap/walk.ts';
+import { formatPathSegments } from '../scope';
 import type { Condition } from '../types.ts';
 import { offeredOptions } from './offeredOptions.ts';
 import {
   clampConditions,
   hiddenRelationPrefix,
   isFieldShown,
+  isSubLens,
   LensRefusal,
   modelSourceIssue,
   offeredSource,
@@ -96,6 +98,22 @@ export const projectFields = (
   return fields;
 };
 
+/** Look up fetched options for a visit/field, falling back to the base-lens absolute path when
+ *  projecting a sub-lens (since `toSourceQueries` and `materializeSources` run on the parent). */
+export const fetchedSourceValuesAt = (
+  policy: Policy,
+  at: MapVisit,
+  field: string,
+  fetchedByPathField: ReadonlyMap<string, SourceValues>,
+): SourceValues | undefined => {
+  const local = fetchedByPathField.get(`${visitPath(policy, at.relPath)}|${field}`);
+  if (local || !isSubLens(policy)) return local;
+  const fullPath = at.relPath.length
+    ? `${policy.lens.model}.${formatPathSegments(at.relPath)}`
+    : policy.lens.model;
+  return fetchedByPathField.get(`${fullPath}|${field}`);
+};
+
 // One shown visit as the projection gives it.
 const projectVisit = (
   policy: Policy,
@@ -105,13 +123,12 @@ const projectVisit = (
 ): ProjectedVisit => {
   const { mapName, modelName } = at;
   const model = modelOf(own(policy.lens.maps, mapName), modelName) as LensModelEntry;
-  const path = visitPath(policy, at.relPath);
 
   // A sourced field's fetched pairs win; then the options the map declares (labels and groups
   // kept); otherwise a value-gated field surfaces its resolved allowed-set as options, so every
   // selectable field exposes `options`.
   const fields = projectFields(policy, effect, at, model, (field) => {
-    const fetched = fetchedByPathField.get(`${path}|${field}`);
+    const fetched = fetchedSourceValuesAt(policy, at, field, fetchedByPathField);
     const values = effect.allowedValues.get(field);
     return (
       (fetched && offeredOptions(policy, at, effect.sources.get(field), fetched)) ??

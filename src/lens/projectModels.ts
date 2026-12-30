@@ -10,7 +10,12 @@ import type {
 import { offeredOptions } from './offeredOptions.ts';
 import { optionKey } from './optionSet.ts';
 import { LensRefusal, type Policy, resolvedVisits, resolvePolicy } from './policy';
-import { type ProjectLensOptions, projectFields, sourceValuesByPathField } from './projectPaths.ts';
+import {
+  fetchedSourceValuesAt,
+  type ProjectLensOptions,
+  projectFields,
+  sourceValuesByPathField,
+} from './projectPaths.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
 const modelKey = (mapName: string, modelName: string): string => `${mapName}::${modelName}`;
@@ -59,7 +64,7 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
   const offeredByModelField = new Map<string, Map<string, SourceOption>>();
 
   const surface = new Map<string, SurfaceModel>();
-  for (const { path, at, effect } of resolvedVisits(policy)) {
+  for (const { at, effect } of resolvedVisits(policy)) {
     const { mapName, modelName } = at;
     const model = modelOf(own(lens.maps, mapName), modelName);
     if (!model) continue;
@@ -71,7 +76,7 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
     }
 
     const fields = projectFields(policy, effect, at, model, (field) => {
-      const fetched = fetchedByPathField.get(`${path}|${field}`);
+      const fetched = fetchedSourceValuesAt(policy, at, field, fetchedByPathField);
       return fetched && offeredOptions(policy, at, effect.sources.get(field), fetched);
     });
     for (const [fieldName, nextEntry] of Object.entries(fields)) {
@@ -89,7 +94,7 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
           'invalid_source',
         );
       unionFieldInto(acc.fields, fieldName, nextEntry);
-      if (!fetchedByPathField.has(`${path}|${fieldName}`)) continue;
+      if (!fetchedSourceValuesAt(policy, at, fieldName, fetchedByPathField)) continue;
       const byKey =
         offeredByModelField.get(`${key}::${fieldName}`) ?? new Map<string, SourceOption>();
       for (const o of nextEntry.options ?? []) byKey.set(optionKey(o.groups, o.value), o);

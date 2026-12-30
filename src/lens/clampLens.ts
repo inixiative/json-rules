@@ -1,6 +1,6 @@
 import type { Condition } from '../types.ts';
-import { isLens } from './chain.ts';
-import { assertNotSubLens, normalizeSource, resolvePolicy } from './policy';
+import { collectChain, isLens } from './chain.ts';
+import { assertNotSubLens, LensRefusal, normalizeSource, resolvePolicy } from './policy';
 import type {
   Lens,
   LensNarrowing,
@@ -84,6 +84,11 @@ const clampFirstLayer = (layer: LensNarrowing, clamps: LensClamps): LensNarrowin
  */
 export const clampLens = (lens: Lens | LensNarrowing, clamps: LensClamps): LensNarrowing => {
   assertNotSubLens(resolvePolicy(lens), 'clampLens');
+  if (collectChain(lens).some((layer) => layer.at !== undefined))
+    throw new LensRefusal(
+      `clampLens: cannot clamp a lens containing a sub-lens ('at') layer; clamp the parent lens instead`,
+      'unsupported_sub_lens',
+    );
   if (isLens(lens)) return clampFirstLayer({ parent: lens }, clamps);
   if (isLens(lens.parent)) return clampFirstLayer(lens, clamps);
   return { ...lens, parent: clampLens(lens.parent, clamps) };

@@ -1,3 +1,10 @@
+## 4.18.0 — `subLens(lens, path)` with narrowing support
+
+- **New public API: `subLens(lens, path)`** re-anchors a lens at a shown relation path from its current anchor, returning a serializable layer `{ parent, at }` (identity on `''`, `null` wherever `lensVisit` returns `null`). Because it stays in the original policy stack rather than re-rooting a fresh base lens, model-default trees, omits, clamps, and `strictSources` dotted-label restrictions carry through without widening.
+- **Narrowings and deeper `subLens` calls stack below a sub-lens:** layers below author their `root` relative to the sub-lens anchor, validate through `validateNarrowing`, round-trip through `storeLens` / `composeLens`, bind through `bindLens` / `listLensBindings`, and run through `validateRuleInLens`, `coerceRule`, `narrowRule`, `describeRule`, `describeRuleSources`, `lensVisit`, `projectLens`, `walkLensPath` (with anchor-relative `relPath`), `readLensValue`, and value expressions.
+- **Parent-fetched `sourceValues` attach cleanly on sub-lens projections** (`lensVisit` and `projectLens` accept options keyed at either the sub-lens local path or the parent lens's absolute path).
+- **Standalone element-row contract:** ancestor clamps above the new anchor do not run on standalone element rows (`narrowRule` / `readLensValue` assume elements already admitted through the parent lens). Compile, fetch, source-materialization, and `clampLens` postures (`toPrisma`, `toSql`, `toLensSelect`, `projectRows`, `toSourceQueries`, `toLensWhereSql`, `materializeSources`, `materializeSourceQuery`, `conditionForRootRowsWithRelatedRows`, `clampLens`) refuse a sub-lens with `LensRefusal` (`unsupported_sub_lens`).
+
 ## 4.17.0 — labelled sources move as a pair, and strict mode blocks rules on source labels
 
 A labelled source pairs a key column (`id`) with its display label (`name`): people pick by name and rules store the key.

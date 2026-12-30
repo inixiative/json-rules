@@ -38,7 +38,7 @@ export const resolveSubLensAnchor = (
 ): { anchor: MapVisit } | { issue: PathlessIssue } => {
   if (path === '') return { anchor: policy.anchor };
   const segments = pathSegments(path);
-  if (segments.length === 0)
+  if (segments.length === 0 || formatPathSegments(segments) !== path)
     return { issue: { code: 'not_in_lens', message: `'${path}' is not a relation path` } };
 
   let last: MapVisit = policy.anchor;

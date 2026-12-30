@@ -5,6 +5,7 @@ import {
   clampLens,
   coerceRule,
   composeLens,
+  conditionForRootRowsWithRelatedRows,
   createLens,
   describeRule,
   describeRuleSources,
@@ -140,6 +141,9 @@ describe('subLens', () => {
     expect(subLens(narrowedUser, 'meta.key')).toBeNull();
     expect(subLens(narrowedUser, 'orders.hiddenItems')).toBeNull();
     expect(subLens(narrowedUser, '.')).toBeNull();
+    expect(subLens(narrowedUser, 'orders.')).toBeNull();
+    expect(subLens(narrowedUser, '.orders')).toBeNull();
+    expect(subLens(narrowedUser, 'orders..items')).toBeNull();
 
     const omittedOrders: LensNarrowing = {
       parent: narrowedUser,
@@ -301,7 +305,15 @@ describe('subLens', () => {
     expect(byModel.mapName).toBe('app');
     expect(Object.keys(byModel.maps.app.models).sort()).toEqual(['Order', 'OrderItem']);
 
-    expect(walkLensPath(atOrders, 'items.sku').outcome).toBe('resolved');
+    const walked = walkLensPath(atOrders, 'items.sku');
+    expect(walked.outcome).toBe('resolved');
+    if (walked.outcome === 'resolved') {
+      expect(walked.hops.map((hop) => hop.relPath)).toEqual([[], ['items']]);
+      expect(walked.terminal.relPath).toEqual(['items']);
+    }
+    const walkedRoot = walkLensPath(atOrders, 'total');
+    expect(walkedRoot.outcome).toBe('resolved');
+    if (walkedRoot.outcome === 'resolved') expect(walkedRoot.terminal.relPath).toEqual([]);
     expect(inferValueType({ path: 'total' }, atOrders)).toEqual({
       kind: 'Int',
       isList: false,
@@ -467,6 +479,84 @@ describe('subLens', () => {
     expect(() => validateRuleInLens({ field: 'id', operator: 'exists' }, invalidTypeAt)).toThrow(
       LensRefusal,
     );
+
+    const childOfInvalidSubLens: LensNarrowing = {
+      parent: { parent: narrowedUser, at: 'secretOrders' },
+      root: { omits: ['internalNote'] },
+    };
+    expect(validateNarrowing(childOfInvalidSubLens).ok).toBe(false);
+    expect(validateNarrowing(childOfInvalidSubLens).errors[0]?.path).toBe('parent');
+  });
+
+  test('preserves strictSources dotted-label restrictions from ancestors above a subLens', () => {
+    const withDottedLabel: LensNarrowing = {
+      parent: baseLens,
+      root: {
+        picks: ['id'],
+        sources: { id: { label: 'profile.bio' } },
+        relations: {
+          profile: { picks: ['id', 'bio'] },
+        },
+      },
+    };
+    expect(
+      validateRuleInLens({ field: 'profile.bio', operator: 'equals', value: 'x' }, withDottedLabel)
+        .errors[0]?.code,
+    ).toBe('source_label_not_comparable');
+
+    const atProfile = subLens(withDottedLabel, 'profile') as LensNarrowing;
+    expect(
+      validateRuleInLens({ field: 'bio', operator: 'equals', value: 'x' }, atProfile).errors[0]
+        ?.code,
+    ).toBe('source_label_not_comparable');
+
+    const narrowedProfile: LensNarrowing = {
+      parent: atProfile,
+      root: { picks: ['bio'] },
+    };
+    expect(validateNarrowing(narrowedProfile)).toEqual({ ok: true, errors: [] });
+    expect(
+      validateRuleInLens({ field: 'bio', operator: 'equals', value: 'x' }, narrowedProfile)
+        .errors[0]?.code,
+    ).toBe('source_label_not_comparable');
+  });
+
+  test('attaches parent-fetched sourceValues on subLens lensVisit and projectLens', () => {
+    const parentWithSource: LensNarrowing = {
+      parent: baseLens,
+      root: {
+        picks: ['id'],
+        relations: {
+          orders: {
+            picks: ['id', 'status'],
+            where: { field: 'status', operator: 'notEquals', value: 'draft' },
+            sources: { status: true },
+          },
+        },
+      },
+    };
+    const atOrders = subLens(parentWithSource, 'orders') as LensNarrowing;
+    const parentSourceValues = materializeSources(parentWithSource, [
+      {
+        id: 'u1',
+        orders: [
+          { id: 'o1', status: 'paid' },
+          { id: 'o2', status: 'draft' },
+        ],
+      },
+    ]);
+    expect(parentSourceValues[0]?.path).toBe('User.orders');
+    expect(
+      lensVisit(atOrders, '', { sourceValues: parentSourceValues })?.fields.status.options,
+    ).toEqual([{ value: 'paid' }]);
+    expect(
+      projectLens(atOrders, { by: 'path', sourceValues: parentSourceValues }).Order?.fields.status
+        .options,
+    ).toEqual([{ value: 'paid' }]);
+    expect(
+      projectLens(atOrders, { by: 'model', sourceValues: parentSourceValues }).maps.app.models.Order
+        .fields.status.options,
+    ).toEqual([{ value: 'paid' }]);
   });
 
   test('at layer directly over a bare base lens never reads the menu or overflows cyclic maps', () => {
@@ -593,6 +683,8 @@ describe('subLens', () => {
     expectUnsupported(() => toLensWhereSql(atOrders, { columns: {} }));
     expectUnsupported(() => projectRows(atOrders, []));
     expectUnsupported(() => clampLens(atOrders, { root: { where: true } }));
+    expectUnsupported(() => clampLens({ parent: baseLens, at: '' }, { root: { where: true } }));
+    expectUnsupported(() => conditionForRootRowsWithRelatedRows(atOrders, 'items', []));
     expectUnsupported(() => materializeSources(atOrders, []));
     expectUnsupported(() =>
       materializeSourceQuery(

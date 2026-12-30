@@ -1,3 +1,7 @@
+## 4.18.1 — `andCondition` and `orCondition` refuse an absent condition
+
+- **`andCondition` and `orCondition` throw a `UsageError` on null or undefined.** The types already forbade both, but a cast or untyped data got them through: `andCondition([a, undefined])` built a condition that only threw once `check()` or a compiler ran it, and `andCondition([undefined])` returned `undefined`. They are not dropped, because what an absent condition means is the caller's to say. A missing guard dropped from an AND widens access, and in an OR absent can mean "always" or "no grant". Write `condition ?? true`, or `?? false`.
+
 ## 4.18.0 — `subLens(lens, path)` with narrowing support
 
 - **New public API: `subLens(lens, path)`** re-anchors a lens at a shown relation path from its current anchor, returning a serializable layer `{ parent, at }` (identity on `''`, `null` wherever `lensVisit` returns `null`). Because it stays in the original policy stack rather than re-rooting a fresh base lens, model-default trees, omits, clamps, and `strictSources` dotted-label restrictions carry through without widening.

@@ -15,6 +15,6 @@ export const modelSourceIssue = (
   if (resolveVisit(policy, offPathVisit(at)).sources.has(field)) return null;
   return {
     code: 'invalid_source',
-    message: `source '${field}' at '${visitPath(policy.lens, at.relPath)}' offers mapDefaults.${at.mapName}.models.${at.modelName}.sources.${field}, which no layer declares`,
+    message: `source '${field}' at '${visitPath(policy, at.relPath)}' offers mapDefaults.${at.mapName}.models.${at.modelName}.sources.${field}, which no layer declares`,
   };
 };

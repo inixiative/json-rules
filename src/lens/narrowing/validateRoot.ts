@@ -1,14 +1,15 @@
 import { modelOf, own } from '@inixiative/field-map';
-import { anchorVisit, policyBelow } from '../policy';
+import { policyBelow } from '../policy';
 import { reportIssue } from './reportIssue.ts';
 import type { CheckedLayer } from './types.ts';
 import { validateNode } from './validateNode.ts';
 
-/** The layer's `root`: the paths it narrows from the lens's own model. */
+/** The layer's `root`: the paths it narrows from the parent's anchor model. */
 export const validateRoot = (layer: CheckedLayer): void => {
   const { narrowing, above } = layer;
   if (!narrowing.root) return;
-  const { maps, mapName, model: modelName } = above.lens;
+  const { maps } = above.lens;
+  const { mapName, modelName } = above.anchor;
   const fieldMap = own(maps, mapName);
   const model = modelOf(fieldMap, modelName);
   if (!model) {
@@ -18,7 +19,7 @@ export const validateRoot = (layer: CheckedLayer): void => {
     reportIssue(layer, 'root', { code: 'not_in_lens', message });
     return;
   }
-  const anchor = anchorVisit(above.lens);
+  const anchor = above.anchor;
   validateNode(layer, {
     node: narrowing.root,
     path: 'root',

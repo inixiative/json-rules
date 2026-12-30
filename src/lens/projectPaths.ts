@@ -4,7 +4,6 @@ import type { MapVisit } from '../fieldMap/walk.ts';
 import type { Condition } from '../types.ts';
 import { offeredOptions } from './offeredOptions.ts';
 import {
-  anchorVisit,
   clampConditions,
   hiddenRelationPrefix,
   isFieldShown,
@@ -106,7 +105,7 @@ const projectVisit = (
 ): ProjectedVisit => {
   const { mapName, modelName } = at;
   const model = modelOf(own(policy.lens.maps, mapName), modelName) as LensModelEntry;
-  const path = visitPath(policy.lens, at.relPath);
+  const path = visitPath(policy, at.relPath);
 
   // A sourced field's fetched pairs win; then the options the map declares (labels and groups
   // kept); otherwise a value-gated field surfaces its resolved allowed-set as options, so every
@@ -186,7 +185,7 @@ export const lensVisitWith = (
   relationPath: string,
   opts: ProjectLensOptions = {},
 ): ProjectedVisit | null => {
-  const anchor = anchorVisit(policy.lens);
+  const { anchor } = policy;
   if (hiddenRelationPrefix(policy, anchor, relationPath) !== null) return null;
   const at =
     relationPath === '' ? anchor : relationHops(policy.lens.maps, anchor, relationPath).end;

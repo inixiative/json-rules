@@ -47,8 +47,9 @@ export type ModelVisit = {
  */
 export const collectModelVisits = (policy: Policy, condition: Condition): ModelVisit[] => {
   const found = new Map<string, ModelVisit>();
+  const anchorDepth = policy.anchor.relPath.length;
   const add = (mapName: string, model: string, relPath: readonly string[]): void => {
-    const path = formatPathSegments(relPath);
+    const path = formatPathSegments(relPath.slice(anchorDepth));
     found.set(separatedKey(path, mapName, model), { mapName, model, path });
   };
 

@@ -10,6 +10,9 @@ export type PathlessIssue = Omit<ValidationIssue, 'path'>;
  *  chain starts from, is no layer: it shows every column and relation its maps declare. */
 export type Policy = {
   lens: Lens;
+  /** The visit this policy is anchored at: `anchorVisit(lens)` by default, or the visit reached by
+   *  any `subLens` (`at`) layer(s) in the chain. */
+  anchor: MapVisit;
   layer: PolicyLayer | null;
   /** What each visit read so far shows, and its effect. A policy lasts one call, so an edited lens
    *  reads fresh. */

@@ -47,7 +47,7 @@ export const requireReads = (
   needs: string = FETCHED_ROWS,
 ): void => {
   const refuse = (problem: string): never => {
-    throw usage(needs, visitPath(policy.lens, at.relPath), problem);
+    throw usage(needs, visitPath(policy, at.relPath), problem);
   };
   for (const read of reads) {
     let holders: unknown[] = [row];

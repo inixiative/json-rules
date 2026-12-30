@@ -107,7 +107,7 @@ export const describeRuleSources = (
     const { mapName, model, relPath, effect, field } = walked;
     if (!effect.sources.has(field)) return;
 
-    const path = visitPath(policy.lens, relPath);
+    const path = visitPath(policy, relPath);
     const key = `${path}|${field}`;
     let entry = out.get(key);
     if (!entry) {

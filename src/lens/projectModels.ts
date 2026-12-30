@@ -153,5 +153,5 @@ export const projectModelsWith = (policy: Policy, opts: ProjectLensOptions = {})
   const result: FieldMapSet = { maps };
   if (bridges && bridges.length > 0) result.bridges = bridges;
 
-  return { ...result, mapName: lens.mapName, model: lens.model };
+  return { ...result, mapName: policy.anchor.mapName, model: policy.anchor.modelName };
 };

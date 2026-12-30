@@ -11,6 +11,7 @@ import {
 } from '../toSql/whereSql.ts';
 import { tableKey } from '../toSql/whereSqlRelation.ts';
 import {
+  assertNotSubLens,
   hiddenRelationPrefix,
   type Policy,
   relationHops,
@@ -172,6 +173,7 @@ export const toLensWhereSql = (
   { columns, tables }: LensWhereSqlOptions,
 ): LensWhereSql => {
   const policy = resolvePolicy(lens);
+  assertNotSubLens(policy, 'toLensWhereSql');
   const out: LensWhereSql = { root: null, relations: {}, mapDefaults: {} };
   for (const { at, effect } of resolvedVisits(policy)) {
     const [pathClamps, defaultClamps] = clampsAsReported(effect);

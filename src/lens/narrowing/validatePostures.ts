@@ -1,10 +1,10 @@
-import { type MapVisit, walkMaps } from '../../fieldMap/walk.ts';
+import { walkMaps } from '../../fieldMap/walk.ts';
 import { ArrayOperator, Operator } from '../../operator';
 import { formatPathSegments } from '../../scope';
 import type { Condition } from '../../types.ts';
 import { toLensSelectWith } from '../lensRows.ts';
-import { narrowAt } from '../narrowRule.ts';
-import { anchorVisit, type Policy, resolvedVisits, visitsOnSurface } from '../policy';
+import { narrowAt, narrowRuleWithPolicy } from '../narrowRule.ts';
+import { isSubLens, type Policy, resolvedVisits, visitsOnSurface } from '../policy';
 import { projectModelsWith } from '../projectModels.ts';
 import { lensVisitWith } from '../projectPaths.ts';
 import { type SourcePlan, sourcePlansWith } from '../sourceOptions.ts';
@@ -16,26 +16,31 @@ import type { CheckedLayer } from './types.ts';
  *  compiles, so no binding, clock or literal is read. */
 export const validatePostures = (layer: CheckedLayer): void => {
   const { composed } = layer;
+  const sub = isSubLens(composed);
   // An ancestor's clamp is refused even at a visit this layer hides.
   collectRefusals(layer, () => resolvedVisits(layer.above));
   let plans: SourcePlan[] = [];
-  collectRefusals(layer, () => {
-    plans = sourcePlansWith(composed);
-  });
+  if (!sub)
+    collectRefusals(layer, () => {
+      plans = sourcePlansWith(composed);
+    });
   collectRefusals(layer, () => projectModelsWith(composed));
   // Planned once: the fetch select reads what the plans read.
-  collectRefusals(layer, () => toLensSelectWith(composed, () => undefined, plans));
+  if (!sub) collectRefusals(layer, () => toLensSelectWith(composed, () => undefined, plans));
+  else collectRefusals(layer, () => narrowRuleWithPolicy(true, composed));
+  const anchorDepth = composed.anchor.relPath.length;
   for (const at of visitsOnSurface(composed)) {
-    collectRefusals(layer, () => lensVisitWith(composed, formatPathSegments(at.relPath)));
-    collectRefusals(layer, () => narrowRuleReaching(composed, at));
+    const localRelPath = at.relPath.slice(anchorDepth);
+    collectRefusals(layer, () => lensVisitWith(composed, formatPathSegments(localRelPath)));
+    collectRefusals(layer, () => narrowRuleReaching(composed, localRelPath));
   }
 };
 
 // A rule reaching a visit from the relation before it: the visit's clamps injected as a rule's are,
 // re-rooted across a to-one relation, into the array condition across a to-many one.
-const narrowRuleReaching = (composed: Policy, { relPath }: MapVisit): void => {
-  const { lens } = composed;
-  const last = [...walkMaps(lens.maps, anchorVisit(lens), relPath)].at(-1);
+const narrowRuleReaching = (composed: Policy, localRelPath: readonly string[]): void => {
+  const { lens, anchor } = composed;
+  const last = [...walkMaps(lens.maps, anchor, localRelPath)].at(-1);
   if (!last) return;
   const field = formatPathSegments([last.field]);
   const reach: Condition = last.entry?.isList

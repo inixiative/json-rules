@@ -101,8 +101,16 @@ export type LensNarrowing = {
   // The composed form: the layer above as an object. A database stores layers as StoredLens records.
   parent: Lens | LensNarrowing;
   /**
-   * Path-specific narrowing anchored at (lens.mapName, lens.model). Descends via `.relations` —
-   * which turns those relations on — and may cross maps through bridge relations.
+   * Dotted relation path from the parent's anchor to re-anchor this sub-lens at (set by
+   * `subLens(lens, path)`). Re-anchors only — carries no `root` or `mapDefaults` of its own;
+   * narrowings stacked below author their `root` relative to this anchor.
+   */
+  at?: string;
+  /**
+   * Path-specific narrowing anchored at the parent's anchor model (the base lens's
+   * `(lens.mapName, lens.model)`, or the visit a `subLens` layer above re-anchored to). Descends
+   * via `.relations` — which turns those relations on — and may cross maps through bridge
+   * relations.
    */
   root?: ModelNarrowing;
   /**

@@ -65,8 +65,8 @@ export const describeRule = (
         validateRule(rule, {
           target,
           map: acc.policy.lens,
-          mapName: acc.policy.lens.mapName,
-          model: acc.policy.lens.model,
+          mapName: acc.policy.anchor.mapName,
+          model: acc.policy.anchor.modelName,
         }).ok,
     ),
     modelVisits: collectModelVisits(policy, rule),

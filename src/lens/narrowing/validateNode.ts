@@ -25,7 +25,7 @@ const NODE_KEYS = keysOf<ModelNarrowing>({
 /** One node of the layer, then the relation objects under it. */
 export const validateNode = (layer: CheckedLayer, checkedNode: CheckedNode): void => {
   const { node, path, isDefault, relPath } = checkedNode;
-  const onRootRow = !isDefault && relPath.length === 0;
+  const onRootRow = !isDefault && relPath.length === layer.above.anchor.relPath.length;
   refuseUnknownKeys(node, NODE_KEYS, 'a node', path, layer);
   validateSelection(layer, checkedNode);
   validateEnumSelection(layer, checkedNode);

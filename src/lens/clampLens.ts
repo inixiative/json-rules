@@ -1,6 +1,6 @@
 import type { Condition } from '../types.ts';
 import { isLens } from './chain.ts';
-import { normalizeSource } from './policy';
+import { assertNotSubLens, normalizeSource, resolvePolicy } from './policy';
 import type {
   Lens,
   LensNarrowing,
@@ -83,6 +83,7 @@ const clampFirstLayer = (layer: LensNarrowing, clamps: LensClamps): LensNarrowin
  * a field, or relabel or regroup one, but never widens what rows or columns the lens shows.
  */
 export const clampLens = (lens: Lens | LensNarrowing, clamps: LensClamps): LensNarrowing => {
+  assertNotSubLens(resolvePolicy(lens), 'clampLens');
   if (isLens(lens)) return clampFirstLayer({ parent: lens }, clamps);
   if (isLens(lens.parent)) return clampFirstLayer(lens, clamps);
   return { ...lens, parent: clampLens(lens.parent, clamps) };

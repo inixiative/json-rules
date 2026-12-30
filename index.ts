@@ -109,6 +109,7 @@ export {
   type SourceValues,
   type StoredLens,
   storeLens,
+  subLens,
   toLensSelect,
   toLensWhereSql,
   toSourceQueries,

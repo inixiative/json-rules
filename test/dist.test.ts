@@ -114,5 +114,6 @@ test('the published types declare the settings on @inixiative/globals', () => {
     const dts = readFileSync(join(out, file), 'utf8');
     expect(dts).toContain("declare module '@inixiative/globals'");
     expect(dts).toContain("'jsonRules.clock.finestUnit'");
+    expect(dts).toContain("'jsonRules.lens.strictSources'");
   }
 });

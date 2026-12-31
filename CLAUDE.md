@@ -98,6 +98,19 @@ recursion — their descent IS their semantics — and are guarded by differenti
   chain.slice(0, k))`): a clamp means "the readers below me can't see these rows". Every compile
   carries that same set — a same-layer or later clamp inside a `none` / `empty` would widen what
   an earlier layer admitted.
+- **Labelled sources move as a pair, and strict mode blocks rules on source labels** (Aron,
+  2026-12-25, R-2026-12-25-47). The layer that declares a labelled source (directly, via
+  `mapDefaults`, or by pointing at `mapDefaults` for the first time) must show both the key and its
+  label, or neither (`invalid_source`); declared `groupBy` axes on a shown sourced column must also
+  be shown. An unlabelled source (`sources: { id: true }`) needs only its own column. A later layer
+  that hides a parent source's label shuts the source (`where: false`), keeping the source declared
+  and reported by `describeRuleSources`; hiding the key drops the source and leaves the label
+  readable; hiding an axis drops grouping alone. Under `jsonRules.lens.strictSources` (default
+  `true`), `validateRuleInLens` and the `{ lens }` compilers refuse rules comparing a source's label
+  (`source_label_not_comparable`) — on either side, across dotted labels and aggregate comparisons,
+  staying blocked monotonically even if a later layer hides the key, shuts the source or relabels
+  it. Presence tests (`isExistenceTest`), lens/source `where` clamps, window `orderBy`, and value
+  reads stay allowed; ephemeral filters may relax via `engineGlobals.with`.
 - **A to-many relation on the caller's join reads positive operators only** (Aron, 2026-10-29).
   In `toLensWhereSql`, a relation named in `tables` (`Record<string, RelationTable>`) compiles as an
   uncorrelated subquery carrying its own clamps, while one omitted from `tables` reads the caller's

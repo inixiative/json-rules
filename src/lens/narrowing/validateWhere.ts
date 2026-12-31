@@ -24,8 +24,14 @@ export const validateWhere = (
   const issue = clampIssue(condition, onRootRow);
   reportIssue(layer, path, issue);
   if (issue) return;
+  // why: lens and source where clamps define the surface, not user rules.
   for (const at of visitsToCheck(layer, checkedNode))
-    for (const { path: read, code, message } of checkConditionAtVisit(condition, layer.above, at)) {
+    for (const { path: read, code, message } of checkConditionAtVisit(
+      condition,
+      layer.above,
+      at,
+      false,
+    )) {
       // The gate's own code carries through: what is wrong, not only that something is.
       const named = message.startsWith(`'${read}'`) ? message : `'${read}' ${message}`;
       reportIssue(layer, path, { code, message: named });

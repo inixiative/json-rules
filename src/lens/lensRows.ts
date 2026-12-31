@@ -14,6 +14,7 @@ import { orderRecords } from '../window';
 import { decimalValue } from './decimalValue.ts';
 import {
   anchorVisit,
+  assertNotSubLens,
   clampConditions,
   isFieldShown,
   type Policy,
@@ -275,7 +276,11 @@ const selectAt = (
 export const toLensSelect = (
   lensOrNarrowing: Lens | LensNarrowing,
   options: LensSelectOptions = {},
-): LensQuery => toLensSelectWith(resolvePolicy(lensOrNarrowing), makeClampCompiler(options));
+): LensQuery => {
+  const policy = resolvePolicy(lensOrNarrowing);
+  assertNotSubLens(policy, 'toLensSelect');
+  return toLensSelectWith(policy, makeClampCompiler(options));
+};
 
 export const toLensSelectWith = (
   policy: Policy,
@@ -392,6 +397,7 @@ export const projectRows = (
   { keepClampColumns = false, ...options }: ProjectRowsOptions = {},
 ): Row[] => {
   const policy = resolvePolicy(lensOrNarrowing);
+  assertNotSubLens(policy, 'projectRows');
   const root = anchorVisit(policy.lens);
   // A viewer's rows carry nothing a source reads.
   const reads = keepClampColumns

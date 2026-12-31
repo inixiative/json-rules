@@ -1,6 +1,7 @@
 import { isPlainObject } from 'es-toolkit';
 import { normalizeBooleanArms } from './algebra';
 import { isDateExpr, rollingExpr, rollingShift } from './dateExpr';
+import { UsageError } from './errors';
 import { isCalendarUnit } from './operatorCatalog';
 import { fieldScopeRef, ITEM } from './scope';
 import type {
@@ -466,16 +467,27 @@ export const isPlainGroup = (
   Reflect.ownKeys(arm as object).length === 1 &&
   Array.isArray((arm as Record<string, unknown>)[kind]);
 
+/** Refuses an arm that isn't there. What it stands for is the caller's to say: dropped from an AND a
+ *  missing guard widens access, and in an OR it is as easily "always" as "no grant". */
+const presentArms = (kind: 'all' | 'any', arms: readonly Condition[]): readonly Condition[] => {
+  const missing = arms.findIndex((arm) => arm === undefined || arm === null);
+  if (missing < 0) return arms;
+  const name = kind === 'all' ? 'andCondition' : 'orCondition';
+  throw new UsageError(
+    `${name}: condition ${missing} is ${String(arms[missing])}; pass true or false for an absent condition`,
+  );
+};
+
 const foldLogical = (kind: 'all' | 'any', arms: readonly Condition[]): Condition => {
   const identity = kind === 'all';
   const absorber = !identity;
   const opposite = identity ? 'any' : 'all';
   const cache = new WeakMap<object, string | null>();
-  const normalized = normalizeBooleanArms(arms, {
+  const normalized = normalizeBooleanArms(presentArms(kind, arms), {
     isAbsorber: (arm) =>
       arm === absorber || (isPlainGroup(arm, opposite) && arm[opposite].length === 0),
     isIdentity: (arm) => arm === identity,
-    sameKindChildren: (arm) => (isPlainGroup(arm, kind) ? arm[kind] : null),
+    sameKindChildren: (arm) => (isPlainGroup(arm, kind) ? presentArms(kind, arm[kind]) : null),
     keyOf: (arm) => canonicalKey(arm, cache),
   });
   if (normalized === 'absorbed') return absorber;
@@ -483,12 +495,14 @@ const foldLogical = (kind: 'all' | 'any', arms: readonly Condition[]): Condition
 };
 
 /** Conditions AND-ed together, folding true/false (and empty plain groups), flattening plain
- *  nested `all` groups, and dropping structurally duplicate arms in first-seen order. */
+ *  nested `all` groups, and dropping structurally duplicate arms in first-seen order. Throws on
+ *  null or undefined. */
 export const andCondition = (conditions: readonly Condition[]): Condition =>
   foldLogical('all', conditions);
 
 /** Conditions OR-ed together, folding true/false (and empty plain groups), flattening plain
- *  nested `any` groups, and dropping structurally duplicate arms in first-seen order. */
+ *  nested `any` groups, and dropping structurally duplicate arms in first-seen order. Throws on
+ *  null or undefined. */
 export const orCondition = (conditions: readonly Condition[]): Condition =>
   foldLogical('any', conditions);
 

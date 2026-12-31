@@ -63,5 +63,6 @@ const defaultsAbove = (
   model: string,
 ): Policy =>
   ancestors
+    .filter((ancestor) => ancestor.at === undefined)
     .map((ancestor) => ({ ...ancestor, root: undefined }))
     .reduce(policyBelow, policyAbove({ parent: { ...above.lens, mapName, model } }));

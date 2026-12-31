@@ -208,7 +208,7 @@ describe('option lists never offer what the lens hides', () => {
     ]);
   });
 
-  test("a child that hides the parent source's label and axis drops them", () => {
+  test("a child that hides the parent source's label and axis shuts it", () => {
     const parent: LensNarrowing = {
       parent: base,
       root: { sources: { name: { where: true, label: 'ssn', groupBy: 'team' } } },
@@ -217,7 +217,7 @@ describe('option lists never offer what the lens hides', () => {
     expect(projectLens(parent).Person.sourceLabels).toEqual({ name: 'ssn' });
     expect(projectLens(child).Person.sourceLabels).toEqual({});
     expect(projectLens(child).Person.sourceGroupBys).toEqual({});
-    expect(JSON.stringify(materializeSources(child, rows))).not.toContain('111-22-3333');
+    expect(materializeSources(child, rows)[0].options).toEqual([]);
   });
 });
 

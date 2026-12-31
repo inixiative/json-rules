@@ -105,22 +105,29 @@ describe('a stored layer composes only through its parents', () => {
   });
 });
 
-describe('a source label is exempt only for the layer that set the value in force', () => {
+describe('a source label must stay visible in the layer that declares it', () => {
   const owner: LensNarrowing = {
     parent: base,
-    root: { omits: ['name'], sources: { id: { label: 'name' } } },
+    root: { picks: ['id', 'name', 'orgId'], sources: { id: { label: 'name' } } },
   };
-  const relabeled: LensNarrowing = { parent: owner, root: { sources: { id: { label: 'orgId' } } } };
+  const hidden: LensNarrowing = { parent: owner, root: { omits: ['name'] } };
+  const relabeled: LensNarrowing = {
+    parent: hidden,
+    root: { sources: { id: { label: 'orgId' } } },
+  };
 
-  test('a layer restating the label keeps it', () => {
+  test('the declaring layer cannot hide its own label', () => {
     expect(() =>
-      validateNarrowingOrThrow({ parent: owner, root: { sources: { id: { label: 'name' } } } }),
-    ).not.toThrow();
+      validateNarrowingOrThrow({
+        parent: base,
+        root: { omits: ['name'], sources: { id: { label: 'name' } } },
+      }),
+    ).toThrow(/show both or hide both/);
   });
 
-  test('a later layer cannot bring back a hidden label a layer between replaced', () => {
+  test('a later layer cannot bring back a hidden label even after relabelling', () => {
     expect(() =>
       validateNarrowingOrThrow({ parent: relabeled, root: { sources: { id: { label: 'name' } } } }),
-    ).toThrow(/hidden by another layer/);
+    ).toThrow(/show both or hide both/);
   });
 });

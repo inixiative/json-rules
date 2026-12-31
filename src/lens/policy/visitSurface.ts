@@ -37,7 +37,8 @@ const menuSurface = (lens: Lens, { mapName, modelName }: MapVisit): VisitSurface
 // relations on; a later one keeps those it inherits.
 const layerSurface = (lens: Lens, layer: PolicyLayer, at: MapVisit): VisitSurface => {
   const above = visitSurface(layer.above, at);
-  const nodes = layerNodes(lens, layer.narrowing, at);
+  if (layer.narrowing.at !== undefined) return above;
+  const nodes = layerNodes(lens, layer.narrowing, at, layer.above.anchor.relPath);
   const omitted = new Set(nodes.flatMap(({ node }) => node.omits ?? []));
   const turnedOn =
     layer.index === 0 ? turnedOnRelations(lens, layer, at) : [...above.shownRelations];

@@ -115,7 +115,7 @@ describe('validateNarrowing — groupBy on a SourceSpec', () => {
     const n = withParent(base, {
       root: {
         relations: {
-          enrichments: { picks: ['value'], sources: { value: { groupBy: 'mapId' } } },
+          enrichments: { picks: ['value', 'mapId'], sources: { value: { groupBy: 'mapId' } } },
         },
       },
     });
@@ -320,6 +320,7 @@ describe('materializeSourceQuery — materialize fetched query rows', () => {
       mapName: 'app',
       model: 'Enrichment',
       field: 'value',
+      groupBy: ['map.definition.label'],
       options: [
         { value: 'marketing', groups: ['business unit'] },
         { value: 'sales', groups: ['department'] },
@@ -347,7 +348,7 @@ describe('materializeSourceQuery — materialize fetched query rows', () => {
       root: {
         relations: {
           enrichments: {
-            picks: ['value'],
+            picks: ['value', 'mapId'],
             sources: { value: { where: true, label: 'mapId' } },
           },
         },
@@ -675,19 +676,14 @@ describe('validateNarrowing — "__group" is reserved on grouped sources', () =>
 
   test('ungrouped sources may still use a __group column (no alias in play)', () => {
     const n = withParent(collisionBase, {
-      root: { picks: ['id'], sources: { id: { label: '__group' } } },
+      root: { picks: ['id', '__group'], sources: { id: { label: '__group' } } },
     });
     expect(() => assertValidNarrowing(n)).not.toThrow();
   });
 });
 
-describe('groupBy/label — ancestor removals bind materialization targets', () => {
-  // Within one layer, visibility ≠ materialization: an author may groupBy/label
-  // their own unpicked columns. But a PARENT layer's removals bind descendants —
-  // otherwise a child source could exfiltrate a locked-down column's values
-  // through the option channel (group keys / display labels are client-visible).
-
-  test('own-layer unpicked targets stay allowed (single layer)', () => {
+describe('groupBy/label — hidden targets are refused in the declaring layer too', () => {
+  test('an own-layer unpicked label or axis is refused (single layer)', () => {
     const n = withParent(base, {
       root: {
         picks: ['id'],
@@ -700,7 +696,7 @@ describe('groupBy/label — ancestor removals bind materialization targets', () 
         },
       },
     });
-    expect(() => assertValidNarrowing(n)).not.toThrow();
+    expect(() => assertValidNarrowing(n)).toThrow(/show both or hide both/);
   });
 
   test('a hop the ancestor does not turn on is an error', () => {
@@ -779,7 +775,7 @@ describe('groupBy/label — ancestor removals bind materialization targets', () 
         },
       },
     });
-    expect(() => assertValidNarrowing(child)).toThrow(/hidden by another layer/);
+    expect(() => assertValidNarrowing(child)).toThrow(/reads a hidden column/);
   });
 
   test('a label column omitted by an ancestor is an error', () => {
@@ -795,7 +791,7 @@ describe('groupBy/label — ancestor removals bind materialization targets', () 
         },
       },
     });
-    expect(() => assertValidNarrowing(child)).toThrow(/hidden by another layer/);
+    expect(() => assertValidNarrowing(child)).toThrow(/show both or hide both/);
   });
 });
 
@@ -967,7 +963,7 @@ describe('re-declaring an ancestor label or axis never revives what a layer betw
       const declares = withParent(base, { root: { sources: { tier: spec } } });
       const hides = withParent(declares, { root: { omits: ['id'] } });
       const redeclares = withParent(hides, { root: { sources: { tier: spec } } });
-      expect(() => assertValidNarrowing(redeclares)).toThrow(/hidden by another layer/);
+      expect(() => assertValidNarrowing(redeclares)).toThrow(/hidden/);
       const [q] = toSourceQueries(redeclares);
       expect(q.label).toBeUndefined();
       expect(q.groupBy).toBeUndefined();

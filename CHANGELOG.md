@@ -1,3 +1,33 @@
+## 4.18.1 — `andCondition` and `orCondition` refuse an absent condition
+
+- **`andCondition` and `orCondition` throw a `UsageError` on null or undefined.** The types already forbade both, but a cast or untyped data got them through: `andCondition([a, undefined])` built a condition that only threw once `check()` or a compiler ran it, and `andCondition([undefined])` returned `undefined`. They are not dropped, because what an absent condition means is the caller's to say. A missing guard dropped from an AND widens access, and in an OR absent can mean "always" or "no grant". Write `condition ?? true`, or `?? false`.
+
+## 4.18.0 — `subLens(lens, path)` with narrowing support
+
+- **New public API: `subLens(lens, path)`** re-anchors a lens at a shown relation path from its current anchor, returning a serializable layer `{ parent, at }` (identity on `''`, `null` wherever `lensVisit` returns `null`). Because it stays in the original policy stack rather than re-rooting a fresh base lens, model-default trees, omits, clamps, and `strictSources` dotted-label restrictions carry through without widening.
+- **Narrowings and deeper `subLens` calls stack below a sub-lens:** layers below author their `root` relative to the sub-lens anchor, validate through `validateNarrowing`, round-trip through `storeLens` / `composeLens`, bind through `bindLens` / `listLensBindings`, and run through `validateRuleInLens`, `coerceRule`, `narrowRule`, `describeRule`, `describeRuleSources`, `lensVisit`, `projectLens`, `walkLensPath` (with anchor-relative `relPath`), `readLensValue`, and value expressions.
+- **Parent-fetched `sourceValues` attach cleanly on sub-lens projections** (`lensVisit` and `projectLens` look up options by the base lens's absolute visit path emitted by `toSourceQueries` / `materializeSources`, avoiding self-relation path collisions).
+- **Standalone element-row contract:** ancestor clamps above the new anchor do not run on standalone element rows (`narrowRule` / `readLensValue` assume elements already admitted through the parent lens). Compile, fetch, source-materialization, and `clampLens` postures (`toPrisma`, `toSql`, `toLensSelect`, `projectRows`, `toSourceQueries`, `toLensWhereSql`, `materializeSources`, `materializeSourceQuery`, `conditionForRootRowsWithRelatedRows`, `clampLens`) refuse a sub-lens with `LensRefusal` (`unsupported_sub_lens`).
+
+## 4.17.0 — labelled sources move as a pair, and strict mode blocks rules on source labels
+
+A labelled source pairs a key column (`id`) with its display label (`name`): people pick by name and rules store the key.
+
+- **Labelled sources show both halves or neither (`invalid_source`).** `validateNarrowing` refuses a layer that declares a labelled source (directly, via `mapDefaults`, or by pointing at `mapDefaults` for the first time) while showing only one of the key and its label. Declared `groupBy` axes on a shown sourced column must also be shown; the own-layer hiding exemption is removed. Unlabelled sources (`sources: { id: true }`) still need only their own column.
+- **Rules cannot compare a source's label under strict mode (`source_label_not_comparable`).** `validateRuleInLens`, `describeRule`, and the `{ lens }` compilers refuse rules that compare a source's label column — on either side (LHS, RHS `path` / `offset` / magnitude refs, aggregate comparisons, scalar-list array rules, and dotted labels). Presence tests (`exists`, `notExists`, `isEmpty`, `notEmpty`, literal `null`), lens and source `where` clamps, window `orderBy`, and value reads (`describeValue` path reads and non-comparison aggregates) stay allowed. Monotonic across layers: hiding the key, shutting the source, or relabelling it never reopens an earlier label.
+- **New `engineGlobals` setting: `jsonRules.lens.strictSources` (default `true`).** Relax inside `engineGlobals.with({ 'jsonRules.lens.strictSources': false }, fn)` for ephemeral one-off filters that are never saved.
+- **A later layer that hides the label shuts the source.** It offers nothing, where it offered each value with no label. The field stays readable, and `describeRuleSources` still reports what a rule names there. Hiding a `groupBy` axis drops the grouping alone; hiding the key drops the source and leaves the label readable.
+- **Options fetched under a wider lens no longer bring back what a later layer hides.** Handed to `projectLens` as `sourceValues`, they reopened a source shut with `false`, and returned hidden labels and groups. `SourceValues` now carries the `label` and `groupBy` its options were fetched with. A later `where` still isn't applied to them.
+- **`projectLens(…, { by: 'model' })` takes from each path only what that path offers, and all of it.** It took options from any `path` given, one the lens doesn't have included. An enum value one path hides came back through another, or was lost where the path that hides it came first. Given one path and field twice, it takes the last, as the form by path does.
+
+## 4.16.5 — a lens refuses a blank field name
+
+- **`validateRuleInLens` refuses a rule whose `field` is blank** (`not_in_lens`), as it refuses any other name the lens doesn't show. So does the column an aggregate reads, and one an `orderBy` sorts by. It skipped all three, so `{ field: '', operator: 'equals', value: '' }`, which an editor writes for a row nobody finished, was valid, and `toPrisma` compiled it to a filter on a column named `""`. Below a Json column any key is allowed, a blank one too, as before.
+
+## 4.16.4 — toManyHop is exported
+
+- **`toManyHop(hops)`** gives the first to-many relation among the hops a path crosses. It is the check every rail already refuses a plain path by, now public, so a consumer that lists the paths a query may order by or search asks the library instead of walking the field map itself: `toManyHop(walkLensPath(lens, path).hops.slice(0, -1))`.
+
 ## 4.16.3 — an aggregate over a relation is refused for `toSql`
 
 - **`validateRule` with `target: 'toSql'` refuses a `sum` or an `avg` over a relation** (`unsupported_sql_aggregate_field`), with the message `toSql` throws. It called the rule valid, and `toSql` then threw. `describeRule` no longer lists `toSql` in `supportedTargets` for such a rule. An aggregate over a list column or a Json array is valid for `toSql` as before, and so is one over a relation for `check()` and `toPrisma`.

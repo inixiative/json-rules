@@ -17,7 +17,6 @@ import { hasPath } from '../valueSource';
 import { hasWindow } from '../window';
 import type { Policy } from './policy';
 import {
-  anchorVisit,
   clampConditions,
   clampRefs,
   LensRefusal,
@@ -260,7 +259,7 @@ export const narrowAt = (rule: Condition, policy: Policy, root: MapVisit): Condi
 /** Narrow a rule under an already-resolved policy (shared by validateRuleInLens / compileUnderLens):
  *  each clamp at its anchor inside the rule, the root's own around it. */
 export const narrowRuleWithPolicy = (rule: Condition, policy: Policy): Condition => {
-  const root = anchorVisit(policy.lens);
+  const root = policy.anchor;
   const rootClamps = clampConditions(resolveVisit(policy, root));
   return wrapWithWheres(narrowAt(rule, policy, root), rootClamps);
 };

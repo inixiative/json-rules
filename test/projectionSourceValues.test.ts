@@ -12,6 +12,7 @@ const map: LensFieldMap = {
         tier: { kind: 'scalar', type: 'String' },
         role: { kind: 'enum', type: 'UserRole' },
         region: { kind: 'object', type: 'Region' },
+        homeRegion: { kind: 'object', type: 'Region' },
       },
     },
     Region: {
@@ -82,7 +83,10 @@ describe('projectModels — fetched sourceValues fold onto field.options (per mo
   test('options for the same model+field across paths union (dedup by value, label kept)', () => {
     // Region is on the surface only where the lens declares the relation that reaches it.
     expect(projectModels(lens).maps.app.models.Region).toBeUndefined();
-    const declared: LensNarrowing = { parent: lens, root: { relations: { region: {} } } };
+    const declared: LensNarrowing = {
+      parent: lens,
+      root: { relations: { region: {}, homeRegion: {} } },
+    };
     const surface = projectModels(declared, {
       sourceValues: [
         {
@@ -93,7 +97,7 @@ describe('projectModels — fetched sourceValues fold onto field.options (per mo
           options: [{ value: 'X', label: 'Ex' }],
         },
         {
-          path: 'A.b.region',
+          path: 'User.homeRegion',
           mapName: 'app',
           model: 'Region',
           field: 'code',

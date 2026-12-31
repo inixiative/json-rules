@@ -134,3 +134,72 @@ describe('validateRuleInLens — window filter/orderBy are gated', () => {
     expect(validateRuleInLens(rule, declared).ok).toBe(true);
   });
 });
+
+// A rule nobody finished: an editor's new row names no field yet.
+describe('validateRuleInLens — a blank field name is refused', () => {
+  const lens: Lens = {
+    maps: {
+      prisma: {
+        models: {
+          User: {
+            fields: {
+              name: { kind: 'scalar', type: 'String' },
+              meta: { kind: 'scalar', type: 'Json' },
+              posts: { kind: 'object', type: 'Post', isList: true },
+            },
+          },
+          Post: { fields: { title: { kind: 'scalar', type: 'String' } } },
+        },
+      },
+    },
+    mapName: 'prisma',
+    model: 'User',
+  };
+  const declared = withParent(lens, { root: { relations: { posts: {} } } });
+  const blank: Condition = { field: '', operator: Operator.equals, value: '' };
+  const codes = (rule: Condition) =>
+    validateRuleInLens(rule, declared).errors.map((issue) => issue.code);
+
+  test('at the root, in a group, and in the condition on a relation', () => {
+    expect(codes(blank)).toEqual(['not_in_lens']);
+    expect(codes({ any: [{ field: 'name', operator: Operator.exists }, blank] })).toEqual([
+      'not_in_lens',
+    ]);
+    expect(codes({ field: 'posts', arrayOperator: ArrayOperator.any, condition: blank })).toEqual([
+      'not_in_lens',
+    ]);
+  });
+
+  test('a date rule and an array rule', () => {
+    expect(codes({ field: '', dateOperator: 'before', value: '2026-01-01' } as Condition)).toEqual([
+      'not_in_lens',
+    ]);
+    expect(codes({ field: '', arrayOperator: ArrayOperator.notEmpty })).toEqual(['not_in_lens']);
+  });
+
+  test('the column an aggregate reads, and one the elements are ordered by', () => {
+    expect(
+      codes({
+        field: 'posts',
+        aggregate: { mode: 'sum', field: '' },
+        operator: Operator.greaterThan,
+        value: 1,
+      }),
+    ).toEqual(['not_in_lens']);
+    expect(
+      codes({
+        field: 'posts',
+        arrayOperator: ArrayOperator.any,
+        orderBy: [{ field: '', dir: 'asc' }],
+        take: 1,
+        condition: { field: 'title', operator: Operator.exists },
+      }),
+    ).toEqual(['not_in_lens']);
+  });
+
+  test('inside a Json value, whose keys the lens does not know, it is a key like any other', () => {
+    expect(codes({ field: 'meta', arrayOperator: ArrayOperator.any, condition: blank })).toEqual(
+      [],
+    );
+  });
+});

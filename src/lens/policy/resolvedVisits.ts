@@ -10,7 +10,7 @@ export type ResolvedVisit = { path: string; at: MapVisit; effect: VisitEffect };
 /** Every visit the lens shows, resolved. */
 export const resolvedVisits = (policy: Policy): ResolvedVisit[] =>
   visitsOnSurface(policy).map((at) => ({
-    path: visitPath(policy.lens, at.relPath),
+    path: visitPath(policy, at.relPath),
     at,
     effect: resolveVisit(policy, at),
   }));

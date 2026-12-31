@@ -20,7 +20,8 @@ export const readClamp = (
 ): LayeredWhere => {
   const issue = clampIssue(where, onRootRow);
   if (issue) throw new LensRefusal(issue.message, issue.code);
-  const issues = checkConditionAtVisit(where, above, at);
+  // why: lens and source where clamps define the surface, not user rules.
+  const issues = checkConditionAtVisit(where, above, at, false);
   if (index === 0) {
     const unread = issues.find(({ code }) => code === 'not_in_lens');
     if (unread)

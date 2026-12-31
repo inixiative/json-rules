@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isMatchNothing, toSourceQueries, validateNarrowing } from '../index';
+import { isMatchNothing, toManyHop, toSourceQueries, validateNarrowing } from '../index';
 import type { FieldMapSet } from '../src/fieldMap/types';
 import type { Lens, LensNarrowing } from '../src/lens/types';
 import { validateRuleInLens } from '../src/lens/validateRuleInLens';
@@ -14,6 +14,7 @@ const maps: FieldMapSet['maps'] = {
         fields: {
           name: { kind: 'scalar', type: 'String' },
           meta: { kind: 'scalar', type: 'Json' },
+          tags: { kind: 'scalar', type: 'String', isList: true },
           posts: {
             kind: 'object',
             type: 'Post',
@@ -182,5 +183,20 @@ describe('a later layer closes a sourced column to rules by hiding it, never by 
     expect(validateRuleInLens(namedByAuthor, shut).ok).toBe(true);
     expect(nameQueries(shut).length).toBeGreaterThan(0);
     for (const query of nameQueries(shut)) expect(isMatchNothing(query.prisma.where)).toBe(true);
+  });
+});
+
+describe('toManyHop over a walk: the first to-many relation crossed before the end', () => {
+  const crossed = (path: string) =>
+    toManyHop(walkLensPath(turnedOn, path).hops.slice(0, -1))?.field;
+
+  test('names it at any depth past it', () => {
+    expect(crossed('posts.title')).toBe('posts');
+    expect(crossed('posts.author.name')).toBe('posts');
+  });
+
+  test('finds none on a column, a list column, a to-one bridge or the to-many relation itself', () => {
+    for (const path of ['name', 'tags', 'org.label', 'posts'])
+      expect(crossed(path)).toBeUndefined();
   });
 });

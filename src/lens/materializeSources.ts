@@ -6,7 +6,9 @@ import { type MapVisit, walkMaps } from '../fieldMap/walk';
 import { formatPathSegments, pathSegments } from '../scope';
 import { allOf } from '../traverse';
 import type { Row } from '../types';
+import { sortOptions } from './optionSet.ts';
 import {
+  assertNotSubLens,
   clampConditions,
   type Policy,
   resolvePolicy,
@@ -21,7 +23,6 @@ import {
   groupAtPath,
   groupsAtPaths,
   planReads,
-  sortOptions,
   sourcePlansWith,
 } from './sourceOptions.ts';
 import type { Lens, LensNarrowing } from './types.ts';
@@ -47,7 +48,7 @@ export const requireReads = (
   needs: string = FETCHED_ROWS,
 ): void => {
   const refuse = (problem: string): never => {
-    throw usage(needs, visitPath(policy.lens, at.relPath), problem);
+    throw usage(needs, visitPath(policy, at.relPath), problem);
   };
   for (const read of reads) {
     let holders: unknown[] = [row];
@@ -140,6 +141,7 @@ export const materializeSources = (
   options?: CheckOptions,
 ): SourceValues[] => {
   const policy = resolvePolicy(lensOrNarrowing);
+  assertNotSubLens(policy, 'materializeSources');
   return sourcePlansWith(policy).map((plan) => {
     const { path, at, field, from, label, groupBy, rowWhere } = plan;
     // A model source offers rows the fetched collection needn't hold (a tag nobody has yet).
@@ -167,6 +169,8 @@ export const materializeSources = (
       mapName: at.mapName,
       model: at.modelName,
       field,
+      ...(label !== undefined && { label }),
+      ...(groupBy !== undefined && { groupBy }),
       options: sortOptions(byKey),
     };
   });

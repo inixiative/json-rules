@@ -2,14 +2,13 @@ import { isJsonEntry } from '../../fieldMap/entry';
 import { type MapVisit, visitBelow } from '../../fieldMap/walk.ts';
 import { isWholeScope, readScopeRef } from '../../scope';
 import { type LensPathEnd, readLensPath } from './lensPath.ts';
-import { anchorVisit } from './relationHops.ts';
 import type { Policy } from './types.ts';
 
 /** Where a rule visit stands: a model reached through the lens, open inside a Json value, or on an `item` of a list column. */
 export type VisitScope = MapVisit & { open: boolean; item?: LensPathEnd };
 
-export const anchorScope = ({ lens }: Policy): VisitScope => ({
-  ...anchorVisit(lens),
+export const anchorScope = ({ anchor }: Policy): VisitScope => ({
+  ...anchor,
   open: false,
 });
 

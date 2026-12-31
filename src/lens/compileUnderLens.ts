@@ -2,7 +2,7 @@ import { UsageError } from '../errors';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { CompileOptions, Condition } from '../types.ts';
 import { getLensRoot } from './chain.ts';
-import { LensRefusal } from './policy';
+import { assertNotSubLens, LensRefusal, resolvePolicy } from './policy';
 import { typeJsonRules } from './typeJsonRules.ts';
 import { validateAndNarrowRule } from './validateRuleInLens.ts';
 
@@ -69,6 +69,7 @@ export const compileUnderLens = <O extends CompileOptions>(
     throw new UsageError(
       `${rail}: pass \`lens\` or \`map\` / \`mapName\` / \`model\`, not both — the lens names its own`,
     );
+  assertNotSubLens(resolvePolicy(lens), rail);
   const { gate, narrowed } = validateAndNarrowRule(condition, lens);
   if (!gate.ok)
     throw new Error(

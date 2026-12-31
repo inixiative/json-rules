@@ -11,7 +11,7 @@ import { builderState } from '../toSql/index.ts';
 import { resolveFieldSql } from '../toSql/join.ts';
 import type { Condition, DateConfig } from '../types.ts';
 import { typeForCompile } from './compileUnderLens.ts';
-import { labelColumn, resolvePolicy } from './policy';
+import { assertNotSubLens, labelColumn, resolvePolicy } from './policy';
 import { compileOrRefuse } from './prismaCompileRefusal.ts';
 import { readPaths } from './readPaths.ts';
 import { localReads, sourcePlansWith } from './sourceOptions.ts';
@@ -225,6 +225,7 @@ export const toSourceQueries = (
   options: SourceQueryOptions = {},
 ): SourceQuery[] => {
   const policy = resolvePolicy(lensOrNarrowing);
+  assertNotSubLens(policy, 'toSourceQueries');
   return sourcePlansWith(policy).map(({ path, at, field, label, groupBy, where, recheck }) => {
     const { mapName, modelName: model } = at;
     const compiled = compileOne(

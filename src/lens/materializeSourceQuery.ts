@@ -5,10 +5,11 @@ import type { SourceOption } from '../fieldMap/types';
 import { hitsBridge } from '../fieldMap/walk';
 import type { Row } from '../types';
 import { requireReads } from './materializeSources.ts';
-import { labelColumn, resolvePolicy, visitsOnPath } from './policy';
+import { sortOptions } from './optionSet.ts';
+import { assertNotSubLens, labelColumn, resolvePolicy, visitsOnPath } from './policy';
 import type { SourceValues } from './projectPaths.ts';
 import { readPaths } from './readPaths.ts';
-import { accumulateRow, groupAtPath, groupsAtPaths, sortOptions } from './sourceOptions.ts';
+import { accumulateRow, groupAtPath, groupsAtPaths } from './sourceOptions.ts';
 import type { SourceQuery } from './toSourceQueries.ts';
 import type { Lens, LensNarrowing } from './types.ts';
 
@@ -66,6 +67,7 @@ export const materializeSourceQuery = (
         `materializeSourceQuery: '${query.path}.${query.field}' reads across a bridge — its rows are candidates; pass { lens } with rows holding the far side`,
       );
     const policy = resolvePolicy(lens);
+    assertNotSubLens(policy, 'materializeSourceQuery');
     // The query's path is the anchor model, then the relations.
     const relationPath = query.path.slice(policy.lens.model.length + 1);
     const visit = visitsOnPath(policy.lens, relationPath).at(-1);
@@ -112,6 +114,8 @@ export const materializeSourceQuery = (
     mapName: query.mapName,
     model: query.model,
     field: query.field,
+    ...(query.label !== undefined && { label: query.label }),
+    ...(query.groupBy !== undefined && { groupBy: query.groupBy }),
     options: order === SourceOptionOrder.query ? [...byKey.values()] : sortOptions(byKey),
   };
 };

@@ -9,7 +9,7 @@ import { reservedNameIssue } from './reservedNameIssue.ts';
 import { sourcePointerIssue } from './sourcePointerIssue.ts';
 import type { CheckedLayer, CheckedNode } from './types.ts';
 import { validateGroupBy } from './validateGroupBy.ts';
-import { validateLabelAndGroupByShown } from './validateLabelAndGroupByShown.ts';
+import { validateLabelAndGroupByShownWithKey } from './validateLabelAndGroupByShownWithKey.ts';
 import { validateWhere } from './validateWhere.ts';
 
 /** One entry of a node's `sources`: a column, and a spec its options can be fetched by. */
@@ -45,5 +45,5 @@ export const validateSource = (
     reportIssue(layer, path, modelSourceIssue(layer.composed, checkedNode, field));
   // Last, since a clamp refused in this layer or above it ends them.
   validateGroupBy(layer, checkedNode, path, field, spec);
-  validateLabelAndGroupByShown(layer, checkedNode, path, field, spec);
+  validateLabelAndGroupByShownWithKey(layer, checkedNode, path, field, spec);
 };

@@ -182,7 +182,7 @@ describe('validateNarrowing — a dotted label is validated like a groupBy axis'
         },
       },
     });
-    expect(() => assertValidNarrowing(child)).toThrow(/hidden by another layer/);
+    expect(() => assertValidNarrowing(child)).toThrow(/show both or hide both/);
   });
 });
 
@@ -332,6 +332,7 @@ describe('materializeSourceQuery — dotted label materialization', () => {
       mapName: 'app',
       model: 'Enrichment',
       field: 'mapId',
+      label: 'map.definition.label',
       options: [
         { value: 'm1', label: 'Business Unit' },
         { value: 'm2', label: 'Industry' },
@@ -419,7 +420,7 @@ describe('mutation control — a sibling label is untouched by the path spelling
       root: {
         picks: ['id'],
         relations: {
-          enrichments: { picks: ['mapId'], sources: { mapId: { label: 'value' } } },
+          enrichments: { picks: ['mapId', 'value'], sources: { mapId: { label: 'value' } } },
         },
       },
     });

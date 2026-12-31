@@ -2158,6 +2158,37 @@ A supplied bridge is one-to-one; an `on` on one side only is refused (`stitchFie
 `indexBridges` skips it, and a source read across it fetches no local key. `isJoinedBridge`
 tells the two apart (`JoinedBridge`, `SuppliedBridge`).
 
+### A rule with part of its row known: `reflectCondition`
+
+`reflectCondition(rule, known, { unknown })` answers what it can now and returns the rule that is
+left. It holds on the unknown part exactly when the whole rule holds on the whole row, so the known
+part (who is acting, say) need not go where the rest is checked:
+
+```ts
+import { reflectCondition } from '@inixiative/json-rules';
+
+const known = { 'actor:User': { role: 'admin', seats: 5 } };
+const isAdmin = { field: 'actor:User.role', operator: 'equals', value: 'admin' };
+
+reflectCondition(
+  { all: [isAdmin, { field: 'seats', operator: 'lessThanEquals', path: 'actor:User.seats' }] },
+  known,
+  { unknown: ['seats'] },
+); // { field: 'seats', operator: 'lessThanEquals', value: 5 }
+```
+
+- **`unknown` lists paths of the row**, each with everything under it. Any other path is known, and
+  one `known` doesn't carry reads as `check()` reads it (`absent` included), so a misspelled path is
+  answered now, as a missing value.
+- **The other options are `check()`'s.** A supplied `{ bind }` becomes its value. A required one that
+  isn't supplied throws if its test is answered now, and otherwise stays in the rule.
+- **A known field compared with an unknown path is turned round** (`limit greaterThan <seats>` becomes
+  `seats lessThan 5`). An operator with no such mirror, an `offset`, a date rule, and a rule on a
+  known list that reads something unknown all throw.
+- **Relative dates on an unknown field stay relative**, and read the clock when the rest is checked.
+- **The unknown part is taken as JSON.** A known `Date` that is turned round is stamped
+  `coerceType: 'DateTime'`.
+
 ### Evaluating Across Bridges
 
 `path:` refs (used for value comparisons) walk via the same dotted-path mechanism as `field:`. Bridge keys (`'crm:Contact'`) are plain object properties, so `path: 'crm:Contact.industry'` works in both `field:` (left side) and `path:` (right side) positions.

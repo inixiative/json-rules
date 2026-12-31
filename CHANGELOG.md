@@ -1,3 +1,7 @@
+## 4.19.0 — `reflectCondition`: a rule with part of its row known
+
+- **New public API: `reflectCondition(rule, known, { unknown, ...checkOptions })`** answers every test that reads nothing `unknown`, writes known paths and supplied binds into the tests that are left, and simplifies the result. That holds on the unknown part exactly when the rule holds on the whole row, so a server can work out what depends on who is acting and send the rest without them. A known field compared with an unknown path is turned round where the operator has a mirror, and refused where it has none. See `docs/REFERENCE.md`.
+
 ## 4.18.1 — `andCondition` and `orCondition` refuse an absent condition
 
 - **`andCondition` and `orCondition` throw a `UsageError` on null or undefined.** The types already forbade both, but a cast or untyped data got them through: `andCondition([a, undefined])` built a condition that only threw once `check()` or a compiler ran it, and `andCondition([undefined])` returned `undefined`. They are not dropped, because what an absent condition means is the caller's to say. A missing guard dropped from an AND widens access, and in an OR absent can mean "always" or "no grant". Write `condition ?? true`, or `?? false`.

@@ -145,6 +145,7 @@ export {
   VALUE_AGGREGATE_MODES,
   ValueShape,
 } from './src/operatorCatalog';
+export { type ReflectConditionOptions, reflectCondition } from './src/reflectCondition';
 export {
   parseScopeRef,
   pathSegments,

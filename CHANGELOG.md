@@ -1,3 +1,7 @@
+## 4.19.1 — `isEmptyValue` is exported
+
+- **`isEmptyValue(value)`** says whether a value is empty as the `isEmpty` operator reads it: null, undefined, `''` or `[]`. It is the check `check()` already runs, now public, so a consumer that asks the same of a value outside a rule gives the same answer.
+
 ## 4.19.0 — `preResolve`: a rule with part of its row known
 
 - **New public API: `preResolve(rule, known, checkOptions?)`** answers every test that reads only what `known` holds, writes known paths and supplied binds into the tests that are left, and simplifies the result. A path `known` has no value for is not known yet; `null` says it is known to be empty. The result holds on the rest of the row exactly when the rule holds on the whole of it, so a server can work out what depends on who is acting and send the rest without them. See `docs/REFERENCE.md`.

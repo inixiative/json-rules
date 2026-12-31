@@ -22,7 +22,7 @@ export {
 } from './src/engineGlobals';
 export { isEqualValue } from './src/equal';
 export { UsageError } from './src/errors';
-export { hasNoOperand } from './src/field';
+export { hasNoOperand, isEmptyValue } from './src/field';
 export {
   assertValidFieldMaps,
   type Bridge,

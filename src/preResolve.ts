@@ -1,10 +1,10 @@
-import { omit } from 'es-toolkit';
+import { isPlainObject, omit } from 'es-toolkit';
 import { bindRule, listFields } from './bindings';
 import { type CheckOptions, check } from './check';
 import { UsageError } from './errors';
 import { asksForNullItem } from './field';
 import { ArrayOperator, Operator } from './operator';
-import { HOLDS_ON_ABSENT_OPERATORS, MIRRORED_OPERATORS } from './operatorCatalog';
+import { HOLDS_ON_ABSENT_OPERATORS } from './operatorCatalog';
 import { parseScopeRef, pathSegments, readOwnPath } from './scope';
 import { simplifyCondition } from './simplify';
 import {
@@ -17,9 +17,6 @@ import {
 } from './traverse';
 import type { Condition, Row, Rule } from './types';
 import { hasPath } from './valueSource';
-
-/** check()'s options, and the paths of the row whose values nobody has yet. */
-export type ReflectConditionOptions = CheckOptions & { unknown: readonly string[] };
 
 // `nesting`: how many relations down the node sits. `settled`: it is inside a node that reads
 // nothing unknown, which is checked whole.
@@ -35,25 +32,27 @@ const constantArray = (node: ConditionNode): boolean | null => {
 };
 
 /**
- * What a rule still asks once part of its row is known: a test that reads nothing `unknown` becomes
- * `true` or `false`, a known `{ path }` its value and a supplied `{ bind }` too, and the rest is
- * simplified. The result holds on the unknown part exactly when the rule holds on the whole row, so
- * it can be sent where the known part must not go. `unknown` names paths of the row (`status`,
- * `meta.size`), what is below them included; any other path is known, and one `known` doesn't carry
- * reads as `check()` reads it. A known value compared with an unknown one is turned round
- * (`limit greaterThan <path>` → `<path> lessThan 5`); where that can't be done it throws.
+ * What a rule still asks once part of its row is known: a test that reads only what `known` holds
+ * becomes `true` or `false`, a known `{ path }` its value and a supplied `{ bind }` too, and the rest
+ * is simplified. The result holds on the rest of the row exactly when the rule holds on the whole of
+ * it, so it can be sent where the known part must not go. A path `known` has no value for is not
+ * known yet; `null` says it is known to be empty, with all that is below it. A list is known whole.
+ * Two things throw: a known field compared with a path that isn't known, as its value has no place in
+ * the rule, and a whole object to be written in, which would take every field it has along.
  */
-export const reflectCondition = (
+export const preResolve = (
   condition: Condition,
   known: Row,
-  { unknown, ...options }: ReflectConditionOptions,
+  options: CheckOptions = {},
 ): Condition => {
-  const unknownSegments = unknown.map(pathSegments);
-  const isUnknown = (path: string): boolean => {
-    const segments = pathSegments(path);
-    return unknownSegments.some((each) =>
-      (each.length < segments.length ? each : segments).every((_, i) => each[i] === segments[i]),
-    );
+  const isKnown = (path: string): boolean => {
+    let value: unknown = known;
+    for (const segment of pathSegments(path)) {
+      if (!isPlainObject(value)) return true;
+      value = Object.hasOwn(value, segment) ? value[segment] : undefined;
+      if (value === undefined) return false;
+    }
+    return true;
   };
   // The row's own path a ref reads from `nesting` relations down, or null when it reads an item.
   const rowPath = (ref: string, nesting: number, bareReadsRow: boolean): string | null => {
@@ -62,34 +61,16 @@ export const reflectCondition = (
     return scoped.depth === nesting + 1 ? scoped.path : null;
   };
   const isSettled = (node: ConditionNode, { nesting }: At): boolean =>
-    nesting === 0 && !listFields(node as Condition).some(isUnknown);
+    nesting === 0 && listFields(node as Condition).every(isKnown);
   const holds = (node: ConditionNode): boolean => check(node as Condition, known, options) === true;
 
-  const turnRound = (node: ConditionNode, field: string, nesting: number): Condition => {
-    const [ref] = valueRefs(node);
-    const operator = MIRRORED_OPERATORS[node.operator as string];
-    if (operator === undefined || node.offset !== undefined)
-      throw new UsageError(
-        `reflectCondition: '${field}' is known and '${ref}' is not; write the test with '${ref}' as its field`,
-      );
-    const value = readOwnPath(known, field) ?? null;
-    return {
-      ...omit(node, ['path']),
-      field: nesting === 0 || parseScopeRef(ref) ? ref : `${'$'.repeat(nesting + 1)}.${ref}`,
-      operator,
-      value,
-      // A Date on the left compares as a DateTime; on the right only `coerceType` says so.
-      ...(value instanceof Date && { coerceType: node.coerceType ?? 'DateTime' }),
-    } as Condition;
-  };
-
-  const reflectLeaf = (node: ConditionNode, nesting: number): Condition => {
+  const resolveLeaf = (node: ConditionNode, nesting: number): Condition => {
     const isKnownRef = (ref: string): boolean => {
       const path = rowPath(ref, nesting, true);
-      return path !== null && !isUnknown(path);
+      return path !== null && isKnown(path);
     };
     const field = typeof node.field === 'string' ? rowPath(node.field, nesting, false) : null;
-    const fieldIsKnown = field !== null && !isUnknown(field);
+    const fieldIsKnown = field !== null && isKnown(field);
     const readKnown = (ref: string) => readOwnPath(known, rowPath(ref, nesting, true) as string);
     const failsOnAbsent =
       options.absent === 'unknown' && !HOLDS_ON_ABSENT_OPERATORS.includes(node.operator as string);
@@ -98,11 +79,15 @@ export const reflectCondition = (
     if (failsOnAbsent && fieldIsKnown && readOwnPath(known, field) === undefined) return false;
     if (failsOnAbsent && comparesKnown && readKnown(path) === undefined) return false;
 
-    const withValues = mapLeafSources(node, (source) =>
-      hasPath(source) && isKnownRef(source.path)
-        ? { ...omit(source, ['path']), value: readKnown(source.path) ?? null }
-        : source,
-    );
+    const withValues = mapLeafSources(node, (source) => {
+      if (!hasPath(source) || !isKnownRef(source.path)) return source;
+      const value = readKnown(source.path) ?? null;
+      if ([value].flat().some(isPlainObject))
+        throw new UsageError(
+          `preResolve: '${source.path}' is an object, which would be written into the rule with every field it has; compare with a field of it`,
+        );
+      return { ...omit(source, ['path']), value };
+    });
     // A null read off a path is no value; written out, `contains` would look for a null item.
     const readsNoItem =
       comparesKnown && asksForNullItem(withValues as unknown as Rule, withValues.value);
@@ -110,18 +95,20 @@ export const reflectCondition = (
     const filled = readsNoItem
       ? { ...omit(withValues, ['value']), operator: Operator.notExists }
       : withValues;
-    if (fieldIsKnown && isRelationNode(node))
+    if (!fieldIsKnown) return filled as Condition;
+    if (isRelationNode(node))
       throw new UsageError(
-        `reflectCondition: the list '${field}' is known and its rule reads what is not, so the unknown part alone can't answer it`,
+        `preResolve: the list '${field}' is known and its rule reads what is not, so the rest of the row can't answer it`,
       );
-    if (fieldIsKnown)
-      return valueRefs(filled).length > 0
-        ? turnRound(filled, field, nesting)
-        : holds({ ...filled, field: `$.${field}` });
-    return filled as Condition;
+    const [ref] = valueRefs(filled);
+    if (ref !== undefined)
+      throw new UsageError(
+        `preResolve: '${field}' is known and '${ref}' is not; write the test with '${ref}' as its field`,
+      );
+    return holds({ ...filled, field: `$.${field}` });
   };
 
-  const reflected = mapCondition<At>(
+  const resolved = mapCondition<At>(
     bindRule(condition, options.bindings ?? {}),
     {
       // The branch a known test rules out is not read, as check() doesn't.
@@ -143,11 +130,11 @@ export const reflectCondition = (
             node.error === undefined ? node : simplifyCondition(omit(node, ['error']) as Condition);
           return typeof outcome === 'boolean' ? outcome : (node as Condition);
         }
-        if (!isRelationNode(node)) return reflectLeaf(node, at.nesting);
-        return constantArray(node) ?? reflectLeaf(node, at.nesting);
+        if (!isRelationNode(node)) return resolveLeaf(node, at.nesting);
+        return constantArray(node) ?? resolveLeaf(node, at.nesting);
       },
     },
     { nesting: 0, settled: false },
   );
-  return simplifyCondition(reflected);
+  return simplifyCondition(resolved);
 };

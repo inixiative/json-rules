@@ -7,8 +7,11 @@ import type { FieldMapSet } from './types.ts';
  *  first endpoint gains one, and when that endpoint names only its map, every model of the map
  *  does (but the far model itself). Throws on a missing endpoint, a joined bridge's
  *  missing `on` field, an `on` on one side only, a supplied bridge that is not one-to-one, a
- *  self-bridge, or a bridge stitched twice. */
+ *  self-bridge, or a bridge stitched twice. With no bridges there is nothing to add, so the
+ *  result holds the caller's own maps. */
 export const stitchFieldMaps = (set: FieldMapSet): FieldMapSet => {
+  if (!set.bridges?.length) return { maps: set.maps, bridges: set.bridges };
+
   const out: { maps: Draft<FieldMapSet['maps']>; bridges: FieldMapSet['bridges'] } = {
     maps: structuredClone(set.maps) as Draft<FieldMapSet['maps']>,
     bridges: set.bridges ? structuredClone(set.bridges) : undefined,

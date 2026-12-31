@@ -66,6 +66,14 @@ describe('createLens', () => {
     expect(lens.bridges).toHaveLength(1);
   });
 
+  test('no bridges → the lens holds the maps it was given, not a copy', () => {
+    const maps = { prisma: prismaMap };
+    for (const bridges of [undefined, []]) {
+      const lens = createLens({ maps, bridges, mapName: 'prisma', model: 'Shopper' });
+      expect(lens.maps).toBe(maps);
+    }
+  });
+
   test('does not mutate input maps', () => {
     const before = structuredClone(prismaMap);
     createLens({

@@ -1,6 +1,10 @@
-## 4.19.0 — `reflectCondition`: a rule with part of its row known
+## 4.19.0 — `preResolve`: a rule with part of its row known
 
-- **New public API: `reflectCondition(rule, known, { unknown, ...checkOptions })`** answers every test that reads nothing `unknown`, writes known paths and supplied binds into the tests that are left, and simplifies the result. That holds on the unknown part exactly when the rule holds on the whole row, so a server can work out what depends on who is acting and send the rest without them. A known field compared with an unknown path is turned round where the operator has a mirror, and refused where it has none. See `docs/REFERENCE.md`.
+- **New public API: `preResolve(rule, known, checkOptions?)`** answers every test that reads only what `known` holds, writes known paths and supplied binds into the tests that are left, and simplifies the result. A path `known` has no value for is not known yet; `null` says it is known to be empty. The result holds on the rest of the row exactly when the rule holds on the whole of it, so a server can work out what depends on who is acting and send the rest without them. See `docs/REFERENCE.md`.
+
+## 4.18.2 — a lens with no bridges holds the maps it was given
+
+- **`createLens` and `stitchFieldMaps` no longer copy the field maps when there are no bridges.** The copy exists so bridge fields can be added without touching the caller's maps, and with no bridges there is nothing to add. An app that builds one lens per model copied its whole schema for each. On a map of 170 models with 25 fields each, a lens goes from 0.78 ms to 0.005 ms, and every lens shares one map in memory. Such a lens now holds the caller's own `maps`, so a change made to a map afterwards shows in the lens. With bridges the maps are still copied, then stitched.
 
 ## 4.18.1 — `andCondition` and `orCondition` refuse an absent condition
 

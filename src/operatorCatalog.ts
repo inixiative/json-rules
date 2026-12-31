@@ -855,16 +855,6 @@ export const OPPOSITE_OPERATORS: Readonly<Record<string, string>> = {
   [DateOperator.onOrAfter]: DateOperator.before,
 };
 
-/** The operator that says the same with the two sides changed round: `a < b` is `b > a`. */
-export const MIRRORED_OPERATORS: Readonly<Record<string, string>> = {
-  [Operator.equals]: Operator.equals,
-  [Operator.notEquals]: Operator.notEquals,
-  [Operator.lessThan]: Operator.greaterThan,
-  [Operator.lessThanEquals]: Operator.greaterThanEquals,
-  [Operator.greaterThan]: Operator.lessThan,
-  [Operator.greaterThanEquals]: Operator.lessThanEquals,
-};
-
 /** Non-null equivalents of negated date boundary operators when the field is guaranteed present. */
 export const NON_NULL_DATE_COMPLEMENTS: Readonly<Record<string, DateOperator>> = Object.fromEntries(
   Object.entries(OPPOSITE_OPERATORS).flatMap(([op, opp]) =>

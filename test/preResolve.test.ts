@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type CheckOptions, type Condition, check, reflectCondition } from '../index';
+import { type CheckOptions, type Condition, check, preResolve } from '../index';
 import { mulberry32 } from './fuzz/mulberry32';
 
 // `actor:User` and `context:Account` are known; `rounds`, `state`, `list` are not yet.
@@ -7,84 +7,82 @@ const known = {
   'actor:User': { id: 'u1', role: 'admin', age: 40, teams: ['red'] },
   'context:Account': { region: 'CA', limit: 5, opened: '2026-01-10T00:00:00.000Z' },
 };
-const unknown = ['rounds', 'state', 'list'];
-const reflect = (rule: unknown, options: CheckOptions = {}, row = known) =>
-  reflectCondition(rule as Condition, row, { unknown, ...options });
+const resolve = (rule: unknown, options: CheckOptions = {}, row: Record<string, unknown> = known) =>
+  preResolve(rule as Condition, row, options);
 
 const isAdmin = { field: 'actor:User.role', operator: 'equals', value: 'admin' };
 const isTexas = { field: 'context:Account.region', operator: 'equals', value: 'TX' };
 const manyRounds = { field: 'rounds', operator: 'greaterThan', value: 3 };
 
-describe('reflectCondition: a rule with part of its row known', () => {
+describe('preResolve: a rule with part of its row known', () => {
   test('a test that reads only what is known becomes its answer', () => {
-    expect(reflect(isAdmin)).toBe(true);
-    expect(reflect(isTexas)).toBe(false);
-    expect(reflect({ field: 'context:Account.plan', operator: 'exists' })).toBe(false);
+    expect(resolve(isAdmin)).toBe(true);
+    expect(resolve(isTexas)).toBe(false);
   });
 
   test('groups and `if` fold round what is left', () => {
-    expect(reflect({ all: [isAdmin, manyRounds] })).toEqual(manyRounds as never);
-    expect(reflect({ all: [isTexas, manyRounds] })).toBe(false);
-    expect(reflect({ any: [{ all: [isTexas, manyRounds] }, isTexas] })).toBe(false);
-    expect(reflect({ if: isAdmin, then: manyRounds, else: false })).toEqual(manyRounds as never);
-    expect(reflect({ if: isTexas, then: false })).toBe(true);
-    expect(reflect({ if: manyRounds, then: isTexas, else: isTexas })).toBe(false);
+    expect(resolve({ all: [isAdmin, manyRounds] })).toEqual(manyRounds as never);
+    expect(resolve({ all: [isTexas, manyRounds] })).toBe(false);
+    expect(resolve({ any: [{ all: [isTexas, manyRounds] }, isTexas] })).toBe(false);
+    expect(resolve({ if: isAdmin, then: manyRounds, else: false })).toEqual(manyRounds as never);
+    expect(resolve({ if: isTexas, then: false })).toBe(true);
+    expect(resolve({ if: manyRounds, then: isTexas, else: isTexas })).toBe(false);
   });
 
   test("a decided group's `error` goes with it, and stays on one that is not", () => {
-    expect(reflect({ all: [isTexas, manyRounds], error: 'no' })).toBe(false);
-    expect(reflect({ any: [isAdmin, manyRounds], error: 'no' })).toBe(true);
+    expect(resolve({ all: [isTexas, manyRounds], error: 'no' })).toBe(false);
+    expect(resolve({ any: [isAdmin, manyRounds], error: 'no' })).toBe(true);
     const open = { all: [isAdmin, manyRounds], error: 'no' };
-    expect(reflect(open)).toMatchObject({ error: 'no' });
+    expect(resolve(open)).toMatchObject({ error: 'no' });
   });
 
   test('the branch a known test rules out is not read', () => {
     const broken = { field: 'context:Account.region', operator: 'between', value: 'nonsense' };
-    expect(() => reflect(broken)).toThrow();
-    expect(reflect({ if: isTexas, then: { all: [broken, manyRounds] }, else: manyRounds })).toEqual(
+    expect(() => resolve(broken)).toThrow();
+    expect(resolve({ if: isTexas, then: { all: [broken, manyRounds] }, else: manyRounds })).toEqual(
       manyRounds as never,
     );
   });
 
   test('a known value is written into the test it is compared in', () => {
     expect(
-      reflect({ field: 'rounds', operator: 'lessThan', path: 'context:Account.limit' }),
+      resolve({ field: 'rounds', operator: 'lessThan', path: 'context:Account.limit' }),
     ).toEqual({
       field: 'rounds',
       operator: 'lessThan',
       value: 5,
     });
     expect(
-      reflect({ field: 'state', operator: 'in', bind: 'states' }, { bindings: { states: ['CA'] } }),
+      resolve({ field: 'state', operator: 'in', bind: 'states' }, { bindings: { states: ['CA'] } }),
     ).toEqual({ field: 'state', operator: 'in', value: ['CA'] });
   });
 
-  test('a known value on the left is turned round, or refused', () => {
-    const turned = (operator: string) =>
-      reflect({ field: 'context:Account.limit', operator, path: 'rounds' });
-    expect(turned('equals')).toEqual({ field: 'rounds', operator: 'equals', value: 5 });
-    expect(turned('lessThan')).toEqual({ field: 'rounds', operator: 'greaterThan', value: 5 });
-    expect(turned('greaterThanEquals')).toEqual({
-      field: 'rounds',
-      operator: 'lessThanEquals',
-      value: 5,
-    });
-    expect(() => turned('in')).toThrow("write the test with 'rounds' as its field");
+  test('a known value on the left has no place to be written, so it is refused', () => {
+    const limit = { field: 'context:Account.limit', operator: 'greaterThan', path: 'rounds' };
+    expect(() => resolve(limit)).toThrow("write the test with 'rounds' as its field");
     const teams = {
       field: 'actor:User.teams',
       arrayOperator: 'any',
       condition: { field: '$', operator: 'equals', path: 'state' },
     };
-    expect(() => reflect(teams)).toThrow("the list 'actor:User.teams' is known");
+    expect(() => resolve(teams)).toThrow("the list 'actor:User.teams' is known");
+  });
+
+  test('a whole object is never written into the rule', () => {
+    const owner = { field: 'state', operator: 'equals', path: 'actor:User' };
+    expect(() => resolve(owner)).toThrow("'actor:User' is an object");
+    const oneOf = { field: 'state', operator: 'in', path: 'users' };
+    expect(() => resolve(oneOf, {}, { users: [{ id: 'u1' }] })).toThrow("'users' is an object");
+    expect(resolve({ field: 'actor:User', operator: 'exists' })).toBe(true);
   });
 
   test('an item of an unknown list may read what is known', () => {
     const mine = (condition: unknown) => ({ field: 'list', arrayOperator: 'any', condition });
-    expect(reflect(mine({ field: 'owner', operator: 'equals', path: 'actor:User.id' }))).toEqual(
+    expect(resolve(mine({ field: 'owner', operator: 'equals', path: 'actor:User.id' }))).toEqual(
       mine({ field: 'owner', operator: 'equals', value: 'u1' }) as never,
     );
     expect(
-      reflect(
+      resolve(
         mine({
           all: [
             { ...isAdmin, field: '$$.actor:User.role' },
@@ -94,49 +92,51 @@ describe('reflectCondition: a rule with part of its row known', () => {
       ),
     ).toEqual(mine({ field: 'n', operator: 'equals', value: 1 }) as never);
     const nobody = { ...isAdmin, field: '$$.actor:User.role', value: 'nobody' };
-    expect(reflect(mine(nobody))).toBe(false);
+    expect(resolve(mine(nobody))).toBe(false);
     // An empty list has no item, so `any` of `true` still depends on the list.
-    expect(reflect(mine({ ...isAdmin, field: '$$.actor:User.role' }))).toEqual(mine(true) as never);
+    expect(resolve(mine({ ...isAdmin, field: '$$.actor:User.role' }))).toEqual(mine(true) as never);
   });
 
-  test('an unknown path covers what is under it and what it is part of', () => {
-    const at = (field: string) =>
-      reflectCondition({ field, operator: 'exists' } as Condition, {}, { unknown: ['meta.size'] });
-    expect(at('meta.size.width')).toEqual({
-      field: 'meta.size.width',
-      operator: 'exists',
-    } as never);
-    expect(at('meta')).toEqual({ field: 'meta', operator: 'exists' } as never);
-    expect(at('meta.sizes')).toBe(false);
+  test('a path with no value is not known yet, and null is known to be empty', () => {
+    const at = (field: string, row: Record<string, unknown>) =>
+      resolve({ field, operator: 'exists' }, {}, row);
+    const open = (field: string) => ({ field, operator: 'exists' }) as never;
+    expect(at('meta.size', {})).toEqual(open('meta.size'));
+    expect(at('meta.size', { meta: { color: 'red' } })).toEqual(open('meta.size'));
+    expect(at('meta.size', { meta: { size: undefined } })).toEqual(open('meta.size'));
+    expect(at('meta.size', { meta: { size: null } })).toBe(false);
+    expect(at('meta.size', { meta: null })).toBe(false);
+    expect(at('meta.size', { meta: 'red' })).toBe(false);
+    expect(at('tags.3', { tags: ['a'] })).toBe(false);
   });
 
-  test('what `known` does not carry reads as check() reads it', () => {
-    const notAdmin = { ...isAdmin, operator: 'notEquals' };
-    expect(reflect(notAdmin, {}, {} as never)).toBe(true);
+  test('what is known to be empty reads as check() reads it', () => {
+    const nobody = { 'actor:User': null };
+    expect(resolve({ ...isAdmin, operator: 'notEquals' }, {}, nobody)).toBe(true);
     const isOwner = { field: 'state', operator: 'equals', path: 'actor:User.id' };
-    expect(reflect(isOwner, {}, {} as never)).toEqual({
+    expect(resolve(isOwner, {}, nobody)).toEqual({
       field: 'state',
       operator: 'equals',
       value: null,
     });
-    expect(reflect(isOwner, { absent: 'unknown' }, {} as never)).toBe(false);
+    expect(resolve(isOwner, { absent: 'unknown' }, nobody)).toBe(false);
   });
 
   test('an empty known value is no value to look for in a list, not a null item', () => {
     const row = { tags: [], other: null };
     const contains = (field: string, operator: string) =>
-      reflectCondition({ field, operator, path: 'other' } as Condition, row, { unknown });
+      resolve({ field, operator, path: 'other' }, {}, row);
     expect(contains('tags', 'notContains')).toBe(false);
     expect(contains('state', 'contains')).toBe(false);
     expect(contains('state', 'notContains')).toEqual({ field: 'state', operator: 'notExists' });
   });
 
   test('a required bind nobody supplied throws once its test is answered, and stays until then', () => {
-    expect(() => reflect({ field: 'actor:User.id', operator: 'equals', bind: 'id' })).toThrow(
+    expect(() => resolve({ field: 'actor:User.id', operator: 'equals', bind: 'id' })).toThrow(
       'Missing binding',
     );
     const open = { field: 'state', operator: 'equals', bind: 'id' };
-    expect(reflect(open)).toEqual(open as never);
+    expect(resolve(open)).toEqual(open as never);
   });
 
   test('neither the rule nor the row is changed', () => {
@@ -144,12 +144,12 @@ describe('reflectCondition: a rule with part of its row known', () => {
       all: [isAdmin, { field: 'rounds', operator: 'lessThan', path: 'context:Account.limit' }],
     };
     const before = structuredClone({ rule, known });
-    reflect(rule);
+    resolve(rule);
     expect({ rule, known }).toEqual(before as never);
   });
 });
 
-describe('reflectCondition: the unknown part alone answers what the whole row would', () => {
+describe('preResolve: the rest of the row alone answers what the whole row would', () => {
   const next = mulberry32(20261230);
   const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T;
   const VALUES = [null, 1, 2, 3, 'a', 'b', '2026-01-02', true, ['a', 'b'], [1, null], []] as const;
@@ -174,7 +174,9 @@ describe('reflectCondition: the unknown part alone answers what the whole row wo
   const NO_VALUE = ['exists', 'notExists', 'isEmpty', 'notEmpty'];
 
   const leaf = (nested: boolean): unknown => {
-    const field = nested ? pick(['n', '$.n', '$$.k1', '$$.u1']) : pick([...KNOWN, ...UNKNOWN]);
+    const field = nested
+      ? pick(['n', 'k1', '$.n', '$$.k1', '$$.u1'])
+      : pick([...KNOWN, ...UNKNOWN]);
     const operator = pick(FIELD_OPERATORS);
     if (NO_VALUE.includes(operator)) return { field, operator };
     const source = pick([
@@ -252,10 +254,7 @@ describe('reflectCondition: the unknown part alone answers what the whole row wo
       );
       let left: Condition;
       try {
-        left = reflectCondition(condition, knownRow, {
-          ...options,
-          unknown: ['u1', 'u2', 'm', 'ul'],
-        });
+        left = preResolve(condition, knownRow, options);
       } catch {
         continue;
       }

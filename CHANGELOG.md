@@ -1,3 +1,7 @@
+## 4.18.2 — a lens with no bridges holds the maps it was given
+
+- **`createLens` and `stitchFieldMaps` no longer copy the field maps when there are no bridges.** The copy exists so bridge fields can be added without touching the caller's maps, and with no bridges there is nothing to add. An app that builds one lens per model copied its whole schema for each. On a map of 170 models with 25 fields each, a lens goes from 0.78 ms to 0.005 ms, and every lens shares one map in memory. Such a lens now holds the caller's own `maps`, so a change made to a map afterwards shows in the lens. With bridges the maps are still copied, then stitched.
+
 ## 4.18.1 — `andCondition` and `orCondition` refuse an absent condition
 
 - **`andCondition` and `orCondition` throw a `UsageError` on null or undefined.** The types already forbade both, but a cast or untyped data got them through: `andCondition([a, undefined])` built a condition that only threw once `check()` or a compiler ran it, and `andCondition([undefined])` returned `undefined`. They are not dropped, because what an absent condition means is the caller's to say. A missing guard dropped from an AND widens access, and in an OR absent can mean "always" or "no grant". Write `condition ?? true`, or `?? false`.

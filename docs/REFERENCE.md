@@ -2158,6 +2158,36 @@ A supplied bridge is one-to-one; an `on` on one side only is refused (`stitchFie
 `indexBridges` skips it, and a source read across it fetches no local key. `isJoinedBridge`
 tells the two apart (`JoinedBridge`, `SuppliedBridge`).
 
+### A rule with part of its row known: `preResolve`
+
+`preResolve(rule, known)` answers what it can now and returns the rule that is left. It holds on the
+rest of the row exactly when the whole rule holds on the whole row, so the known part (who is
+acting, say) need not go where the rest is checked:
+
+```ts
+import { preResolve } from '@inixiative/json-rules';
+
+const known = { 'actor:User': { role: 'admin', seats: 5 } };
+const isAdmin = { field: 'actor:User.role', operator: 'equals', value: 'admin' };
+
+preResolve(
+  { all: [isAdmin, { field: 'seats', operator: 'lessThanEquals', path: 'actor:User.seats' }] },
+  known,
+); // { field: 'seats', operator: 'lessThanEquals', value: 5 }
+```
+
+- **A path `known` has no value for is not known yet**, and its test stays in the rule. `null` says it
+  is known to be empty, with all that is below it: `{ 'actor:User': null }` for nobody. That reads as
+  `check()` reads it (`absent` included). A list is known whole.
+- **The options are `check()`'s.** A supplied `{ bind }` becomes its value. A required one that isn't
+  supplied throws if its test is answered now, and otherwise stays in the rule.
+- **Put what isn't known yet in `field`.** A known field compared with a path that isn't known throws,
+  and so does a rule on a known list that reads something not known.
+- **Compare with a field, not with a whole object.** Writing the object in would send every field it
+  has, so that throws.
+- **Relative dates on a field that isn't known stay relative**, and read the clock when the rest is
+  checked.
+
 ### Evaluating Across Bridges
 
 `path:` refs (used for value comparisons) walk via the same dotted-path mechanism as `field:`. Bridge keys (`'crm:Contact'`) are plain object properties, so `path: 'crm:Contact.industry'` works in both `field:` (left side) and `path:` (right side) positions.

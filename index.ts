@@ -145,6 +145,7 @@ export {
   VALUE_AGGREGATE_MODES,
   ValueShape,
 } from './src/operatorCatalog';
+export { preResolve } from './src/preResolve';
 export {
   parseScopeRef,
   pathSegments,

@@ -1,3 +1,7 @@
+## 4.19.1 — `simplifyCondition` knows a comparison turned round
+
+- **`a before b` and `b after a` now count as one rule**, in every pass: duplicates, absorption, shared parts of an `any`, and equal `if` branches. That covers date rules that compare two paths, and field rules (`equals`, `notEquals`, `lessThan`, …) that have a `coerceType`. The first one written is kept. A field rule without a `coerceType` is left alone: `check()` reads date text as a date only beside a `Date` in `field`, so the two can differ.
+
 ## 4.19.0 — `preResolve`: a rule with part of its row known
 
 - **New public API: `preResolve(rule, known, checkOptions?)`** answers every test that reads only what `known` holds, writes known paths and supplied binds into the tests that are left, and simplifies the result. A path `known` has no value for is not known yet; `null` says it is known to be empty. The result holds on the rest of the row exactly when the rule holds on the whole of it, so a server can work out what depends on who is acting and send the rest without them. See `docs/REFERENCE.md`.

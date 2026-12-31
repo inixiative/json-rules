@@ -669,6 +669,9 @@ format grows a node type, and it goes blind silently.
 Passes included:
 - folds boolean constants, empty `in: []` leaves, and trivial `if`/`then`/`else` branches;
 - flattens and deduplicates `all`/`any` groups and applies absorption (`A AND (A OR B)` -> `A`);
+- counts a comparison of two paths and the same one the other way round (`a before b`, `b after a`) as
+  one rule: a date rule always, a field rule when it has a `coerceType`. Without one, `check()` reads
+  date text as a date only beside a `Date` in `field`, so the two can differ;
 - prunes redundant `exists` checks and dead null or negated-date arms;
 - intersects (`all`) and unions (`any`) same-field `equals`/`in` literal sets;
 - tightens overlapping ordered intervals on numbers, `Date`s, and `sum`/`avg` aggregates;

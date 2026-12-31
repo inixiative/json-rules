@@ -15,6 +15,7 @@ import { factorAnyConjuncts } from './factor';
 import { simplifyAllIntervals } from './intervals';
 import { isEmptyInRule } from './leaves';
 import { simplifyAllMembership, simplifyAnyMembership } from './membership';
+import { mirroredKey } from './mirror';
 import { simplifyAllPresence } from './presence';
 
 const ALL_PASSES: ReadonlyArray<(arms: Condition[], ctx: SimplifyContext) => Condition[] | false> =
@@ -98,7 +99,14 @@ export const simplifyCondition = (condition: Condition): Condition => {
     all: (arms) => simplifyAll(arms, ctx),
     any: (arms) => simplifyAny(arms, ctx),
   };
-  return mapCondition(condition, {
+  const opts: Parameters<typeof mapCondition<number>>[1] = {
+    // Every pass compares arms by their key, so a comparison and its mirror are one arm to each.
+    rewrite: (node, nesting, original) => {
+      const key = mirroredKey(node, nesting);
+      if (key !== null) ctx.keyCache.set(original, key);
+      return node;
+    },
+    below: (_, nesting) => nesting + 1,
     after: (node) => {
       const mapped = node as Condition;
       const shape = conditionShape(mapped);
@@ -112,5 +120,6 @@ export const simplifyCondition = (condition: Condition): Condition => {
       if (shape === 'field' && isEmptyInRule(mapped)) return false;
       return mapped;
     },
-  });
+  };
+  return mapCondition(condition, opts, 0);
 };

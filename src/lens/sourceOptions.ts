@@ -135,7 +135,7 @@ const bridgeKey = (
   const found = findBridgeBetween(lens.bridges, mapName, near, farKey);
   if (found)
     return 'on' in found.near
-      ? formatPathSegments([...parts.slice(0, hops.length), found.near.on])
+      ? formatPathSegments([...parts.slice(0, hops.length), ...pathSegments(found.near.on)])
       : null;
   throw new LensRefusal(`'${read}' crosses no bridge the lens declares on ${near}`, 'not_in_lens');
 };

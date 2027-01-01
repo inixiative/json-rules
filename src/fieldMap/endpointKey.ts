@@ -1,3 +1,4 @@
+import { isNotNil, uniq } from 'es-toolkit';
 import type {
   Bridge,
   BridgeEndpoint,
@@ -13,6 +14,10 @@ export const endpointCoversModel = (
   model: string,
 ): boolean =>
   endpoint.fieldMap === fieldMap && (!('model' in endpoint) || endpoint.model === model);
+
+/** The keys a join column's value holds, each once: the value, or the items of a list. */
+export const joinKeys = (value: unknown): string[] =>
+  uniq([value].flat().filter(isNotNil).map(String));
 
 /** The name a bridge endpoint goes by — `map:Model`: the stitched bridge field's name and the
  *  raw-data key. */

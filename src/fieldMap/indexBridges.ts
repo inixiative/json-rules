@@ -1,6 +1,7 @@
 import { own, ownEntry } from '@inixiative/field-map';
+import { readOwnPath } from '../scope.ts';
 import type { Row } from '../types';
-import { endpointKey, isJoinedBridge } from './endpointKey.ts';
+import { endpointKey, isJoinedBridge, joinKeys } from './endpointKey.ts';
 import type { FieldMapSet } from './types.ts';
 
 export type BridgeDictionary = Record<
@@ -19,7 +20,7 @@ const keyByUnique = (
 ): Record<string, Row> => {
   const out: Record<string, Row> = {};
   for (const row of rows) {
-    const k = own(row, on) as string | number | undefined;
+    const k = readOwnPath(row, on) as string | number | undefined;
     if (k === undefined || k === null) continue;
     const key = String(k);
     if (Object.hasOwn(out, key)) {
@@ -36,14 +37,11 @@ const keyByUnique = (
   return out;
 };
 
-/** Rows grouped by their own `on` value; a row whose value is null joins nothing. */
+/** Rows grouped by their own `on` value, or by each in a list of them; a null one joins nothing. */
 const groupByKey = (rows: Row[], on: string): Record<string, Row[]> => {
   const out: Record<string, Row[]> = {};
-  for (const row of rows) {
-    const k = own(row, on);
-    if (k === null || k === undefined) continue;
-    ownEntry(out, String(k), () => []).push(row);
-  }
+  for (const row of rows)
+    for (const key of joinKeys(readOwnPath(row, on))) ownEntry(out, key, () => []).push(row);
   return out;
 };
 

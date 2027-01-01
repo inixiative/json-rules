@@ -72,19 +72,21 @@ export type BridgeEndpoint = {
   model: string;
 };
 
-/** One end of a joined bridge: the endpoint and the field its rows join on. */
+/** One end of a joined bridge: the endpoint and the column its rows join on, one of its model's or
+ *  of a model it reaches through to-one relations (`address.countryId`). */
 export type JoinedBridgeEndpoint = BridgeEndpoint & { on: string };
 
 export type BridgeCardinality = 'oneToOne' | 'oneToMany';
 
 /**
- * A cross-source edge joined on a field of each side.
+ * A cross-source edge joined on a column of each side.
  *
  * Endpoint ordering convention for `oneToMany`:
  *   - `endpoints[0]` is the "one" side — its `on` field must be unique per row
  *     (typically a primary key).
  *   - `endpoints[1]` is the "many" side — its `on` field may repeat across rows
- *     (typically a foreign key).
+ *     (typically a foreign key). It may also hold a list of them (`tagIds`): its row then joins
+ *     many, and reads a list.
  *
  * Mis-ordering produces wrong `isList` flags during stitching and silent
  * row-dedup when building bridge dictionaries. `indexBridges` throws

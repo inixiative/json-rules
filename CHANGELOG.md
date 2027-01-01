@@ -1,3 +1,10 @@
+## 4.21.0 — a bridge joins on a list of keys, or on a column below the model
+
+- **The second endpoint of a `oneToMany` bridge may hold a list of keys** (`on: 'tagIds'`), in a list column or a Json one tagged `@jsonArray`. Its row joins the row of each key once, and rules read them as a list with an `arrayOperator`. Before, such a bridge was stitched as to-one, and `recordWithBridgeData` looked the whole list up as one key and found nothing. A list on any other endpoint now throws when the bridge is stitched.
+- **`on` may be a path through to-one relations** (`on: 'address.countryId'`). Before, it had to be a column of the endpoint's own model. A column with a dot in its name is now quoted there, as in a rule: `on: '["plan.id"]'`.
+- `conditionForRootRowsWithRelatedRows`, `modelVisits` and source queries read both. `modelVisits` also lists the models that a join column is below, as a change there joins another row.
+- An `on` that names a relation now throws when the bridge is stitched. It never joined anything.
+
 ## 4.20.0 — `equals` at a Json path uses an index on the column
 
 - **A GIN index on a Json column now serves `equals` at a dot path into it**, such as `meta.zone.name`, on Postgres. `toSql` adds `"meta" @> '{"zone":{"name":…}}'` beside the comparison, which it keeps, so the rows are the same and an index on the path alone still works. On 60,000 rows a selective search went from 14 ms to 0.5 ms.

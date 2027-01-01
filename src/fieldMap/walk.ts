@@ -1,4 +1,4 @@
-import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
+import { fieldOf, jsonTagOf, modelOf, own, separatedKey } from '@inixiative/field-map';
 import { relationNotValue } from '../errors';
 import { isExistenceTest, isNullMatchingExistenceTest } from '../field';
 import { Operator } from '../operator';
@@ -309,6 +309,23 @@ export const relationTarget = (field: string, map: LensFieldMap, model: string):
   const walk = walkFieldPath(field, map, model);
   return walk.kind === 'direct' && walk.entry.kind === 'object' ? walk.entry.type : null;
 };
+
+/** The column a joined endpoint's `on` names: one of `model`, or of a model it reaches through
+ *  to-one relations. Undefined where it names none. */
+export const joinColumn = (
+  map: LensFieldMap,
+  model: string,
+  on: string,
+): FieldMapEntry | undefined => {
+  const walk = walkFieldPath(on, map, model);
+  return walk.kind === 'direct' && !toManyHop(walk.hops) && !isRelationEntry(walk.entry)
+    ? walk.entry
+    : undefined;
+};
+
+/** Whether a join column holds a list of keys: a list column, or a Json one tagged as a list. */
+export const holdsKeys = (column: FieldMapEntry): boolean =>
+  column.isList === true || (column.kind === 'scalar' && jsonTagOf(column)?.isList === true);
 
 /** Whether a field path crosses a bridge. */
 export const hitsBridge = (field: string, map: LensFieldMap, model: string): boolean =>

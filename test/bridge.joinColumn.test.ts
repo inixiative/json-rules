@@ -98,6 +98,7 @@ describe('a bridge joined on a list of keys', () => {
     expect(check(anyNamed('one'), order)).toBe(true);
     expect(check(anyNamed('three'), order)).not.toBe(true);
     expect(fill('tagIds', { id: 'o', tagIds: [] })['crm:Row']).toEqual([]);
+    expect(fill('tagIds', { id: 'o', tagIds: [['1']] })['crm:Row']).toEqual([]);
     expect(fill('tagIds', { id: 'o', tagIds: null })).not.toHaveProperty('crm:Row');
   });
 

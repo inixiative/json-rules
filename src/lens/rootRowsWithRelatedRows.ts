@@ -67,6 +67,7 @@ export const conditionForRootRowsWithRelatedRows = (
       'not_a_relation',
     );
 
+  const map = own(policy.lens.maps, terminal.mapName);
   let keys: { here: string; there: string }[] | null;
   if (terminal.entry.kind === 'bridge') {
     const joined = bridgeJoinKeys(
@@ -82,7 +83,6 @@ export const conditionForRootRowsWithRelatedRows = (
       );
     keys = [joined];
   } else {
-    const map = own(policy.lens.maps, terminal.mapName);
     // A bridge's keys are paths, and a relation's are names, which may have a dot in them.
     keys =
       (map && relationKeys(map, terminal.model, terminal.entry))?.map(({ here, there }) => ({
@@ -107,7 +107,6 @@ export const conditionForRootRowsWithRelatedRows = (
     if (values.length === 0) return null;
     const test = (operator: Operator, value: unknown): Condition =>
       ({ field: here, operator, value, caseInsensitive: false }) as Condition;
-    const map = own(policy.lens.maps, terminal.mapName);
     const column = map && joinColumn(map, terminal.model, here);
     condition =
       column && holdsKeys(column)

@@ -15,9 +15,15 @@ export const endpointCoversModel = (
 ): boolean =>
   endpoint.fieldMap === fieldMap && (!('model' in endpoint) || endpoint.model === model);
 
-/** The keys a join column's value holds, each once: the value, or the items of a list. */
+/** The keys a join column's value holds, each once: the value, or the items of a list. A list in a
+ *  list is no key. */
 export const joinKeys = (value: unknown): string[] =>
-  uniq([value].flat().filter(isNotNil).map(String));
+  uniq(
+    [value]
+      .flat()
+      .filter((key) => isNotNil(key) && !Array.isArray(key))
+      .map(String),
+  );
 
 /** The name a bridge endpoint goes by — `map:Model`: the stitched bridge field's name and the
  *  raw-data key. */

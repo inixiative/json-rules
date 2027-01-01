@@ -21,6 +21,7 @@ const map: LensFieldMap = {
         age: number,
         joined: { kind: 'scalar', type: 'DateTime' },
         sizes: { ...number, isList: true },
+        days: { kind: 'scalar', type: 'DateTime', isList: true },
         meta: { kind: 'scalar', type: 'Json' },
         posts: { kind: 'object', type: 'Post', isList: true, relationName: 'posts' },
       },
@@ -52,7 +53,6 @@ describe('validateRuleInLens refuses a malformed rule, with the issue validateRu
     'any without a condition': { field: 'posts', arrayOperator: 'any' },
     'atLeast without a condition': { field: 'posts', arrayOperator: 'atLeast', count: 1 },
     'atLeast without a count': { field: 'posts', arrayOperator: 'atLeast', condition: true },
-    'empty with a condition': { field: 'posts', arrayOperator: 'empty', condition: true },
     'an unknown array operator': { field: 'posts', arrayOperator: 'some', condition: true },
     'an unknown operator': { field: 'name', operator: 'is', value: 'a' },
     'no value': { field: 'name', operator: 'equals' },
@@ -72,6 +72,8 @@ describe('validateRuleInLens refuses a malformed rule, with the issue validateRu
     'all without a list': { all: true },
     'null in a list': { any: [null] },
     'no condition at all': null,
+    'no field': { all: [{ operator: 'equals', value: 'a' }] },
+    'an error that is not text': { field: 'name', operator: 'equals', value: 'a', error: true },
     'one inside another': {
       all: [
         { field: 'posts', arrayOperator: 'any', condition: { field: 'likes', operator: 'equals' } },
@@ -91,22 +93,49 @@ test('what the lens refuses keeps its own issue', () => {
 });
 
 // validateRule alone has no field to say that a list may hold a number.
-test('a number, a boolean and null can be looked for in a list', () => {
+test('anything a list may hold can be looked for in it', () => {
   for (const rule of [
     { field: 'sizes', operator: 'contains', value: 7 },
     { field: 'sizes', operator: 'notContains', value: 7 },
     { field: 'meta.flags', operator: 'contains', value: true },
     { field: 'meta.flags', operator: 'contains', value: null },
+    { field: 'meta.flags', operator: 'contains', value: { a: 1 } },
+    { field: 'days', operator: 'contains', value: new Date('2026-01-01') },
   ] as Condition[]) {
     expect(gate(rule)).toEqual({ ok: true, errors: [] });
-    expect(() => check(rule, { sizes: [7], meta: { flags: [true] } })).not.toThrow();
+    expect(() => check(rule, { sizes: [7], meta: { flags: [true] }, days: [] })).not.toThrow();
   }
   expect(gate({ field: 'name', operator: 'contains', value: 7 }).ok).toBe(false);
 });
 
-test('a key that no rule has is let be, as an editor keeps its own on a rule', () => {
-  const rule = { all: [{ field: 'name', operator: 'equals', value: 'a', __id: 'n1' }], __id: 'n0' };
-  expect(validateRule(rule).ok).toBe(false);
-  expect(gate(rule)).toEqual({ ok: true, errors: [] });
-  expect(check(rule as Condition, { name: 'a' })).toBe(true);
+describe('a key that nothing reads is let be', () => {
+  const row = { name: 'a', posts: [{ id: 'p1', likes: 1 }] };
+  const unread: Record<string, unknown> = {
+    "an editor's own": {
+      all: [{ field: 'name', operator: 'equals', value: 'a', __id: 'n1' }],
+      __id: 'n0',
+    },
+    'a value left on exists': { field: 'name', operator: 'exists', value: true },
+    'a count left on any': { field: 'posts', arrayOperator: 'any', count: 2, condition: true },
+    'a condition left on notEmpty': { field: 'posts', arrayOperator: 'notEmpty', condition: false },
+  };
+  for (const [name, rule] of Object.entries(unread))
+    test(name, () => {
+      expect(validateRule(rule).ok).toBe(false);
+      expect(gate(rule)).toEqual({ ok: true, errors: [] });
+      expect(check(rule as Condition, row)).toBe(true);
+    });
+});
+
+test('a sum over rows says which field it reads', () => {
+  const sum = (aggregate: object) => ({
+    field: 'posts',
+    aggregate,
+    operator: 'greaterThan',
+    value: 1,
+  });
+  expect(gate(sum({ mode: 'sum', field: 'likes' })).ok).toBe(true);
+  expect(gate(sum({ mode: 'sum' })).errors.map(({ code }) => code)).toEqual([
+    'invalid_aggregate_field',
+  ]);
 });

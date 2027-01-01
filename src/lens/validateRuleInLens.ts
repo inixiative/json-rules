@@ -271,7 +271,13 @@ const visit = (
       if (kind === 'aggregate' && 'operator' in cond && isNumericAggregateMode(aggregate?.mode)) {
         const isRelationList = terminalEntry !== null && isRelationEntry(terminalEntry);
         const itemWalked = isRelationList ? aggregateEnd : null;
-        if (itemWalked && !isRelationEntry(itemWalked.entry) && itemWalked.entry.isList) {
+        if (isRelationList && aggregate?.field === undefined) {
+          issues.push({
+            path: (cond as Rule).field,
+            code: 'invalid_aggregate_field',
+            message: `'${aggregate?.mode}' over rows needs the field to read: aggregate.field`,
+          });
+        } else if (itemWalked && !isRelationEntry(itemWalked.entry) && itemWalked.entry.isList) {
           issues.push({
             path: aggregate.field as string,
             code: 'invalid_aggregate_field',

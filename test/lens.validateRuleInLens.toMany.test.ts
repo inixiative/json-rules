@@ -138,7 +138,7 @@ describe('validateRuleInLens — a plain path never continues past a to-many rel
     const ordered = {
       field: 'org.members',
       arrayOperator: ArrayOperator.any,
-      orderBy: [{ field: 'name', direction: 'asc' }],
+      orderBy: [{ field: 'name', dir: 'asc' }],
       take: 1,
       condition: { field: 'name', operator: Operator.exists },
     } as unknown as Condition;
@@ -146,7 +146,7 @@ describe('validateRuleInLens — a plain path never continues past a to-many rel
     const throughList = {
       field: 'messages',
       arrayOperator: ArrayOperator.any,
-      orderBy: [{ field: 'conversation.messages.id', direction: 'asc' }],
+      orderBy: [{ field: 'conversation.messages.id', dir: 'asc' }],
       take: 1,
       condition: { field: 'id', operator: Operator.exists },
     } as unknown as Condition;

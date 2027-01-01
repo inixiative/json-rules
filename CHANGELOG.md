@@ -4,6 +4,7 @@
 - **`on` may be a path through to-one relations** (`on: 'address.countryId'`). Before, it had to be a column of the endpoint's own model. A column with a dot in its name is now quoted there, as in a rule: `on: '["plan.id"]'`.
 - `conditionForRootRowsWithRelatedRows`, `modelVisits` and source queries read both. `modelVisits` also lists the models that a join column is below, as a change there joins another row.
 - An `on` that names a relation now throws when the bridge is stitched. It never joined anything.
+- **`validateRuleInLens` now refuses a malformed rule**, with the issue `validateRule` gives: `atLeast` without a `condition`, an unknown operator, no value, a pattern that doesn't parse, `if` without `then`. It only checked what the rule reads, so such a rule could be saved and then threw in `check()` and the compilers. `describeRule` and `describeCategorization` report them too. What the lens refuses is reported first, as before. A key no rule has is still let be, as an editor keeps its own on a rule: `validateRule` refuses it.
 
 ## 4.20.0 — `equals` at a Json path uses an index on the column
 

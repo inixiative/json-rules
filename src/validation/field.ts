@@ -114,6 +114,7 @@ export const validateFieldRule = (
     hasField &&
     (rule.value === null || typeof rule.value === 'boolean' || Number.isFinite(rule.value))
   ) {
+    if (context.valuesChecked) return;
     const entry = fieldEntry(rule.field as string, context.map, model);
     const kind = entry && (entry.isList || isJsonEntry(entry)) ? valueKind(entry) : undefined;
     if (kind && (rule.value === null || LITERAL_FIT[kind].fits(rule.value))) return;

@@ -46,6 +46,8 @@ export type ValidationContext = {
   /** The item each scope is, where it is one of a list SQL unnests. */
   itemScopes: (FieldMapEntry | undefined)[];
   rowKey?: string;
+  /** A lens has checked each value against the field it reaches, which a rule alone can't say. */
+  valuesChecked?: boolean;
   /** Whether PostgreSQL `rawWhere` mode is enabled for `target === 'toPrisma'`. */
   rawWhere: boolean;
 };

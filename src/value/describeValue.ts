@@ -2,7 +2,7 @@ import { collectModelVisits, type ModelVisit } from '../lens/modelVisits';
 import { type Policy, resolvePolicy } from '../lens/policy';
 import { readPaths } from '../lens/readPaths';
 import type { Lens, LensNarrowing } from '../lens/types';
-import { validateRuleInLens } from '../lens/validateRuleInLens';
+import { validateAndNarrowRule } from '../lens/validateRuleInLens';
 import type { ClockUnit } from '../operatorCatalog';
 import { valueReads } from '../traverse';
 import type { ValueExpression, ValueType } from '../types';
@@ -34,7 +34,7 @@ export const describeValueWith = (
   if (shapeErrors.length > 0)
     return { type: null, paths: [], modelVisits: [], clockUnit: null, errors: shapeErrors };
   const reads = valueReads(expression);
-  const errors = [...validateRuleInLens(reads, lensOrNarrowing).errors];
+  const errors = [...validateAndNarrowRule(reads, lensOrNarrowing).gate.errors];
   let type: ValueType | null = null;
   try {
     type = inferValueType(expression, lensOrNarrowing);

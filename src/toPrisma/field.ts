@@ -232,18 +232,16 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
     if (raw) return raw;
     throw noCompiledForm('toPrisma', `A case-insensitive comparison on the list '${rule.field}'`);
   }
-  // Case-insensitive Json comparisons have no exact Prisma form (Prisma matches JSON text).
-  if (isJsonShape(shape) && resolveCaseInsensitive(rule.caseInsensitive) && value !== null) {
-    const raw = tryRawWhereFieldRule(rule, options);
-    if (raw) return raw;
-  }
-
-  // Prisma compares a value it read out of the column, which no index on the column serves.
-  if (
+  // Case-insensitive Json comparisons have no exact Prisma form (Prisma matches JSON text), and no
+  // index on the column serves Prisma's `equals` at a path, which reads the value out of it.
+  const servedByIndex =
     rule.operator === Operator.equals &&
-    value !== null &&
     walk?.kind === 'json-path' &&
-    isContainablePath(walk.jsonPath)
+    isContainablePath(walk.jsonPath);
+  if (
+    isJsonShape(shape) &&
+    value !== null &&
+    (servedByIndex || resolveCaseInsensitive(rule.caseInsensitive))
   ) {
     const raw = tryRawWhereFieldRule(rule, options);
     if (raw) return raw;

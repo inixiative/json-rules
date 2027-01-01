@@ -1,17 +1,17 @@
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { assertOrderableOperand, noCompiledForm } from '../errors';
 import { hasNoOperand, lowerStrings } from '../field';
-import { comparesText } from '../fieldMap/shape';
 import { readsList } from '../lens/jsonMark';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
 import { NEGATED_OPERATORS } from '../operatorCatalog';
 import { postgresSource, readPattern } from '../pattern';
+import { nestUnderPath } from '../toPrisma/utils';
 import type { Rule } from '../types';
 import { membershipSql, noOperandSql, orderedSql, orNull } from './compare';
 import type { FieldSql } from './join';
 import { nextParam } from './params';
-import { escapeLikePattern, isContainablePath, jsonAtPath } from './quoting';
+import { escapeLikePattern, isContainablePath } from './quoting';
 import type { BuilderState } from './types';
 
 // A Json value compared as JSON, as check() compares it: by value — a list or an object deeply —
@@ -78,8 +78,8 @@ export const buildJsonComparison = (
   // comparison stays beside it: `@>` matches a list or an object partially, and an index on the path
   // itself serves only the comparison.
   const equalAtPath = (v: unknown): string =>
-    column && isContainablePath(jsonPath) && !(ci && comparesText('text', v))
-      ? `(${column} @> ${nextParam(state, jsonAtPath(jsonPath, v))}::jsonb AND ${equal(v)})`
+    column && isContainablePath(jsonPath) && !(ci && (typeof v === 'string' || Array.isArray(v)))
+      ? `(${column} @> ${json(nestUnderPath(jsonPath, v))} AND ${equal(v)})`
       : equal(v);
   /** A string operator reads a string: `pattern` is a LIKE pattern. */
   const like = (pattern: string): string =>

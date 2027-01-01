@@ -27,10 +27,6 @@ export const jsonPathSql = (json: string, keys: readonly string[], jsonb = false
 export const isContainablePath = (jsonPath: readonly string[]): boolean =>
   jsonPath.length > 0 && !jsonPath.some((key) => ARRAY_INDEX.test(key));
 
-/** The JSON a column contains (`@>`) when `value` is at `jsonPath`: `{"a":{"b":value}}`. */
-export const jsonAtPath = (jsonPath: readonly string[], value: unknown): string =>
-  jsonPath.reduceRight((json, key) => `{${JSON.stringify(key)}:${json}}`, JSON.stringify(value));
-
 /** The JSONB `json` for a function that reads an array: NULL, so no items, for any other value. */
 export const jsonArraySql = (json: string): string =>
   `(CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} END)`;

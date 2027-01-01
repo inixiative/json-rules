@@ -2,7 +2,7 @@ import { separatedKey } from '@inixiative/field-map';
 import { isExistenceTest } from '../field.ts';
 import { bridgeJoinKeys } from '../fieldMap/endpointKey.ts';
 import { isRelationEntry } from '../fieldMap/entry.ts';
-import { relationTargetOf } from '../fieldMap/walk.ts';
+import { type MapVisit, relationTargetOf, walkMaps } from '../fieldMap/walk.ts';
 import type { ArrayOperator } from '../operator.ts';
 import { formatPathSegments, parseScopeRef, readScopeRef } from '../scope.ts';
 import {
@@ -53,15 +53,26 @@ export const collectModelVisits = (policy: Policy, condition: Condition): ModelV
     found.set(separatedKey(path, mapName, model), { mapName, model, path });
   };
 
+  const addVisit = ({ mapName, modelName, relPath }: MapVisit): void =>
+    add(mapName, modelName, relPath);
+  // A join column may be a model or more below its endpoint, and a change there joins another row.
+  const addVisitsBelow = (from: MapVisit, on: string): void => {
+    for (const { next } of walkMaps(policy.lens.maps, from, on)) if (next) addVisit(next);
+  };
+
   const recordHops = (hops: readonly LensPathHop[]): void => {
     for (const hop of hops) {
       const target = relationTargetOf(hop.entry, hop.mapName);
       if (target) {
-        const ownsJoinKey =
-          (hop.entry.fromFields?.length ?? 0) > 0 ||
-          bridgeJoinKeys(policy.lens.bridges, hop.mapName, hop.model, hop.entry) !== null;
-        if (ownsJoinKey) add(hop.mapName, hop.model, hop.relPath);
-        add(target.mapName, target.modelName, [...hop.relPath, hop.field]);
+        const near = { mapName: hop.mapName, modelName: hop.model, relPath: hop.relPath };
+        const far = { ...target, relPath: [...hop.relPath, hop.field] };
+        const keys = bridgeJoinKeys(policy.lens.bridges, hop.mapName, hop.model, hop.entry);
+        if (keys || (hop.entry.fromFields?.length ?? 0) > 0) addVisit(near);
+        addVisit(far);
+        if (keys) {
+          addVisitsBelow(near, keys.here);
+          addVisitsBelow(far, keys.there);
+        }
       } else {
         add(hop.mapName, hop.model, hop.relPath);
       }

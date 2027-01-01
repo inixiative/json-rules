@@ -100,6 +100,46 @@ describe('rails: conditionForRootRowsWithRelatedRows + toPrisma against PGlite',
     ).toEqual([1, 3]);
   });
 
+  test('a bridge joined on a list of keys (User.tags) and on a column below the model (User.org.name)', async () => {
+    const key = { kind: 'scalar', type: 'String' } as const;
+    const joinedOn = (on: string): LensNarrowing => ({
+      parent: createLens({
+        maps: { prisma: map, crm: { models: { Row: { fields: { id: key } } } } },
+        bridges: [
+          {
+            endpoints: [
+              { fieldMap: 'crm', model: 'Row', on: 'id' },
+              { fieldMap: 'prisma', model: 'User', on },
+            ],
+            cardinality: 'oneToMany',
+          },
+        ],
+        mapName: 'prisma',
+        model: 'User',
+      }),
+      root: { relations: { 'crm:Row': {} } },
+    });
+    const rowsOf = (ids: string[]) => ids.map((id) => ({ id }));
+    const cases: [string, string[], number[]][] = [
+      ['tags', ['b', 'c', 'gone'], [1, 4]],
+      ['tags', ['a', 'b'], [1]],
+      ['tags', ['ab'], []],
+      ['org.name', ['Acme', 'gone'], [1]],
+    ];
+    for (const [on, ids, expected] of cases) {
+      const condition = conditionForRootRowsWithRelatedRows(
+        joinedOn(on),
+        'crm:Row',
+        rowsOf(ids),
+      ) as Condition;
+      expect(await rails.run(condition)).toEqual({
+        check: expected,
+        sql: expected,
+        prisma: expected,
+      });
+    }
+  });
+
   test('2-hop to-one self-relation (User -> org -> parent) and multi-path OR', async () => {
     const lens: LensNarrowing = {
       parent: userBase,

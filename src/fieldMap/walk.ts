@@ -1,4 +1,4 @@
-import { fieldOf, modelOf, own, separatedKey } from '@inixiative/field-map';
+import { fieldOf, jsonTagOf, modelOf, own, separatedKey } from '@inixiative/field-map';
 import { relationNotValue } from '../errors';
 import { isExistenceTest, isNullMatchingExistenceTest } from '../field';
 import { Operator } from '../operator';
@@ -308,6 +308,22 @@ export const rewriteForwardFkRule = (
 export const relationTarget = (field: string, map: LensFieldMap, model: string): string | null => {
   const walk = walkFieldPath(field, map, model);
   return walk.kind === 'direct' && walk.entry.kind === 'object' ? walk.entry.type : null;
+};
+
+/** What a joined endpoint's `on` holds: one key, or a list of them. It is a path as a rule's field
+ *  is, through to-one relations and into a Json column. Undefined where it names no value. Only the
+ *  map says that a value is a list, so a path inside a Json column holds one key. */
+export const joinHolds = (
+  map: LensFieldMap,
+  model: string,
+  on: string,
+): 'key' | 'list' | undefined => {
+  const walk = walkFieldPath(on, map, model);
+  if ((walk.kind !== 'direct' && walk.kind !== 'json-path') || toManyHop(walk.hops)) return;
+  if (isRelationEntry(walk.entry)) return;
+  if (walk.kind === 'json-path') return 'key';
+  const { entry } = walk;
+  return entry.isList || (entry.kind === 'scalar' && jsonTagOf(entry)?.isList) ? 'list' : 'key';
 };
 
 /** Whether a field path crosses a bridge. */

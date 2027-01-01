@@ -1,9 +1,11 @@
 import { modelOf, own } from '@inixiative/field-map';
 import { isPlainObject } from 'es-toolkit';
+import { readOwnPath } from '../scope.ts';
 import type { Row } from '../types';
 import {
   endpointCoversModel,
   endpointKey,
+  idsToJoin,
   isJoinedBridge,
   parseEndpointKey,
 } from './endpointKey.ts';
@@ -40,10 +42,12 @@ const farRowsOf = (
     return rows[0];
   }
   const far = bridge.endpoints[1 - nearIndex] as JoinedBridge['endpoints'][number];
-  const key = own(record, bridge.endpoints[nearIndex].on);
-  if (key === null || key === undefined) return undefined;
+  const held = readOwnPath(record, bridge.endpoints[nearIndex].on);
   const byValue = own(dictionary, far.fieldMap)?.[far.model]?.[bridge.endpoints[1 - nearIndex].on];
-  const found = byValue ? own(byValue, String(key)) : undefined;
+  if (held === null || held === undefined || !byValue) return undefined;
+  // a list of keys joins the row of each
+  if (Array.isArray(held)) return idsToJoin(held).flatMap<Row>((key) => own(byValue, key) ?? []);
+  const found = own(byValue, String(held));
   if (Array.isArray(found)) return found;
   return isRow(found) ? found : undefined;
 };

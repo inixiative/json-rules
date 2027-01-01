@@ -337,13 +337,14 @@ describe('strictSources — rules compare the key, not a source label', () => {
       {
         field: 'tags',
         aggregate: { mode: 'pick', field: 'name' },
-        operator: Operator.isEmpty,
+        take: 1,
+        operator: Operator.notExists,
       },
       {
         field: 'tags',
-        aggregate: { mode: 'count' },
-        operator: Operator.greaterThan,
-        value: 0,
+        arrayOperator: 'atLeast',
+        count: 1,
+        condition: true,
       },
       // Window orderBy on a label is allowed (sorting, not row identification).
       {

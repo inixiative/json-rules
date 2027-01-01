@@ -5,7 +5,7 @@ import { newContext } from './context';
 import { withoutGuardedExclusions } from './guardedExclusions';
 import { validatePositive } from './positive';
 import { throwIfInvalid, validationResult } from './result';
-import type { ValidateRuleOptions, ValidationResult } from './types';
+import type { ValidateRuleOptions, ValidationIssue, ValidationResult } from './types';
 
 export { coerceTypeNameIssue } from './coerceType';
 export { refuseUnknownKeys } from './context';
@@ -40,6 +40,17 @@ export const validateRule = (
     context.errors.push(...issues);
   }
   return validationResult(context.errors);
+};
+
+// A key that nothing reads, left from an edit or an editor's own, doesn't stop a rule from running.
+const isUnreadKey = ({ code }: ValidationIssue): boolean =>
+  code === 'unknown_key' || code.startsWith('unexpected_');
+
+/** Whether a rule can run, its values already checked against their fields by a lens. */
+export const validateShape = (condition: unknown): ValidationResult => {
+  const context = { ...newContext(), valuesChecked: true };
+  validateCondition(condition, '$', context, 1);
+  return validationResult(context.errors.filter((issue) => !isUnreadKey(issue)));
 };
 
 /** `validateRule`, throwing its issues; narrows the input to a `Condition`. */

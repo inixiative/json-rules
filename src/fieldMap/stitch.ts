@@ -1,14 +1,15 @@
 import { type Draft, modelOf, own } from '@inixiative/field-map';
 import { endpointKey, isJoinedBridge } from './endpointKey.ts';
-import type { FieldMapSet } from './types.ts';
+import type { FieldMapSet, LensFieldMap } from './types.ts';
+import { joinHolds } from './walk.ts';
 
 /** A copy of the set where each bridge's endpoint models gain a `kind: 'bridge'` field named
  *  after the other endpoint (`<fieldMap>:<Model>`); a supplied bridge runs one way, so only its
  *  first endpoint gains one, and when that endpoint names only its map, every model of the map
  *  does (but the far model itself). Throws on a missing endpoint, a joined bridge's
- *  missing `on` field, an `on` on one side only, a supplied bridge that is not one-to-one, a
- *  self-bridge, or a bridge stitched twice. With no bridges there is nothing to add, so the
- *  result holds the caller's own maps. */
+ *  missing `on` field, a list of keys anywhere but on the many side, an `on` on one side only, a
+ *  supplied bridge that is not one-to-one, a self-bridge, or a bridge stitched twice. With no
+ *  bridges there is nothing to add, so the result holds the caller's own maps. */
 export const stitchFieldMaps = (set: FieldMapSet): FieldMapSet => {
   if (!set.bridges?.length) return { maps: set.maps, bridges: set.bridges };
 
@@ -61,13 +62,22 @@ export const stitchFieldMaps = (set: FieldMapSet): FieldMapSet => {
     if (a.fieldMap === b.fieldMap && a.model === b.model) {
       throw new Error(`stitchFieldMaps: self-bridge '${aKey}' to itself is not supported`);
     }
+    let holdsManyKeys = false;
     if (isJoinedBridge(bridge)) {
       const [aOn, bOn] = bridge.endpoints.map((endpoint) => endpoint.on);
-      if (!own(aOwner.fields, aOn)) {
+      const aHolds = joinHolds(own(out.maps, a.fieldMap) as LensFieldMap, a.model, aOn);
+      if (!aHolds) {
         throw new Error(`stitchFieldMaps: endpoint '${aKey}' has no field '${aOn}' for join`);
       }
-      if (!own(bOwner.fields, bOn)) {
+      const bHolds = joinHolds(own(out.maps, b.fieldMap) as LensFieldMap, b.model, bOn);
+      if (!bHolds) {
         throw new Error(`stitchFieldMaps: endpoint '${bKey}' has no field '${bOn}' for join`);
+      }
+      holdsManyKeys = bHolds === 'list';
+      if (aHolds === 'list' || (holdsManyKeys && bridge.cardinality !== 'oneToMany')) {
+        throw new Error(
+          `stitchFieldMaps: bridge '${aKey}' ↔ '${bKey}' joins on a list of keys, which only the second endpoint of a oneToMany can hold`,
+        );
       }
     } else if (bridge.cardinality !== 'oneToOne' || bridge.endpoints.some((e) => 'on' in e)) {
       throw new Error(
@@ -84,7 +94,8 @@ export const stitchFieldMaps = (set: FieldMapSet): FieldMapSet => {
 
     const isOneToMany = bridge.cardinality === 'oneToMany';
     aOwner.fields[bKey] = { kind: 'bridge', type: bKey, isList: isOneToMany };
-    if (isJoinedBridge(bridge)) bOwner.fields[aKey] = { kind: 'bridge', type: aKey, isList: false };
+    if (isJoinedBridge(bridge))
+      bOwner.fields[aKey] = { kind: 'bridge', type: aKey, isList: holdsManyKeys };
   }
 
   return out;

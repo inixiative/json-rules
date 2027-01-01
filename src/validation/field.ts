@@ -108,6 +108,7 @@ export const validateFieldRule = (
 
   // A rawWhere leaf compiles as SQL.
   const target = terminal ? 'toSql' : context.target;
+  if (context.valuesChecked && CONTAINS_OPERATORS.includes(operator)) return;
   // A list may hold numbers, booleans or null, so `contains` takes one there.
   if (
     CONTAINS_OPERATORS.includes(operator) &&

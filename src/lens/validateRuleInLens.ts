@@ -20,7 +20,12 @@ import {
   visitCondition,
 } from '../traverse';
 import type { Condition, DateRule, Rule, WindowFields } from '../types';
-import { type ValidationIssue, type ValidationResult, validationResult } from '../validation';
+import {
+  type ValidationIssue,
+  type ValidationResult,
+  validateShape,
+  validationResult,
+} from '../validation';
 import { numericAggregateKindIssue } from '../value/aggregateType';
 import { picksOne } from '../window';
 import { arrayFitViolation, leafFitViolations, ruleLiterals } from './fieldFit.ts';
@@ -266,7 +271,13 @@ const visit = (
       if (kind === 'aggregate' && 'operator' in cond && isNumericAggregateMode(aggregate?.mode)) {
         const isRelationList = terminalEntry !== null && isRelationEntry(terminalEntry);
         const itemWalked = isRelationList ? aggregateEnd : null;
-        if (itemWalked && !isRelationEntry(itemWalked.entry) && itemWalked.entry.isList) {
+        if (isRelationList && aggregate?.field === undefined) {
+          issues.push({
+            path: (cond as Rule).field,
+            code: 'invalid_aggregate_field',
+            message: `'${aggregate?.mode}' over rows needs the field to read: aggregate.field`,
+          });
+        } else if (itemWalked && !isRelationEntry(itemWalked.entry) && itemWalked.entry.isList) {
           issues.push({
             path: aggregate.field as string,
             code: 'invalid_aggregate_field',
@@ -386,9 +397,12 @@ export const validateAndNarrowRule = (
   }
 };
 
-/** Gate a rule against a lens: every field and value-side ref resolves through it, and every
- *  operator, value and amount fits the field it reaches. */
+/** Gate a rule against a lens: every field and value-side ref resolves through it, every operator,
+ *  value and amount fits the field it reaches, and the rule is well formed, as `validateRule` has it. */
 export const validateRuleInLens = (
   rule: Condition,
   lensOrNarrowing: Lens | LensNarrowing,
-): ValidationResult => validateAndNarrowRule(rule, lensOrNarrowing).gate;
+): ValidationResult => {
+  const { gate } = validateAndNarrowRule(rule, lensOrNarrowing);
+  return gate.ok ? validateShape(rule) : gate;
+};

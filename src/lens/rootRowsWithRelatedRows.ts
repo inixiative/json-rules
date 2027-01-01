@@ -1,8 +1,9 @@
 import { own } from '@inixiative/field-map';
 import { bridgeJoinKeys } from '../fieldMap/endpointKey.ts';
 import { isRelationEntry } from '../fieldMap/entry.ts';
+import { joinHolds } from '../fieldMap/walk.ts';
 import { ArrayOperator, Operator } from '../operator.ts';
-import { formatPathSegments } from '../scope.ts';
+import { formatPathSegments, readOwnPath } from '../scope.ts';
 import { relationKeys } from '../toPrisma/relationUtils.ts';
 import { allOf, anyOf } from '../traverse.ts';
 import type { Condition, Row } from '../types.ts';
@@ -66,6 +67,7 @@ export const conditionForRootRowsWithRelatedRows = (
       'not_a_relation',
     );
 
+  const map = own(policy.lens.maps, terminal.mapName);
   let keys: { here: string; there: string }[] | null;
   if (terminal.entry.kind === 'bridge') {
     const joined = bridgeJoinKeys(
@@ -81,8 +83,12 @@ export const conditionForRootRowsWithRelatedRows = (
       );
     keys = [joined];
   } else {
-    const map = own(policy.lens.maps, terminal.mapName);
-    keys = map ? relationKeys(map, terminal.model, terminal.entry) : null;
+    // A bridge's keys are paths, and a relation's are names, which may have a dot in them.
+    keys =
+      (map && relationKeys(map, terminal.model, terminal.entry))?.map(({ here, there }) => ({
+        here: formatPathSegments([here]),
+        there: formatPathSegments([there]),
+      })) ?? null;
     if (!keys?.length)
       throw new LensRefusal(
         `${caller}: the map gives no unambiguous join key for '${terminal.field}' on ${terminal.model}`,
@@ -95,20 +101,20 @@ export const conditionForRootRowsWithRelatedRows = (
     const [{ here, there }] = keys;
     const values = distinctValues(
       rows
-        .map((row) => own(row as Record<string, unknown>, there))
+        .flatMap((row) => readOwnPath(row, there))
         .filter((value) => value !== null && value !== undefined),
     );
     if (values.length === 0) return null;
-    condition = {
-      field: formatPathSegments([here]),
-      operator: Operator.in,
-      value: values,
-      caseInsensitive: false,
-    } as Condition;
+    const test = (operator: Operator, value: unknown): Condition =>
+      ({ field: here, operator, value, caseInsensitive: false }) as Condition;
+    condition =
+      map && joinHolds(map, terminal.model, here) === 'list'
+        ? anyOf(values.map((value) => test(Operator.contains, value)))
+        : test(Operator.in, values);
   } else {
     const rawTuples: unknown[][] = [];
     for (const row of rows) {
-      const tuple = keys.map(({ there }) => own(row as Record<string, unknown>, there));
+      const tuple = keys.map(({ there }) => readOwnPath(row, there));
       if (tuple.every((value) => value !== null && value !== undefined)) rawTuples.push(tuple);
     }
     const tuples = distinctTuples(rawTuples);
@@ -119,7 +125,7 @@ export const conditionForRootRowsWithRelatedRows = (
           keys.map(
             ({ here }, index) =>
               ({
-                field: formatPathSegments([here]),
+                field: here,
                 operator: Operator.equals,
                 value: tuple[index],
                 caseInsensitive: false,

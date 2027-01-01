@@ -124,7 +124,8 @@ const heldBeside = (group: Condition, outer: Scope['held']): Scope['held'] => {
   for (const child of conjuncts(group)) {
     if (conditionShape(child) !== 'field') continue;
     const { field, operator, value, caseInsensitive } = child as Rule;
-    if (operator !== Operator.equals || typeof value !== 'string') continue;
+    if (operator !== Operator.equals || typeof value !== 'string' || typeof field !== 'string')
+      continue;
     if (!resolveCaseInsensitive(caseInsensitive)) held.set(canonicalPath(field), value);
   }
   return held;

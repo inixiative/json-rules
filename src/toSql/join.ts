@@ -10,8 +10,14 @@ import { quoteField } from './quoting';
 import type { BuilderState } from './types';
 import { walkFieldUnwrappingForwardFk } from './walk';
 
-/** A field's SQL and what it reads (a JSON path reads text unless `jsonb`). */
-export type FieldSql = { sql: string; shape: FieldShape };
+/** A field's SQL and what it reads (a JSON path reads text unless `jsonb`), with the column and the
+ *  path into it that `sql` was built from. */
+export type FieldSql = {
+  sql: string;
+  shape: FieldShape;
+  column?: string;
+  jsonPath?: readonly string[];
+};
 
 /** Whether a to-one hop is a required forward FK whose owning FK columns are declared non-null
  *  scalars/enums — under enforced DB FK integrity, the target row is guaranteed to exist so
@@ -42,6 +48,7 @@ export const resolveField = (
     return {
       sql: quoteField(segments, undefined, jsonb),
       shape: segments.length > 1 ? 'json-path' : 'unknown',
+      ...columnAndPath(segments),
     };
   };
   if (field === ITEM && state.item) return valueSql('item.value', fieldShape(state.item), jsonb);
@@ -78,8 +85,17 @@ export const resolveField = (
     if (!keys || !joined) return asWritten();
     return { sql: `${escapeIdentifier(joined)}.${escapeIdentifier(keys[0].there)}`, shape };
   }
-  return valueSql(quoteField(columnSegments(walk), alias, jsonb), shape, jsonb);
+  const segments = columnSegments(walk);
+  return {
+    ...valueSql(quoteField(segments, alias, jsonb), shape, jsonb),
+    ...columnAndPath(segments, alias),
+  };
 };
+
+const columnAndPath = (
+  [column, ...jsonPath]: readonly string[],
+  alias?: string,
+): Pick<FieldSql, 'column' | 'jsonPath'> => ({ column: quoteField([column], alias), jsonPath });
 
 // A JSON null is null, as check() reads it.
 const valueSql = (sql: string, shape: FieldShape, jsonb: boolean): FieldSql => ({

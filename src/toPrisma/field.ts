@@ -28,6 +28,7 @@ import {
   NEGATED_STRING_OPERATORS,
   SET_OPERATORS,
 } from '../operatorCatalog';
+import { isContainablePath } from '../toSql/quoting';
 import { valueRefs } from '../traverse';
 import type { Rule } from '../types';
 import { hasPath } from '../valueSource';
@@ -233,6 +234,17 @@ export const buildFieldRule = (rule: Rule, options?: ToPrismaOptions): PrismaWhe
   }
   // Case-insensitive Json comparisons have no exact Prisma form (Prisma matches JSON text).
   if (isJsonShape(shape) && resolveCaseInsensitive(rule.caseInsensitive) && value !== null) {
+    const raw = tryRawWhereFieldRule(rule, options);
+    if (raw) return raw;
+  }
+
+  // Prisma compares a value it read out of the column, which no index on the column serves.
+  if (
+    rule.operator === Operator.equals &&
+    value !== null &&
+    walk?.kind === 'json-path' &&
+    isContainablePath(walk.jsonPath)
+  ) {
     const raw = tryRawWhereFieldRule(rule, options);
     if (raw) return raw;
   }

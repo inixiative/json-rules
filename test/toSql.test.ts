@@ -231,8 +231,8 @@ describe('toSql', () => {
         operator: Operator.equals,
         value: 'dark',
       });
-      expect(sql).toBe(`"data"->'theme' = $1::jsonb`);
-      expect(params).toEqual(['"dark"']);
+      expect(sql).toBe(`("data" @> $1::jsonb AND "data"->'theme' = $2::jsonb)`);
+      expect(params).toEqual(['{"theme":"dark"}', '"dark"']);
     });
 
     it('nested JSON path', () => {
@@ -241,8 +241,8 @@ describe('toSql', () => {
         operator: Operator.equals,
         value: 'compact',
       });
-      expect(sql).toBe(`"settings"->'display'->'mode' = $1::jsonb`);
-      expect(params).toEqual(['"compact"']);
+      expect(sql).toBe(`("settings" @> $1::jsonb AND "settings"->'display'->'mode' = $2::jsonb)`);
+      expect(params).toEqual(['{"display":{"mode":"compact"}}', '"compact"']);
     });
   });
 

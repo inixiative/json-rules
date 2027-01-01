@@ -1,6 +1,7 @@
 import { resolveCaseInsensitive } from '../engineGlobals';
 import { assertOrderableOperand, noCompiledForm } from '../errors';
 import { hasNoOperand, lowerStrings } from '../field';
+import { comparesText } from '../fieldMap/shape';
 import { readsList } from '../lens/jsonMark';
 import { splitNull } from '../number';
 import { Operator } from '../operator';
@@ -8,8 +9,9 @@ import { NEGATED_OPERATORS } from '../operatorCatalog';
 import { postgresSource, readPattern } from '../pattern';
 import type { Rule } from '../types';
 import { membershipSql, noOperandSql, orderedSql, orNull } from './compare';
+import type { FieldSql } from './join';
 import { nextParam } from './params';
-import { escapeLikePattern } from './quoting';
+import { escapeLikePattern, isContainablePath, jsonAtPath } from './quoting';
 import type { BuilderState } from './types';
 
 // A Json value compared as JSON, as check() compares it: by value — a list or an object deeply —
@@ -20,12 +22,12 @@ export const holdsObject = (v: unknown): boolean =>
   Array.isArray(v) ? v.some(holdsObject) : typeof v === 'object' && v !== null;
 
 /**
- * `rule` against the Json value `jsonb` (a column, or a path read with `->`), its operand known
- * now: `value`, or a range's two ends.
+ * `rule` against a Json value (a column, or a path read with `->`), its operand known now:
+ * `value`, or a range's two ends.
  */
 export const buildJsonComparison = (
   rule: Rule,
-  jsonb: string,
+  { sql: jsonb, column, jsonPath = [] }: FieldSql,
   value: unknown,
   state: BuilderState,
 ): string => {
@@ -72,6 +74,13 @@ export const buildJsonComparison = (
     const same = `${jsonb} = ${json(v)}`;
     return typeof v === 'number' ? `(${hasTypeOf(v)} AND ${same})` : same;
   };
+  // why: a GIN index on the column serves `@>` on the column alone, never a path read out of it. The
+  // comparison stays beside it: `@>` matches a list or an object partially, and an index on the path
+  // itself serves only the comparison.
+  const equalAtPath = (v: unknown): string =>
+    column && isContainablePath(jsonPath) && !(ci && comparesText('text', v))
+      ? `(${column} @> ${nextParam(state, jsonAtPath(jsonPath, v))}::jsonb AND ${equal(v)})`
+      : equal(v);
   /** A string operator reads a string: `pattern` is a LIKE pattern. */
   const like = (pattern: string): string =>
     `(${type} = 'string' AND ${lc(text)} LIKE ${nextParam(state, ci ? pattern.toLowerCase() : pattern)})`;
@@ -97,7 +106,7 @@ export const buildJsonComparison = (
 
   switch (rule.operator) {
     case Operator.equals:
-      return value === null ? `${j} IS NULL` : equal(value);
+      return value === null ? `${j} IS NULL` : equalAtPath(value);
     case Operator.notEquals:
       return value === null ? `${j} IS NOT NULL` : not(equal(value));
     case Operator.in:

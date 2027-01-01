@@ -817,7 +817,7 @@ parents outside the groups where it fails, so childless parents stay in.
 
 ### PostgreSQL `rawWhere` mode (`@inixiative/prisma-raw-where`)
 
-Prisma's generated `where` grammar cannot express regex (`matches`/`notMatches`), `dayIn`/`dayNotIn`, row-level numeric or date offsets, cross-type column comparisons, or a condition on the items of a list column or a Json array. On PostgreSQL, opt in via `engineGlobals.set('jsonRules.prismaOptions.rawWhere', runtime)` (where `runtime` is a `RawWhereRuntime` `{ rawWhere, self, isRawWhereClient }` exported by [`@inixiative/prisma-raw-where`](https://github.com/inixiative/prisma-raw-where), or `true` in browsers/tests to compile and validate without executing).
+Prisma's generated `where` grammar cannot express regex (`matches`/`notMatches`), `dayIn`/`dayNotIn`, row-level numeric or date offsets, cross-type column comparisons, a condition on the items of a list column or a Json array, or `equals` at a Json path in a form an index on the column serves. On PostgreSQL, opt in via `engineGlobals.set('jsonRules.prismaOptions.rawWhere', runtime)` (where `runtime` is a `RawWhereRuntime` `{ rawWhere, self, isRawWhereClient }` exported by [`@inixiative/prisma-raw-where`](https://github.com/inixiative/prisma-raw-where), or `true` in browsers/tests to compile and validate without executing).
 
 When active, `toPrisma` delegates supported single-model leaf gaps to the same SQL builder `toSql` uses, as provenance-checked `{ __rawWhere }` sentinels (built over `RawWhereFragment`). `executePrismaPlan` verifies `isRawWhereClient(client, 'postgres')` and materializes only sentinels emitted in the same JS runtime; cloned or JSON-parsed plans are rejected, and any `__`-prefixed key in rule values is refused by `validateRule` and `toPrisma`.
 
@@ -850,6 +850,21 @@ becomes one `equals` per value (on an untagged Json column, `notContains`, `notS
 `isEmpty`; `caseInsensitive` adds `mode: 'insensitive'` when a string meets a text, Json or
 undeclared field, on a provider that takes it (PostgreSQL, CockroachDB, MongoDB; MySQL and
 SQLite are case-insensitive by collation).
+
+### A value inside a Json column
+
+A dot path reads into a Json column: `{ field: 'meta.zone.name', operator: 'equals', value: 'Paris' }`.
+On Postgres, one index on the column serves `equals` at every path of object keys:
+
+```prisma
+@@index([meta], type: Gin)
+```
+
+`toSql()` asks for it as `"meta" @> '{"zone":{"name":"Paris"}}'`, beside the comparison itself, so an
+index on the path alone still serves it too. Prisma has no filter for `@>`: `toPrisma()` asks for it in
+[`rawWhere` mode](#postgresql-rawwhere-mode-inixiativeprisma-raw-where), and otherwise compiles the
+same rows without the index. The index doesn't serve other operators, a position in a list
+(`meta.days[0]`), or a case-insensitive comparison of text.
 
 ### A Json column whose type is known
 

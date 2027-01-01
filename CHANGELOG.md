@@ -1,3 +1,9 @@
+## 4.20.0 — `equals` at a Json path uses an index on the column
+
+- **A GIN index on a Json column now serves `equals` at a dot path into it**, such as `meta.zone.name`, on Postgres. `toSql` adds `"meta" @> '{"zone":{"name":…}}'` beside the comparison, which it keeps, so the rows are the same and an index on the path alone still works. On 60,000 rows a selective search went from 14 ms to 0.5 ms.
+- **`toPrisma` does the same in `rawWhere` mode**, as Prisma has no filter for `@>`. Such a rule is then a raw leaf, which only runs in the process that compiled it. Without `rawWhere` nothing changes.
+- Other operators, a position in a list (`meta.days[0]`) and case-insensitive text compile as before.
+
 ## 4.19.1 — `isEmptyValue` is exported
 
 - **`isEmptyValue(value)`** says whether a value is empty as the `isEmpty` operator reads it: null, undefined, `''` or `[]`. It is the check `check()` already runs, now public, so a consumer that asks the same of a value outside a rule gives the same answer.

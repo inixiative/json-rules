@@ -36,7 +36,7 @@ import {
   rangeSql,
 } from './compare';
 import { emptinessSql } from './emptiness';
-import { type FieldSql, resolveField, resolveFieldSql } from './join';
+import { type FieldSql, resolveField } from './join';
 import { buildJsonComparison } from './json';
 import { offsetNumber } from './offset';
 import { nextParam } from './params';
@@ -114,7 +114,7 @@ export const buildFieldRule = (
       );
     return buildJsonComparison(
       rule,
-      resolveFieldSql(rule.field, state, { jsonb: true }),
+      resolveField(rule.field, state, { jsonb: true }),
       operand,
       state,
     );

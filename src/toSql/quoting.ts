@@ -22,6 +22,11 @@ const jsonStep = (key: string, asText: boolean): string => {
 export const jsonPathSql = (json: string, keys: readonly string[], jsonb = false): string =>
   json + keys.map((key, index) => jsonStep(key, !jsonb && index === keys.length - 1)).join('');
 
+/** Whether a GIN index on the column serves `equals` at `jsonPath`: `@>` names an object's key, and
+ *  a key a number spells can also be an array's position. */
+export const isContainablePath = (jsonPath: readonly string[]): boolean =>
+  jsonPath.length > 0 && !jsonPath.some((key) => ARRAY_INDEX.test(key));
+
 /** The JSONB `json` for a function that reads an array: NULL, so no items, for any other value. */
 export const jsonArraySql = (json: string): string =>
   `(CASE WHEN jsonb_typeof(${json}) = 'array' THEN ${json} END)`;

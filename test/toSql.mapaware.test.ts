@@ -198,8 +198,8 @@ describe('toSql map-aware JSON path with alias', () => {
       { field: 'metadata.theme', operator: Operator.equals, value: 'dark' },
       { map: blogMap, model: 'User', alias: 't0' },
     );
-    expect(sql).toBe(`"t0"."metadata"->'theme' = $1::jsonb`);
-    expect(params).toEqual(['"dark"']);
+    expect(sql).toBe(`("t0"."metadata" @> $1::jsonb AND "t0"."metadata"->'theme' = $2::jsonb)`);
+    expect(params).toEqual(['{"theme":"dark"}', '"dark"']);
     expect(joins).toHaveLength(0);
   });
 
@@ -208,7 +208,9 @@ describe('toSql map-aware JSON path with alias', () => {
       { field: 'settings.display.mode', operator: Operator.equals, value: 'compact' },
       { map: blogMap, model: 'Post', alias: 't0' },
     );
-    expect(sql).toBe(`"t0"."settings"->'display'->'mode' = $1::jsonb`);
+    expect(sql).toBe(
+      `("t0"."settings" @> $1::jsonb AND "t0"."settings"->'display'->'mode' = $2::jsonb)`,
+    );
   });
 
   it('json field after relation → joined alias + JSON path', () => {
@@ -218,7 +220,7 @@ describe('toSql map-aware JSON path with alias', () => {
     );
     expect(joins).toHaveLength(1);
     expect(joins[0]).toBe('LEFT JOIN "User" AS "t1" ON "t1"."id" = "t0"."authorId"');
-    expect(sql).toBe(`"t1"."metadata"->'theme' = $1::jsonb`);
+    expect(sql).toBe(`("t1"."metadata" @> $1::jsonb AND "t1"."metadata"->'theme' = $2::jsonb)`);
   });
 });
 
@@ -278,7 +280,7 @@ describe('toSql composite FK JOINs', () => {
 describe('toSql without map falls back to existing behavior', () => {
   it('dot path treated as JSON path (original behavior)', () => {
     const { sql } = toSql({ field: 'data.theme', operator: Operator.equals, value: 'dark' });
-    expect(sql).toBe(`"data"->'theme' = $1::jsonb`);
+    expect(sql).toBe(`("data" @> $1::jsonb AND "data"->'theme' = $2::jsonb)`);
   });
 
   it('nested dot path treated as JSON path', () => {
@@ -287,7 +289,7 @@ describe('toSql without map falls back to existing behavior', () => {
       operator: Operator.equals,
       value: 'compact',
     });
-    expect(sql).toBe(`"settings"->'display'->'mode' = $1::jsonb`);
+    expect(sql).toBe(`("settings" @> $1::jsonb AND "settings"->'display'->'mode' = $2::jsonb)`);
   });
 });
 

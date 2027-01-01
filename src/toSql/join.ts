@@ -6,12 +6,18 @@ import { columnSegments, forwardFkColumns, type MapHop, toManyHop } from '../fie
 import { fieldSegments, ITEM } from '../scope';
 import { relationKeys } from '../toPrisma/relationUtils';
 import { escapeIdentifier } from './escape';
-import { quoteField } from './quoting';
+import { jsonPathSql, quoteField } from './quoting';
 import type { BuilderState } from './types';
 import { walkFieldUnwrappingForwardFk } from './walk';
 
-/** A field's SQL and what it reads (a JSON path reads text unless `jsonb`). */
-export type FieldSql = { sql: string; shape: FieldShape };
+/** A field's SQL and what it reads (a JSON path reads text unless `jsonb`), with the column and the
+ *  path into it that `sql` was built from. */
+export type FieldSql = {
+  sql: string;
+  shape: FieldShape;
+  column?: string;
+  jsonPath?: readonly string[];
+};
 
 /** Whether a to-one hop is a required forward FK whose owning FK columns are declared non-null
  *  scalars/enums — under enforced DB FK integrity, the target row is guaranteed to exist so
@@ -39,10 +45,7 @@ export const resolveField = (
   // As written, a dotted path is a JSON path.
   const asWritten = (): FieldSql => {
     const segments = fieldSegments(field);
-    return {
-      sql: quoteField(segments, undefined, jsonb),
-      shape: segments.length > 1 ? 'json-path' : 'unknown',
-    };
+    return columnSql(segments, segments.length > 1 ? 'json-path' : 'unknown', jsonb);
   };
   if (field === ITEM && state.item) return valueSql('item.value', fieldShape(state.item), jsonb);
   if (!state.map || !state.currentModel || !state.currentAlias) return asWritten();
@@ -78,7 +81,17 @@ export const resolveField = (
     if (!keys || !joined) return asWritten();
     return { sql: `${escapeIdentifier(joined)}.${escapeIdentifier(keys[0].there)}`, shape };
   }
-  return valueSql(quoteField(columnSegments(walk), alias, jsonb), shape, jsonb);
+  return columnSql(columnSegments(walk), shape, jsonb, alias);
+};
+
+const columnSql = (
+  [name, ...jsonPath]: readonly string[],
+  shape: FieldShape,
+  jsonb: boolean,
+  alias?: string,
+): FieldSql => {
+  const column = quoteField([name], alias);
+  return { ...valueSql(jsonPathSql(column, jsonPath, jsonb), shape, jsonb), column, jsonPath };
 };
 
 // A JSON null is null, as check() reads it.

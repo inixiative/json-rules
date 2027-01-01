@@ -335,6 +335,31 @@ describe.skipIf(!rawWhereModule)(
       expect(await matches('meta.k"\nz', 'ALPHA')).toEqual([4]);
     });
 
+    test('a value at a Json path, at the root, behind a to-one hop, in a relation and negated', async () => {
+      const at = (field: string, value: unknown, operator: Operator = Operator.equals) =>
+        ({ field, operator, value }) as Condition;
+      const cases: Array<[Condition, number[], boolean?]> = [
+        [at('meta.n', 3), [1]],
+        [at('meta.a.b', 'x%y'), [1]],
+        [at('meta.a', { b: 'X%Y' }), [4]],
+        [at('meta.list', ['Alpha', 'Beta']), [1]],
+        [at('meta.list', ['Alpha']), []],
+        [at('meta["a.b"]', 'alpha'), [4]],
+        [at('meta.list[0]', 'Alpha'), [1]],
+        [at('meta.n', 3, Operator.notEquals), [2, 3, 4, 5]],
+        [at('org.settings.tier', 'gold'), [1]],
+        [{ if: at('meta.n', 3), then: false }, [2, 3, 4, 5]],
+        [{ field: 'org.users', arrayOperator: 'any', condition: at('meta.n', 3) }, [1], false],
+        [
+          { field: 'org.users', arrayOperator: 'none', condition: at('meta.n', 3) },
+          [2, 3, 4, 5],
+          false,
+        ],
+      ];
+      for (const [rule, ids, sqlSupported = true] of cases)
+        expect(await expectAllRailsAgree(rule, { sqlSupported })).toEqual(ids);
+    });
+
     test('case-insensitive lists & Json (including % wildcards) and negated Json string/range', async () => {
       await expectAllRailsAgree({
         field: 'tags',

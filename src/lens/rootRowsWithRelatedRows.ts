@@ -1,7 +1,7 @@
 import { own } from '@inixiative/field-map';
 import { bridgeJoinKeys } from '../fieldMap/endpointKey.ts';
 import { isRelationEntry } from '../fieldMap/entry.ts';
-import { holdsKeys, joinColumn } from '../fieldMap/walk.ts';
+import { joinHolds } from '../fieldMap/walk.ts';
 import { ArrayOperator, Operator } from '../operator.ts';
 import { formatPathSegments, readOwnPath } from '../scope.ts';
 import { relationKeys } from '../toPrisma/relationUtils.ts';
@@ -107,9 +107,8 @@ export const conditionForRootRowsWithRelatedRows = (
     if (values.length === 0) return null;
     const test = (operator: Operator, value: unknown): Condition =>
       ({ field: here, operator, value, caseInsensitive: false }) as Condition;
-    const column = map && joinColumn(map, terminal.model, here);
     condition =
-      column && holdsKeys(column)
+      map && joinHolds(map, terminal.model, here) === 'list'
         ? anyOf(values.map((value) => test(Operator.contains, value)))
         : test(Operator.in, values);
   } else {

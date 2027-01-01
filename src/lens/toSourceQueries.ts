@@ -1,4 +1,5 @@
 import { modelOf, own } from '@inixiative/field-map';
+import { uniq } from 'es-toolkit';
 import { resolveFieldMap } from '../fieldMap/resolveFieldMap';
 import type { LensFieldMap } from '../fieldMap/types';
 import { walkFieldPath } from '../fieldMap/walk';
@@ -126,15 +127,12 @@ const compileOne = (
   const recheckReads =
     recheck === undefined
       ? []
-      : localReads(
-          lens,
-          mapName,
-          model,
-          [
+      : uniq(
+          localReads(lens, mapName, model, [
             ...readPaths(recheck),
             ...(label !== undefined && localLabel === undefined ? [label] : []),
             ...(groupBy ?? []).filter(far),
-          ].map(columnOf),
+          ]).map(columnOf),
         ).filter((read) => read !== formatPathSegments([field]));
   // A dotted label materializes exactly like a groupBy axis — same nested select
   // (merged with any axis sharing its prefix), same joined SQL column.

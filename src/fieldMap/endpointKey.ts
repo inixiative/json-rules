@@ -15,9 +15,9 @@ export const endpointCoversModel = (
 ): boolean =>
   endpoint.fieldMap === fieldMap && (!('model' in endpoint) || endpoint.model === model);
 
-/** The keys a join column's value holds, each once: the value, or the items of a list. A list in a
- *  list is no key. */
-export const joinKeys = (value: unknown): string[] =>
+/** The keys in the value at a bridge's `on`, each once: the value, or the items of a list. A list in
+ *  a list is no key. */
+export const idsToJoin = (value: unknown): string[] =>
   uniq(
     [value]
       .flat()

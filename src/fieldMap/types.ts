@@ -72,14 +72,15 @@ export type BridgeEndpoint = {
   model: string;
 };
 
-/** One end of a joined bridge: the endpoint and the column its rows join on, one of its model's or
- *  of a model it reaches through to-one relations (`address.countryId`). */
+/** One end of a joined bridge: the endpoint and the path its rows join on, read as a rule's field is:
+ *  a column (`id`), one through to-one relations (`address.countryId`), or a value in a Json column
+ *  (`meta.countryId`). */
 export type JoinedBridgeEndpoint = BridgeEndpoint & { on: string };
 
 export type BridgeCardinality = 'oneToOne' | 'oneToMany';
 
 /**
- * A cross-source edge joined on a column of each side.
+ * A cross-source edge joined on a path of each side.
  *
  * Endpoint ordering convention for `oneToMany`:
  *   - `endpoints[0]` is the "one" side — its `on` field must be unique per row

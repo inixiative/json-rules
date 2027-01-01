@@ -5,8 +5,8 @@ import type { Row } from '../types';
 import {
   endpointCoversModel,
   endpointKey,
+  idsToJoin,
   isJoinedBridge,
-  joinKeys,
   parseEndpointKey,
 } from './endpointKey.ts';
 import { type BridgeDictionary, indexBridges } from './indexBridges.ts';
@@ -46,7 +46,7 @@ const farRowsOf = (
   const byValue = own(dictionary, far.fieldMap)?.[far.model]?.[bridge.endpoints[1 - nearIndex].on];
   if (held === null || held === undefined || !byValue) return undefined;
   // a list of keys joins the row of each
-  if (Array.isArray(held)) return joinKeys(held).flatMap<Row>((key) => own(byValue, key) ?? []);
+  if (Array.isArray(held)) return idsToJoin(held).flatMap<Row>((key) => own(byValue, key) ?? []);
   const found = own(byValue, String(held));
   if (Array.isArray(found)) return found;
   return isRow(found) ? found : undefined;

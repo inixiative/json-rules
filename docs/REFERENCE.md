@@ -1755,7 +1755,7 @@ const set = stitchFieldMaps({
 
 `stitchFieldMaps()` injects bridge entries as `kind: 'bridge'` fields on each endpoint model, addressable in rules via `<fieldMap>:<Model>` notation (e.g. `crm:Contact.industry`). Each endpoint's `on` is the symmetric join field; `indexBridges` and `toSourceQueries` read it to join the two sides (`check()` never does: it reads the rows it is given). Bridge cardinality controls list-vs-single on each side.
 
-`on` names a column of the endpoint's model, or of a model it reaches through to-one relations (`address.countryId`). The second endpoint of a `oneToMany` may also hold a list of keys, in a list column or a Json one tagged `@jsonArray` (`tagIds`). Its row then joins the row of each key once, and reads them as a list: `{ field: 'crm:Tag', arrayOperator: 'any', condition }`.
+`on` is a dot path, read as a rule's `field` is: a column (`id`), one through to-one relations (`address.countryId`), or a value in a Json column (`meta.countryId`). It can't cross a to-many relation. The second endpoint of a `oneToMany` may also hold a list of keys, in a list column or a Json one tagged `@jsonArray` (`tagIds`). Its row then joins the row of each key once, and reads them as a list: `{ field: 'crm:Tag', arrayOperator: 'any', condition }`. A list deeper in a Json column can't be joined on, as the map doesn't say that it is one.
 
 ### Lens
 

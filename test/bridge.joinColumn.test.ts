@@ -28,6 +28,7 @@ const app: LensFieldMap = {
         id: s,
         tagIds: { ...s, isList: true },
         badgeIds: { kind: 'scalar', type: 'Json', annotations: { jsonArray: { type: 'String' } } },
+        meta: { kind: 'scalar', type: 'Json' },
         addressId: s,
         address: {
           kind: 'object',
@@ -170,6 +171,22 @@ describe('a bridge joined on a column below the model', () => {
   });
 });
 
+describe('a bridge joined on a value in a Json column', () => {
+  test('the row reads one, and the far row each that holds its key', () => {
+    for (const on of ['meta.row.id', 'meta.rows[0].id', 'badgeIds[0]']) {
+      const { maps } = stitchFieldMaps({ maps: { app, crm }, bridges: [joinedOn(on)] });
+      expect(maps.app.models.Order.fields['crm:Row'].isList).toBe(false);
+      expect(validateRuleInLens(oneNamed('two'), lensOn(on)).errors).toEqual([]);
+      const order = { id: 'o', meta: { row: { id: '2' }, rows: [{ id: '2' }] }, badgeIds: ['2'] };
+      expect(fill(on, order)['crm:Row']).toEqual(rows[1]);
+      const set = { maps: { app, crm }, bridges: [joinedOn(on)] };
+      const far = recordWithBridgeData(set, 'crm:Row', rows[1], { 'app:Order': [order] });
+      expect(far['app:Order']).toEqual([order]);
+    }
+    expect(fill('meta.row.id', { id: 'o', meta: null })).not.toHaveProperty('crm:Row');
+  });
+});
+
 describe('what else reads the join column', () => {
   const root = (on: string) => conditionForRootRowsWithRelatedRows(lensOn(on), 'crm:Row', rows);
 
@@ -196,8 +213,21 @@ describe('what else reads the join column', () => {
     });
   });
 
+  test('and by a key in a Json column', () => {
+    const condition = root('meta.row.id') as Condition;
+    expect(condition).toMatchObject({ field: 'meta.row.id', operator: Operator.in });
+    expect(check(condition, { meta: { row: { id: '2' } } })).toBe(true);
+    expect(check(condition, { meta: { row: { id: '3' } } })).not.toBe(true);
+  });
+
   test('both compile', () => {
-    for (const on of ['tagIds', 'badgeIds', 'address.countryId', 'address.regionIds']) {
+    for (const on of [
+      'meta.row.id',
+      'tagIds',
+      'badgeIds',
+      'address.countryId',
+      'address.regionIds',
+    ]) {
       const condition = root(on) as Condition;
       const options = { map: app, mapName: 'app', model: 'Order' };
       expect(() => toPrisma(condition, options)).not.toThrow();
@@ -228,5 +258,16 @@ describe('what else reads the join column', () => {
       { target: 'toPrisma' } as never,
     );
     expect(JSON.stringify(query)).toContain('countryId');
+  });
+
+  test('and the Json column whole when it is inside one', () => {
+    const [query] = toSourceQueries(
+      {
+        ...lensOn('meta.row.id'),
+        root: { relations: { 'crm:Row': {} }, sources: { id: oneNamed('one') } },
+      },
+      { target: 'toPrisma' } as never,
+    );
+    expect(query.prisma.select).toEqual({ id: true, meta: true });
   });
 });

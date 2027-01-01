@@ -1,7 +1,7 @@
 import { type Draft, modelOf, own } from '@inixiative/field-map';
 import { endpointKey, isJoinedBridge } from './endpointKey.ts';
 import type { FieldMapSet, LensFieldMap } from './types.ts';
-import { holdsKeys, joinColumn } from './walk.ts';
+import { joinHolds } from './walk.ts';
 
 /** A copy of the set where each bridge's endpoint models gain a `kind: 'bridge'` field named
  *  after the other endpoint (`<fieldMap>:<Model>`); a supplied bridge runs one way, so only its
@@ -65,16 +65,16 @@ export const stitchFieldMaps = (set: FieldMapSet): FieldMapSet => {
     let holdsManyKeys = false;
     if (isJoinedBridge(bridge)) {
       const [aOn, bOn] = bridge.endpoints.map((endpoint) => endpoint.on);
-      const aColumn = joinColumn(own(out.maps, a.fieldMap) as LensFieldMap, a.model, aOn);
-      if (!aColumn) {
+      const aHolds = joinHolds(own(out.maps, a.fieldMap) as LensFieldMap, a.model, aOn);
+      if (!aHolds) {
         throw new Error(`stitchFieldMaps: endpoint '${aKey}' has no field '${aOn}' for join`);
       }
-      const bColumn = joinColumn(own(out.maps, b.fieldMap) as LensFieldMap, b.model, bOn);
-      if (!bColumn) {
+      const bHolds = joinHolds(own(out.maps, b.fieldMap) as LensFieldMap, b.model, bOn);
+      if (!bHolds) {
         throw new Error(`stitchFieldMaps: endpoint '${bKey}' has no field '${bOn}' for join`);
       }
-      holdsManyKeys = holdsKeys(bColumn);
-      if (holdsKeys(aColumn) || (holdsManyKeys && bridge.cardinality !== 'oneToMany')) {
+      holdsManyKeys = bHolds === 'list';
+      if (aHolds === 'list' || (holdsManyKeys && bridge.cardinality !== 'oneToMany')) {
         throw new Error(
           `stitchFieldMaps: bridge '${aKey}' ↔ '${bKey}' joins on a list of keys, which only the second endpoint of a oneToMany can hold`,
         );

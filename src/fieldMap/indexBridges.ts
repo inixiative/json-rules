@@ -1,7 +1,7 @@
 import { own, ownEntry } from '@inixiative/field-map';
 import { readOwnPath } from '../scope.ts';
 import type { Row } from '../types';
-import { endpointKey, isJoinedBridge, joinKeys } from './endpointKey.ts';
+import { endpointKey, idsToJoin, isJoinedBridge } from './endpointKey.ts';
 import type { FieldMapSet } from './types.ts';
 
 export type BridgeDictionary = Record<
@@ -41,7 +41,7 @@ const keyByUnique = (
 const groupByKey = (rows: Row[], on: string): Record<string, Row[]> => {
   const out: Record<string, Row[]> = {};
   for (const row of rows)
-    for (const key of joinKeys(readOwnPath(row, on))) ownEntry(out, key, () => []).push(row);
+    for (const key of idsToJoin(readOwnPath(row, on))) ownEntry(out, key, () => []).push(row);
   return out;
 };
 
